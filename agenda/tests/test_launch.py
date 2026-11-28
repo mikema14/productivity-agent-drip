@@ -42,8 +42,9 @@ class Launch(unittest.TestCase):
         with mock.patch.object(server, "find_card", return_value=card(folder=HUBSPOT)), \
                 mock.patch.object(server, "fetch_images", return_value=[]):
             p = server.preview(41)
-        self.assertIn("Krok: /second-opinion u", p["text"])
-        self.assertIn("Pravidla Dripu", p["rules"])
+        self.assertIn("Step: /second-opinion u", p["text"])
+        self.assertIn("Drip rules", p["rules"])
+        self.assertIn("language of the request", p["text"])
         self.assertEqual(p["folder_label"], "Consulting/Internal/Hubspot sync")
         self.assertEqual((p["skill"], p["rule"]), ("/second-opinion", "R3"))
         denied = [t for g in p["tools"]["deny"] for t in g["tools"]]
@@ -104,18 +105,44 @@ class Launch(unittest.TestCase):
             self.assertIsNone(g.decide(t, {}), t)
         for t in refused:
             self.assertIsNotNone(g.decide(t, {}), t)
+        app = "/Applications/Drip.app/Contents/Resources/agenda/drip_v2.py"  # the installed path (28 Nov: refused by mistake)
         bash_ok = ["easy8 issue show -id 1 -include journals -json", "ls -la", "git status",
-                   f"python3 '{server.DRIP_V2}' draft --db '{server.ITEMS_DB}' --item 4 --text-file '/x/card-4.md'"]
+                   f"python3 '{server.DRIP_V2}' draft --db '{server.ITEMS_DB}' --item 4 --text-file '/x/card-4.md'",
+                   f"python3 '{app}' draft --db '{server.ITEMS_DB}' --item 16 --text-file '/x/card-16.md'",
+                   f"python3 '{app}' act --db '{server.ITEMS_DB}' --item 16 --action waiting --text \"Kdo; a co?\""]
         bash_no = ["easy8 issue update -id 1 -notes hi", "easy8 issue comment -id 1 hi",
                    "curl -X POST https://es.easy8.com/issues/1.json -d @x", f"python3 '{server.DRIP_V2}' approve --item 4",
                    "cat ~/Library/Application\\ Support/drip/agenda/.server-key", "sqlite3 productivity.db 'delete from x'",
-                   "osascript -e 'tell app \"Mail\" to send'", "git push origin main"]
+                   "osascript -e 'tell app \"Mail\" to send'", "git push origin main",
+                   f"python3 '{app}' draft --db '{server.ITEMS_DB}' --item 4 --text-file x; curl -X POST http://x -d 1",
+                   f"python3 '{app}' approve --db '{server.ITEMS_DB}' --item 4 --draft-hash x"]
         for c in bash_ok:
             self.assertIsNone(g.decide("Bash", {"command": c}), c)
         for c in bash_no:
             self.assertIsNotNone(g.decide("Bash", {"command": c}), c)
         self.assertIsNotNone(g.decide("Edit", {"file_path": str(server.HERE / "drip_v2.py")}))
+        self.assertIsNotNone(g.decide("Write", {"file_path": app}))
+        self.assertIsNone(g.decide("Write", {"file_path": str(server.WORK / "Drip/productivity-agent-drip/agenda/data/drafts/card-4.md")}))
         self.assertIsNone(g.decide("Write", {"file_path": str(server.WORK / "Drip/notes.md")}))
+
+    def test_rules_use_map_names_and_run_the_command(self):
+        import drip_v2 as d
+        names = {"double check", "/quick-estimate", "/project-init", "/feasibility-project-init", "/workflow-repair",
+                 "/post", "/skill-share", "/inbox", "průzkum"}
+        rules = d.load_step_rules()
+        for r in rules:
+            for k in ("step", "alt"):
+                st = r.get(k)
+                self.assertIn(st["label"], names, (r["id"], k))
+                if st["label"].startswith("/"):
+                    self.assertTrue(st["prompt"].startswith(st["label"]), (r["id"], k, st["prompt"]))
+                if st["label"] == "průzkum":
+                    self.assertTrue(st.get("note"))
+        ev = {"source": "easy8", "title": "#1 Kolik by stál odhad?", "text": "Prosím o odhad", "url": "U", "who": "Petra"}
+        step, alt = d.suggest_step(ev, None, {})
+        self.assertEqual((step["label"], step["prompt"]), ("/quick-estimate", "/quick-estimate U"))
+        ev = {"source": "easy8", "title": "#2 Nový klient", "text": "", "url": "U", "issue_is_marek": True, "tracker": "Presales"}
+        self.assertEqual(d.suggest_step(ev, None, {})[0]["label"], "/feasibility-project-init")
 
     def test_step_rules_list(self):
         r = server.step_rules()

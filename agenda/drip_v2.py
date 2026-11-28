@@ -43,7 +43,10 @@ DRAFTS = Path(os.environ.get("DRIP_AGENDA_DRAFTS") or WORK_ROOT / "Drip/producti
 FEEDBACK_FILE = WORK_ROOT / "Drip/Drip v2 - zpětná vazba.md"
 DRIP_LOG = WORK_ROOT / "Drip/productivity-agent-drip/drip-plan/drip_log.py"
 EASY8_URL = "https://es.easy8.com/issues/"
-STEP_RULES = WORK_ROOT / "Drip/Drip v2 - testy/step-rules-0d.json"
+# The step rules (R49: names and commands from Marek's Process Map, English prompts R50), versioned in the repo.
+# Drip packages only *.py from agenda/, so the installed app reads the repo copy. One file, swappable.
+STEP_RULES = HERE / "step-rules.json" if (HERE / "step-rules.json").exists() \
+    else WORK_ROOT / "Drip/productivity-agent-drip/agenda/step-rules.json"
 
 MAREK_ID = 28668
 # A fake test task Marek creates for himself (28 Nov, Marek: test only on fake tasks, then delete them) has
@@ -226,8 +229,6 @@ URGENT_RE = re.compile(r"\burgent|\basap\b|\bhned\b|\bdnes\b|\btoday\b|\brychl|\
 PROBLEM_RE = re.compile(
     r"needs a look|still open|\bHIGH\b|\bCRITICAL\b|\bFAIL(ED)?\b|\bnot green\b|"
     r"\b[1-9]\d* (new )?(blockers?|problems?|problem\(s\)|findings?|errors?)\b", re.I)
-REVIEW_RE = re.compile(r"kontrol|\bcheck|review|odhad|estimat|nab[ií]dk|\boffer|posoud|feedback", re.I)
-SKILL_RE = re.compile(r"\bSKILL\b")
 OTHER_MAREKS = ("lochman", "rubik")
 
 
@@ -308,8 +309,11 @@ def rule_matches(when: dict, ev: dict, folder: str | None) -> bool:
         "source": lambda v: ev["source"] == v,
         "assignee_me": lambda v: bool(ev.get("issue_is_marek")) == bool(v),
         "mentioned": lambda v: bool(ev.get("mentions_marek")) == bool(v),
-        "tracker_contains": lambda v: str(v).lower() in (ev.get("tracker") or "").lower(),
-        "project_contains": lambda v: str(v).lower() in (ev.get("project_name") or "").lower(),
+        # a list means any of them (the rules file writes lists; str(list) never matched before 28 Nov)
+        "tracker_contains": lambda v: any(str(x).lower() in (ev.get("tracker") or "").lower()
+                                          for x in (v if isinstance(v, list) else [v])),
+        "project_contains": lambda v: any(str(x).lower() in (ev.get("project_name") or "").lower()
+                                          for x in (v if isinstance(v, list) else [v])),
         "text_any_keywords": lambda v: any(str(k).lower() in hay for k in (v or [])),
         "has_client_folder": lambda v: is_client_folder(folder) == bool(v),
     }
@@ -331,40 +335,20 @@ def fill(step: dict | None, ev: dict) -> dict | None:
     return out
 
 
-MAIL_STEP = {"label": "odpověď", "prompt": "Navrhni odpověď pro {who} na mail „{title}“: {text}",
-             "rule": "mail", "why": "Mail od člověka, žádné pravidlo nesedí: odpověď"}
-
-
 def suggest_step(ev: dict, folder: str | None, cfg: dict) -> tuple[dict | None, dict]:
-    """Suggested step by trigger type (test-odhadu-kroku-delky, method B). No rule fits -> None.
-    If the step-rules file exists, its first matching rule wins instead of the built-in rules."""
+    """Suggested step from the step-rules file: its first matching rule wins (the rules hold all the logic, so the
+    file can be swapped for a new rule set). No rule fits, or no file -> no step; the alternative is then Marek's
+    own prompt on the card's content."""
     url, title = ev.get("url") or "", ev.get("title") or ""
     context = f"{title}\n{url}\n{ev.get('who') or ''}: {snippet(ev.get('text') or '', 600)}".strip()
-    alt = {"label": "Jen otevřít session", "prompt": context, "minutes_hint": None}
-    rules = load_step_rules()
-    if rules is not None:
-        for r in rules:
-            if rule_matches(r.get("when") or {}, ev, folder):
-                step = fill(r.get("step"), ev)
-                if step:  # the launch preview names the rule that chose the step (R47)
-                    step.update(rule=r.get("id"), why=r.get("why"))
-                return step, fill(r.get("alt"), ev) or alt
-        if ev["source"] == "mail":  # mail no rule fits: a reply, which Schválit turns into an Outlook draft (R46)
-            return fill(MAIL_STEP, ev), alt
-        return None, alt
-    step = None
-    if ev.get("routine_skill"):
-        s = ev["routine_skill"]
-        step = {"label": f"Spustit {s}", "prompt": f"{s} {url}".strip()}
-    elif ev["source"] == "easy8" and not folder:
-        step = {"label": "Založit projekt (/project-init)", "prompt": f"/project-init {title}\n{url}"}
-    elif ev["source"] == "easy8" and SKILL_RE.search(title):
-        step = {"label": "Skill do store (skill-share)", "prompt": f"/skill-share {url}"}
-    elif REVIEW_RE.search(ev.get("text") or ""):
-        step = {"label": "Druhý názor (/second-opinion)", "prompt": f"/second-opinion {url}\n{context}"}
-    if step:
-        step["minutes_hint"] = None  # length is not suggested (Marek, 27 Nov)
-    return step, alt
+    alt = {"label": "jiný prompt", "prompt": context, "minutes_hint": None}
+    for r in load_step_rules() or []:
+        if rule_matches(r.get("when") or {}, ev, folder):
+            step = fill(r.get("step"), ev)
+            if step:  # the launch preview names the rule that chose the step (R47)
+                step.update(rule=r.get("id"), why=r.get("why"))
+            return step, fill(r.get("alt"), ev) or alt
+    return None, alt
 
 
 # ---------- folders (Connections blocks) ----------

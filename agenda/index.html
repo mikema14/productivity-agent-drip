@@ -196,7 +196,7 @@ function cardHtml(c, kind) {
   if (c.last_time && kind !== 'log') h += `<div class="who" style="margin-top:6px">Minule na tomto úkolu: ${esc(c.last_time)}</div>`;
 
   if (c.state === 'new') {
-    h += step ? `<div class="step"><span class="lbl">Navržený krok</span><b>${esc(step.label)}</b></div>`
+    h += step ? `<div class="step"><span class="lbl">Navržený krok</span><b>${esc(step.label)}</b>${step.note ? ` · ${esc(step.note)}` : ''}</div>`
               : `<div class="step"><span class="lbl">Navržený krok</span>Žádný jistý krok. Napiš vlastní.</div>`;
     if (ui.preview[id]) h += previewHtml(id);
     else h += `<div class="actions">
@@ -258,7 +258,7 @@ function previewHtml(id) {
   const folder = p.folder ? `<b>${esc(p.folder_label)}</b>`
     : `<select id="pvf-${id}" onchange="pvFolder(${id})"><option value="">Vyber složku projektu…</option>${(p.folders || []).map(f =>
         `<option value="${esc(f.path)}" ${ui.vals['pvf-' + id] === f.path ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select>`;
-  const skill = p.skill ? `<b>${esc(p.skill)}</b>` : 'žádný, session dostane jen text výše';
+  const skill = p.skill ? `<b>${esc(p.skill)}</b>` : `žádný${p.note ? ' (' + esc(p.label) + ': ' + esc(p.note) + ')' : ''}, session dostane jen text výše`;
   const rule = p.rule ? ` · pravidlo ${esc(p.rule)}${p.why ? ': ' + esc(p.why) : ''}` : '';
   const ready = p.folder || ui.vals['pvf-' + id];
   return `<div class="preview">
@@ -295,7 +295,7 @@ async function launch(id) {
 }
 function rulesHtml() {
   if (!rules || !rules.ok) return '';
-  const st = s => s ? `${esc(s.label)}${s.skill ? ' (' + esc(s.skill) + ')' : s.kind_skills.length ? ' (skill v mapě: ' + esc(s.kind_skills.join(', ')) + ')' : ''}` : '';
+  const st = s => s ? `${esc(s.label)}${s.skill && s.skill !== s.label ? ' (' + esc(s.skill) + ')' : ''}${s.note ? ' · ' + esc(s.note) : ''}` : '';
   return `<section><details class="info" ${ui.rulesOpen ? 'open' : ''} ontoggle="ui.rulesOpen=this.open"><summary>Pravidla kroků · ${rules.rules.length}</summary>
     ${rules.rules.map(r => `<div class="rrow"><span class="rid">${esc(r.id)}</span><span class="when">${esc(r.when.join('; '))}</span> → <b>${st(r.step)}</b>
       ${r.alt ? `<div class="alt">Jiný krok: ${st(r.alt)}</div>` : ''}</div>`).join('')}
@@ -374,10 +374,10 @@ async function saveEdit(id) {
 async function redo(id) {
   const el = document.getElementById(`redo-${id}`); const text = el?.value?.trim(); if (!text) return;
   const c = (data.cards || []).find(x => x.id === id);
-  const prev = c?.draft ? `\n\nPředchozí koncept:\n${c.draft.text}` : (c?.reason ? `\n\nTvoje otázka byla: ${c.reason}` : '');
+  const prev = c?.draft ? `\n\nPrevious draft:\n${c.draft.text}` : (c?.reason ? `\n\nYour question was: ${c.reason}` : '');
   if (ui.busy[id]) return;
   document.activeElement?.blur();
-  await busyDo(id, async () => { const r = await api('/api/start', { id, reply: true, prompt: `${(c?.suggested_step || {}).prompt || ''}\n\nMarkův pokyn: ${text}${prev}` });
+  await busyDo(id, async () => { const r = await api('/api/start', { id, reply: true, prompt: `${(c?.suggested_step || {}).prompt || ''}\n\nMarek's instruction: ${text}${prev}` });
     r.ok ? (ui.open[id] = {}, delete ui.vals[`redo-${id}`], toast('Posláno, session přepracovává.')) : toast(r.error, true); });
 }
 function toReview() { window.parent !== window ? window.parent.postMessage({ type: 'drip:navigate', view: 'review' }, '*') : toast('Review je v Dripu.'); }

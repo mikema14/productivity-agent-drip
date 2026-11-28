@@ -36,6 +36,8 @@ def decide(tool: str, args: dict) -> str | None:
         return None
     if tool == "Bash":
         cmd = str(args.get("command") or "")
+        if own_report(cmd):
+            return None
         for why, rx in t.BASH_DENY:
             if re.search(rx, cmd, re.I):
                 return f"Příkaz zakázán ({why})."
@@ -44,9 +46,29 @@ def decide(tool: str, args: dict) -> str | None:
         path = str(args.get("file_path") or args.get("notebook_path") or "")
         if ".server-key" in path:
             return "Klíč serveru Dripu není pro session."
-        if tool != "Read" and (path.startswith(str(HERE) + "/") and "/data/drafts/" not in path or "/Drip.app/" in path):
+        code = path.startswith(str(HERE) + "/") or "/productivity-agent-drip/agenda/" in path or "/Drip.app/" in path
+        if tool != "Read" and code and "/agenda/data/drafts/" not in path:
             return "Kód Agendy session neupravuje."
     return None
+
+
+def own_report(cmd: str) -> bool:
+    """The one shell command a session needs from Drip: `python3 '<…>/agenda/drip_v2.py' draft|act --db … --item N …`,
+    alone (no ;, &&, |, redirection or substitution outside quotes)."""
+    import shlex
+    try:
+        lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        tokens = list(lex)
+    except ValueError:
+        return False
+    if "`" in cmd or "$(" in cmd or "\n" in cmd.strip():
+        return False
+    if any(tok and set(tok) <= set(";&|<>()") for tok in tokens):
+        return False
+    return (len(tokens) >= 6 and tokens[0] == "python3" and tokens[1].endswith("/agenda/drip_v2.py")
+            and tokens[2] in ("draft", "act") and tokens[3] == "--db" and tokens[4].endswith("/productivity.db")
+            and "--item" in tokens and not ({"approve", "time"} & set(tokens[2:3])))
 
 
 def main():
