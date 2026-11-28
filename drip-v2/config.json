@@ -1,0 +1,24 @@
+{
+  "approve_issue_ids": [
+    704221
+  ],
+  "max_age_days": 3,
+  "info_days": 3,
+  "thread_days": 30,
+  "easy8_bot_user_ids": [],
+  "teams_bot_names": [
+    "n8n chatbot",
+    "Workflows"
+  ],
+  "internal_project_ids": [],
+  "routines": [
+    {
+      "match": "^Skill store screening — \\d{4}-\\d{2}-\\d{2}",
+      "skill": "/easy8:skill-audit"
+    },
+    {
+      "match": "^Source \\+ drift check - \\d{4}-\\d{2}-\\d{2}",
+      "skill": "/lovable-audit"
+    }
+  ]
+}
