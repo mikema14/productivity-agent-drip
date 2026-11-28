@@ -148,7 +148,7 @@ def load_config() -> dict:
     cfg = {"approve_issue_ids": [], "max_age_days": 3, "info_days": 3, "thread_days": 30,
            "easy8_bot_user_ids": [], "teams_bot_names": ["n8n chatbot", "Workflows"],
            "internal_project_ids": [], "routines": [], "test_task_prefix": TEST_TASK_PREFIX,
-           "test_folder": TEST_FOLDER}
+           "test_folder": TEST_FOLDER, "closed_status_ids": list(CLOSED_STATUS_IDS)}
     if path.exists():
         cfg.update(json.loads(path.read_text(encoding="utf-8")))
     return cfg
@@ -603,10 +603,21 @@ def routine_match(text: str, cfg: dict) -> dict | None:
     return None
 
 
-def issue_closed(raw: dict) -> bool:
-    """The Easy8 task is closed (status.is_closed): no card for it, and an open card of it is finished."""
+# Easy8 statuses with is_closed = true, read from the Easy8 status list (lookups issue_statuses, 28 Nov 2026):
+# 5 Done, 6 Canceled, 29 To backlog. The CLI/collector sends only {"id", "name"}, never is_closed, so the id decides.
+CLOSED_STATUS_IDS = (5, 6, 29)
+# A closing task ends quietly only a card with no work on it; running, draft, stuck, posting, posted stay as they are.
+IDLE_STATES = ("new", "info", "snoozed")
+
+
+def issue_closed(raw: dict, cfg: dict | None = None) -> bool:
+    """The Easy8 task is closed: is_closed when present, else its status id is in closed_status_ids."""
     issue, _ = unwrap_issue(raw)
-    return (issue.get("status") or {}).get("is_closed") is True
+    st = issue.get("status") or {}
+    if "is_closed" in st:
+        return st["is_closed"] is True
+    ids = (cfg or {}).get("closed_status_ids", CLOSED_STATUS_IDS)
+    return st.get("id") in ids
 
 
 def easy8_events(raw: dict, cfg: dict, users: dict | None = None) -> list[dict]:
@@ -770,7 +781,7 @@ def normalise(payload: dict, cfg: dict, users: dict | None = None) -> list[dict]
             users.update({str(k): v for k, v in known_names(*unwrap_issue(raw)).items() if v})
     events = []
     for raw in raws:
-        if issue_closed(raw):
+        if issue_closed(raw, cfg):
             continue
         events.extend(easy8_events(raw, cfg, users))
     for m in payload.get("teams_messages") or payload.get("teams") or []:
@@ -920,13 +931,13 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
         seen.update(json.loads(r["merged_keys"] or "[]"))
     res = {"added": [], "updated": [], "answered": [], "info": [], "skipped": 0, "closed": []}
     stamp = iso(now_utc())
-    # a task closed in Easy8 ends its open card (state done, event "closed in Easy8", no time asked: a notime event)
+    # a task closed in Easy8 ends its idle card (new, info, snoozed; state done, event "closed in Easy8", no time asked: a notime event)
     for raw in payload.get("easy8_issues") or payload.get("easy8") or []:
-        if not issue_closed(raw):
+        if not issue_closed(raw, cfg):
             continue
         cid = int(unwrap_issue(raw)[0]["id"])
         for it in conn.execute(f"SELECT * FROM agenda_items WHERE thread_key = ? AND state IN "
-                               f"({','.join('?' * len(OPEN_STATES))})", (f"easy8:{cid}", *OPEN_STATES)).fetchall():
+                               f"({','.join('?' * len(IDLE_STATES))})", (f"easy8:{cid}", *IDLE_STATES)).fetchall():
             set_state(conn, it, "done", {"closed_in_easy8": True, "note": "closed in Easy8", "issue_id": cid})
             add_event(conn, it["id"], "done", "done", {"action": "closed", "note": "closed in Easy8"}, kind="notime")
             res["closed"].append(it["id"])

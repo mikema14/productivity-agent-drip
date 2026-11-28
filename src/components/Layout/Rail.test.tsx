@@ -65,11 +65,11 @@ describe('Rail Agenda badge', () => {
   }
 
   it('shows the number equal to counts.waiting at Agenda', async () => {
-    serve(4);
+    serve(9); // the fixture's real waiting count
     const { buttons } = renderRail('timer');
-    await waitFor(() => expect(screen.getByTestId('rail-badge')).toHaveTextContent('4'));
+    await waitFor(() => expect(screen.getByTestId('rail-badge')).toHaveTextContent('9'));
     expect(buttons[0]).toContainElement(screen.getByTestId('rail-badge'));
-    expect(buttons[0]).toHaveAccessibleName('Agenda, 4 waiting');
+    expect(buttons[0]).toHaveAccessibleName('Agenda, 9 waiting');
     expect(screen.getAllByTestId('rail-badge')).toHaveLength(1);
   });
 

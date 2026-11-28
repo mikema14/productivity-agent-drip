@@ -141,6 +141,37 @@ class ClosedTask(Base):
         self.assertEqual(len(ev), 1)
         self.assertEqual(json.loads(ev[0]["detail"])["note"], "closed in Easy8")
 
+    def test_real_shaped_status_without_is_closed_closes_a_new_card(self):
+        i = self.made_card()
+        out = self.ingest(issue({"id": 5, "name": "Done"}))
+        self.assertEqual(out["closed"], 1, out)
+        self.assertNotIn(i, [c["id"] for c in self.cli("now")["cards"]])
+        self.assertNotIn(i, [c["id"] for c in self.cli("now")["to_log"]])
+        self.assertEqual(self.sql("SELECT state FROM agenda_items WHERE id = ?", i)[0]["state"], "done")
+
+    def test_canceled_and_to_backlog_close_too_and_open_ids_do_not(self):
+        for sid, closed in ((6, 1), (29, 1), (15, 0)):
+            self.setUp()
+            self.made_card()
+            self.assertEqual(self.ingest(issue({"id": sid, "name": "x"}))["closed"], closed, sid)
+
+    def test_waiting_with_draft_and_running_cards_stay_as_they_are(self):
+        i = self.made_card()
+        f = self.drafts / "c.md"
+        f.write_text("Draft text")
+        self.cli("draft", "--item", str(i), "--text-file", str(f))
+        out = self.ingest(issue({"id": 5, "name": "Done"}))
+        self.assertEqual(out["closed"], 0, out)
+        c = self.card(i)
+        self.assertEqual((c["state"], c["draft"]["text"]), ("waiting", "Draft text"))
+        self.assertEqual(self.sql("SELECT COUNT(*) n FROM agenda_events WHERE item_id = ? AND kind = 'notime'", i)[0]["n"], 0)
+        for state in ("running", "stuck", "approve_failed", "approving", "approved", "answered"):
+            c = sqlite3.connect(self.db)
+            c.execute("UPDATE agenda_items SET state = ? WHERE id = ?", (state, i))
+            c.commit(); c.close()
+            self.ingest(issue({"id": 5, "name": "Done"}))
+            self.assertEqual(self.sql("SELECT state FROM agenda_items WHERE id = ?", i)[0]["state"], state)
+
     def test_a_closed_task_makes_no_new_card(self):
         out = self.ingest(issue({"id": 5, "name": "Closed", "is_closed": True}))
         self.assertEqual((out["added"], out["closed"]), (0, 0), out)
