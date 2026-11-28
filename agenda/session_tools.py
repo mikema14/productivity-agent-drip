@@ -72,6 +72,34 @@ SECRET_FILES = [
     ("Drip's data folder, key and database (wildcards included)", DATA_RX),
 ]
 
+# Places where a written file later runs outside the sandbox and the guard (kontrola-7: a hook written into
+# .claude/settings.local.json ran a real curl). Write, Edit, MultiEdit and NotebookEdit refuse these paths
+# (normalised: ~ and .. resolved); the shell refuses a command that names one and writes (BASH_WRITE_DENY).
+PROTECTED_PATHS = [
+    ("Claude Code settings files (hooks run outside the sandbox)", r"/\.claude/settings[^/]*\.json$"),
+    ("MCP server settings (.mcp.json)", r"(?:^|/)\.mcp\.json$"),
+    ("Claude Code home (~/.claude: hooks, skills, settings)", r"^{HOME}/\.claude(?:/|$)"),
+    ("project hooks and skills (.claude/hooks, .claude/skills)", r"/\.claude/(?:hooks|skills|commands|agents)(?:/|$)"),
+    ("macOS launch agents", r"/Library/Launch(?:Agents|Daemons)(?:/|$)"),
+    ("shell startup files", r"(?:^|/)\.(?:zshrc|zprofile|zshenv|zlogin|bashrc|bash_profile|bash_login|profile)$"),
+    ("git hooks", r"/\.git/hooks(?:/|$)"),
+]
+# Inside the project folder (the only place a session writes, besides the drafts folder): these stay untouched;
+# a change to them goes in a proposal file in Outputs/ instead. Matched on the path below the project folder.
+PROJECT_PROTECTED = [
+    ("the project's .claude folder", r"^\.claude(?:/|$)"),
+    ("MCP server settings (.mcp.json)", r"(?:^|/)\.mcp\.json$"),
+    ("the project's git data (.git)", r"(?:^|/)\.git(?:/|$)"),
+    ("CLAUDE.md, SSOT.md and PROJECT_STATE.md", r"(?:^|/)(?:CLAUDE|SSOT|PROJECT_STATE)\.md$"),
+]
+_MENTION = (r"settings[\w.*?\[\]-]*\.json|\.mcp\.json|\.claude\b|Launch(?:Agents|Daemons)|\.git[\\ ]*/+hooks|"
+            r"\.(?:zshrc|zprofile|zshenv|zlogin|bashrc|bash_profile|bash_login)\b|(?:~|\$HOME|\$\{HOME\})/\.profile\b|"
+            r"/\.profile\b")
+_WRITES = (r">|\btee\b|\b(?:cp|mv|rm|ln|dd|install|touch|truncate|chmod|chown|sed|perl|awk|ed|ex|rsync|ditto|"
+           r"python[0-9.]*|node|ruby|osascript|sqlite3|git)\b")
+BASH_WRITE_DENY = ("writing to settings, hooks, startup files or launch agents",
+                   rf"(?=[\s\S]*(?:{_MENTION}))(?=[\s\S]*(?:{_WRITES}))")
+
 # Shell commands a session may not run: (why, regex on the whole command).
 BASH_DENY = [
     SECRET_FILES[0],
@@ -94,5 +122,6 @@ BASH_DENY = [
     ("time goes only through Review in Drip", r"drip_log\.py|drip_plan\.py"),
     ("Drip's key and code", r"\.server-key|DRIP_V2_SERVER_KEY|server\.py|session_guard\.py|session_tools\.py|Drip\.app"),
     ("mail and messages from the Mac", r"\bosascript\b|\bsendmail\b|\bmail\s+-s\b"),
+    BASH_WRITE_DENY,
     ("git push and posts", r"\bgit\s+push\b|\bgh\s+(pr|issue|api)\b[^|;&]*(create|comment|merge|-X|--method)|\bglab\b"),
 ]

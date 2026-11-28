@@ -57,6 +57,29 @@ def decide(tool: str, args: dict, cwd: str | None = None) -> str | None:
         for why, rx in t.SECRET_FILES:
             if re.search(rx, path, re.I):
                 return f"File refused ({why})."
+        if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
+            expand = os.path.expanduser(path)
+            norm = os.path.normpath(os.path.join(cwd or "", expand)) if path else ""
+            real = os.path.realpath(norm) if norm else ""
+            home = os.path.normpath(os.path.expanduser("~"))
+            for cand in dict.fromkeys([norm, real]):
+                for why, rx in t.PROTECTED_PATHS:
+                    if re.search(rx.replace("{HOME}", re.escape(home)), cand):
+                        return f"{tool} refused: {why}. A session never writes files that run outside the sandbox."
+            # a session writes only in its project folder and the drafts folder (R47a, product owner 28 Nov)
+            project = os.path.realpath(os.environ.get("DRIP_PROJECT") or cwd or "")
+            drafts = os.path.realpath(os.environ.get("DRIP_DRAFTS") or str(HERE / "data" / "drafts"))
+            under = lambda root: bool(root) and (real == root or real.startswith(root.rstrip("/") + "/"))
+            if under(drafts):
+                pass
+            elif not (project and under(project)):
+                return f"{tool} refused: a session writes only in its project folder (Outputs/ for new files) and the drafts folder."
+            else:
+                rel = os.path.relpath(real, project)
+                for why, rx in t.PROJECT_PROTECTED:
+                    if re.search(rx, rel):
+                        return (f"{tool} refused: {why} are not edited by a session; write the proposed change to "
+                                "a file in Outputs/ and tell Marek.")
         code = path.startswith(str(HERE) + "/") or "/productivity-agent-drip/agenda/" in path or "/Drip.app/" in path
         if tool != "Read" and code and "/agenda/data/drafts/" not in path:
             return "A session does not edit the Agenda code."

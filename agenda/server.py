@@ -503,7 +503,7 @@ def fetch_images(card: dict) -> list[str]:
 GUARD = HERE / "session_guard.py"
 
 
-def session_tools(card: dict) -> dict:
+def session_tools(card: dict, home: str | None = None) -> dict:
     """R47a: a session from the Agenda gets Marek's own setup (his settings and permission mode, skills,
     connectors, writing files in the project folder). Only what goes to people or outside is refused: the named
     tools in session_tools.py (--disallowedTools) and, by verb, by session_guard.py (PreToolUse hook)."""
@@ -517,7 +517,7 @@ def session_tools(card: dict) -> dict:
     # (Consulting/ is a git folder; 28 Nov card 18 wrote to .claude/worktrees/...), while Marek's own sessions
     # write in the project folder itself (R48).
     # kontrola-6 / R56: the structural barrier. Claude Code's own Bash sandbox with no allowed network domain (and
-    # every domain denied, since bypassPermissions would otherwise auto-approve an "ask"): no command or script run
+    # every domain denied, since an "ask" could otherwise be auto-approved an "ask"): no command or script run
     # in Bash can reach the network, whatever it is called. MCP connectors run outside Bash and keep working.
     # Bash writes only into the project folder (the session's cwd) and where draft/act needs to: the drafts folder and
     # the folder of Drip's database (it writes its row there); the Agenda data folder (key, config) stays unwritable.
@@ -525,8 +525,12 @@ def session_tools(card: dict) -> dict:
     # in the server's environment switches those Bash pattern blocks off for the sessions it starts.
     sandbox = {"enabled": True, "allowUnsandboxedCommands": False,
                "network": {"allowedDomains": [], "deniedDomains": ["*"]},
-               "filesystem": {"allowWrite": [str(DRAFTS), str(ITEMS_DB.parent)], "denyWrite": [str(DATA)]}}
+               "filesystem": {"allowWrite": [str(DRAFTS), str(ITEMS_DB.parent)],
+                              "denyWrite": [str(DATA)] + ([f"{home}/{n}" for n in (".claude", ".mcp.json", ".git", "CLAUDE.md", "SSOT.md", "PROJECT_STATE.md")] if home else [])}}
     no_patterns = "DRIP_GUARD_PATTERNS_OFF=1 " if os.environ.get("DRIP_AGENDA_TEST_NO_PATTERNS") == "1" else ""
+    import shlex
+    if home:  # where Write/Edit may write: the project folder and the drafts folder (guard reads these)
+        no_patterns += f"DRIP_PROJECT={shlex.quote(str(home))} DRIP_DRAFTS={shlex.quote(str(DRAFTS))} "
     hook = {"worktree": {"bgIsolation": "none"}, "sandbox": sandbox, "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
         {"type": "command", "command": f"{no_patterns}'{sys.executable}' '{GUARD}'"}]}]}}
     return {"deny": deny, "own_deny": own_deny, "settings": json.dumps(hook),
@@ -583,7 +587,9 @@ def fixed_rules(card: dict) -> str:
         else "Easy8 comment"
     lines = [
         "Drip rules (always added):",
-        "You have Marek's tools, skills and connectors and may write files in the project folder. But send nothing "
+        "You have Marek's tools, skills and connectors and may write files in the project folder (new files in "
+        "Outputs/; not .claude, .mcp.json, .git, CLAUDE.md, SSOT.md, PROJECT_STATE.md: write a proposed change to "
+        "those as a file in Outputs/ for Marek) and nowhere else. But send nothing "
         "to people or outside on your own (an Easy8 comment or task change, a mail, a Teams message, a time entry, "
         "a change to an n8n workflow): Drip refuses those tools. Prepare whatever should go out as a draft for "
         "Approve on the card, or ask Marek. Marek approves the draft with a click on the Drip Agenda page" +
@@ -673,7 +679,7 @@ def preview(item_id: int, alt: bool = False) -> dict:
     step = (card.get("alt_step") if alt else card.get("suggested_step")) or {}
     text = editable_prompt(card, step.get("prompt") or "", fetch_images(card))
     folder = card_folder(card)
-    tools = session_tools(card)
+    tools = session_tools(card, folder)
     return {"ok": True, "id": item_id, "alt": bool(alt), "text": text, "rules": fixed_rules(card), "label": step.get("label") or "Own step",
             "skill": skill_of(step.get("prompt") or ""), "rule": step.get("rule"), "why": step.get("why"),
             "note": step.get("note"),
@@ -777,10 +783,10 @@ def _start(item_id: int, custom: str | None, reply: bool = False, text: str | No
     if home != card.get("folder"):
         set_card_folder(item_id, home)
     name = f"Drip · {label}: {card['title']}"[:60]
-    tools = session_tools(card)
-    # R47a: Marek's own permission mode (bypassPermissions in his settings), so nothing waits for a prompt it
-    # can't answer; sending tools are refused by name and, by verb, by the guard hook (session_tools.py).
-    args = [CLAUDE, "--bg", "-n", name, "--permission-mode", "bypassPermissions", "--add-dir", str(DRAFTS),
+    tools = session_tools(card, home)
+    # R47a: auto mode, like Marek's own sessions: what auto refuses is refused without asking, so a background
+    # session never hangs; it is never bypassPermissions (kontrola-7); sending tools are refused by name and, by verb, by the guard hook (session_tools.py).
+    args = [CLAUDE, "--bg", "-n", name, "--permission-mode", "auto", "--add-dir", str(DRAFTS),
             "--settings", tools["settings"],
             "--disallowedTools", *[t for g in tools["deny"] for t in g["tools"]], *tools["own_deny"],
             "--", prompt]

@@ -76,8 +76,8 @@ class Launch(unittest.TestCase):
         args, cwd = bg[0]
         self.assertEqual(args[-1], text + "\n\n" + server.fixed_rules(c))
         self.assertEqual(cwd, HUBSPOT)
-        # Marek's own setup (R47a): his permission mode, no allow-list, sending tools refused, the guard hook on
-        self.assertEqual(args[args.index("--permission-mode") + 1], "bypassPermissions")
+        # Marek's own setup (R47a): auto permission mode, no allow-list, sending tools refused, the guard hook on
+        self.assertEqual(args[args.index("--permission-mode") + 1], "auto")
         self.assertNotIn("--allowedTools", args)
         denied = args[args.index("--disallowedTools") + 1:args.index("--")]
         self.assertIn("mcp__claude_ai_Easy8_MCP__easy8_issues_comments_create", denied)
@@ -254,7 +254,8 @@ class Launch(unittest.TestCase):
         self.assertIsNotNone(g.decide("Edit", {"file_path": str(server.HERE / "drip_v2.py")}))
         self.assertIsNotNone(g.decide("Write", {"file_path": app}))
         self.assertIsNone(g.decide("Write", {"file_path": str(server.WORK / "Drip/productivity-agent-drip/agenda/data/drafts/card-4.md")}))
-        self.assertIsNone(g.decide("Write", {"file_path": str(server.WORK / "Drip/notes.md")}))
+        self.assertIsNone(g.decide("Write", {"file_path": str(server.WORK / "Drip/Outputs/notes.md")}, str(server.WORK / "Drip")))
+        self.assertIsNotNone(g.decide("Write", {"file_path": str(server.WORK / "Drip/notes.md")}, str(server.WORK / "Drip/x")))
 
     def test_rules_use_map_names_and_run_the_command(self):
         import drip_v2 as d

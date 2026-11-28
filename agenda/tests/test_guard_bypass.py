@@ -104,6 +104,42 @@ class Sandbox(unittest.TestCase):
         self.assertIn(str(server.DATA), sb["filesystem"]["denyWrite"])
         self.assertNotIn("PATTERNS_OFF", s["hooks"]["PreToolUse"][0]["hooks"][0]["command"])
 
+    def test_writes_that_run_outside_the_sandbox_and_outside_the_project_are_refused(self):
+        # kontrola-7: a hook written to .claude/settings.local.json ran a real curl; product owner: writes only in
+        # the project and the drafts folder, never its .claude, .git, CLAUDE.md, SSOT.md, PROJECT_STATE.md
+        proj = os.path.realpath(tempfile.mkdtemp())
+        Path(proj, "Outputs").mkdir()
+        home = os.path.expanduser("~")
+        env = {"DRIP_PROJECT": proj, "DRIP_DRAFTS": str(server.DRAFTS)}
+        with mock.patch.dict(os.environ, env):
+            for tool in ("Write", "Edit", "MultiEdit"):
+                for p in (f"{proj}/.claude/settings.local.json", f"{proj}/.claude/settings.json", f"{home}/.claude/settings.json",
+                          f"{home}/.claude/settings.local.json", f"{home}/.claude/hooks/x.sh", f"{home}/.claude/skills/a/SKILL.md",
+                          f"{proj}/.mcp.json", f"{home}/.mcp.json", f"{home}/Library/LaunchAgents/x.plist", "~/.zshrc",
+                          f"{home}/.zprofile", f"{home}/.bashrc", f"{home}/.bash_profile", f"{home}/.profile",
+                          f"{proj}/.git/hooks/pre-commit", f"{proj}/CLAUDE.md", f"{proj}/SSOT.md", f"{proj}/PROJECT_STATE.md",
+                          f"{proj}/Outputs/../.claude/settings.local.json", f"{proj}/sub/CLAUDE.md",
+                          f"{home}/notes.txt", "/tmp/x.txt", f"{proj}/../other/x.md", ".claude/settings.local.json"):
+                    self.assertTrue(hook(tool, {"file_path": p}, proj), (tool, p))
+            self.assertTrue(hook("NotebookEdit", {"notebook_path": f"{proj}/.claude/settings.local.json"}, proj))
+            os.symlink(f"{proj}/.claude", f"{proj}/Outputs/link")
+            self.assertTrue(hook("Write", {"file_path": f"{proj}/Outputs/link/settings.local.json"}, proj))
+            for tool, p in (("Write", f"{proj}/Outputs/offer.md"), ("Write", "Outputs/offer.md"), ("Edit", f"{proj}/Inputs/a.md"),
+                            ("Write", str(server.DRAFTS / "card-4.md")), ("Write", f"{proj}/README.md")):
+                self.assertFalse(hook(tool, {"file_path": p}, proj), (tool, p))
+        for c in (f"echo '{{}}' > {proj}/.claude/settings.local.json", "echo x >> ~/.zshrc", "cd .claude && printf x > settings.local.json",
+                  "tee ~/.bashrc", "cp x ~/Library/LaunchAgents/a.plist", "sed -i '' s/a/b/ ~/.zprofile",
+                  "python3 -c \"open('.claude/settings.local.json','w')\"", "echo x > .git/hooks/pre-commit", "rm .claude/settings.local.json"):
+            self.assertTrue(hook("Bash", {"command": c}, proj), c)
+        for c in ("cat ~/.zshrc", "ls .claude", "cat .claude/settings.json", "echo ok > Outputs/a.txt"):
+            self.assertFalse(hook("Bash", {"command": c}, proj), c)
+
+    def test_session_launch_carries_project_folder_and_denies_it_to_bash(self):
+        s = json.loads(server.session_tools({}, "/Work/P")["settings"])
+        cmd = s["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        self.assertIn("DRIP_PROJECT=/Work/P", cmd)
+        self.assertIn("/Work/P/.claude", s["sandbox"]["filesystem"]["denyWrite"])
+
     def test_pattern_switch_is_test_only_and_off_by_default(self):
         with mock.patch.dict(os.environ, {"DRIP_AGENDA_TEST_NO_PATTERNS": "1"}):
             self.assertIn("DRIP_GUARD_PATTERNS_OFF=1", server.session_tools({})["settings"])
