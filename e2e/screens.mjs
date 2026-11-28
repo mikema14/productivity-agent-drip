@@ -1,0 +1,311 @@
+#!/usr/bin/env node
+/**
+ * Screenshots + colour-contrast counts of the six main screens WITHOUT Electron (phase "Whole Drip", C0).
+ *
+ *   node e2e/screens.mjs [--out cely-c0-before] [--schemes dark] [--sizes 1200x800,800x600]
+ *
+ * Safe to run while the installed Drip is open: it starts no Electron and opens no database. It serves the
+ * renderer with `DRIP_E2E=1 vite` on port 5199, starts the Agenda FIXTURE server (agenda/tests/fixture_server.py,
+ * port 8799, made-up cards, POSTs only logged to a temp file), and drives Playwright Chromium with stubbed bridges
+ * (window.timerAPI / logAPI / listsAPI / dashboardAPI / aiAPI / agendaAPI, pattern of src/test/setup.ts). Anything
+ * that is not localhost:5199, 127.0.0.1:8799 or a font host is blocked. postTimeEntry is a stub that throws.
+ *
+ * Output (gitignored): e2e/screenshots/<out>/<screen>-<W>x<H>-<scheme>.png and contrast.json. Contrast = axe-core
+ * rule `color-contrast` only: "violations" = number of failing elements, "needsReview" = elements axe could not
+ * decide (reported, not counted). The same command re-measures C4 to C12 (`--schemes dark,light`).
+ *
+ * Never run with DRIP_AGENDA=1 or DRIP_ALLOW_API_WRITES; the script refuses. It only stops processes it started.
+ */
+import { spawn, execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { chromium } from 'playwright';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const VITE_PORT = 5199;
+const FIXTURE_PORT = 8799;
+const APP_URL = `http://localhost:${VITE_PORT}/`;
+const AXE_DIR = join(ROOT, 'e2e', 'axe');
+const AXE_JS = join(AXE_DIR, 'node_modules', 'axe-core', 'axe.min.js');
+
+const arg = (name, dflt) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > -1 && process.argv[i + 1] ? process.argv[i + 1] : dflt;
+};
+const OUT = arg('out', 'cely-c0-before');
+const SCHEMES = arg('schemes', 'dark').split(',');
+const SIZES = arg('sizes', '1200x800,800x600').split(',').map(s => s.split('x').map(Number));
+
+function fail(msg) {
+  console.error(`[screens] ${msg}`);
+  process.exit(1);
+}
+
+function portFree(port) {
+  return new Promise(resolve => {
+    const srv = createServer();
+    srv.once('error', () => resolve(false));
+    srv.once('listening', () => srv.close(() => resolve(true)));
+    srv.listen(port, '127.0.0.1');
+  });
+}
+
+async function waitUrl(url, ms, what) {
+  const start = Date.now();
+  while (Date.now() - start < ms) {
+    try { if ((await fetch(url, { headers: { 'X-Drip': '1' } })).status < 500) return; } catch { /* not yet */ }
+    await new Promise(r => setTimeout(r, 300));
+  }
+  fail(`timed out waiting for ${what}`);
+}
+
+/** Bridge stubs, installed before any page script. Unknown methods answer null; `on*` subscriptions are no-ops. */
+function bridgeInit() {
+  const pad = n => String(n).padStart(2, '0');
+  const now = new Date();
+  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const at = (h, m) => new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m).toISOString();
+  const bridge = impl => new Proxy(impl, {
+    get(t, p) {
+      if (p in t) return t[p];
+      if (typeof p !== 'string' || p === 'then') return undefined;
+      if (/^on[A-Z]/.test(p)) return () => () => {};
+      return async () => null;
+    },
+  });
+  const tasks = [
+    ['990001', 'Acme export fails on large files', 'Acme Corp'],
+    ['990002', 'Check the Acme webhook retries', 'Acme Corp'],
+    ['990003', 'Comment for the Acme task', 'Acme Corp'],
+    ['990004', 'Which environment should the fix go to?', 'Acme Corp'],
+    ['704221', 'TEST Drip Agenda - fake task', 'Drip Agenda test'],
+  ].map(([task_id, title, project_name]) => ({ task_id, title, project_id: 1, project_name, last_seen_at: at(8, 0) }));
+  const sessions = [
+    { id: 's1', start_at: at(9, 0), end_at: at(9, 25), duration_minutes: 25, task_id: '990001', source: 'pomodoro', comment: 'Focus session', logged: 0, log_sent_at: null, server_entry_id: null, billable: 1 },
+    { id: 's2', start_at: at(9, 30), end_at: at(10, 20), duration_minutes: 50, task_id: '990001', source: 'pomodoro', comment: 'Export workflow, large files', logged: 0, log_sent_at: null, server_entry_id: null, billable: 1 },
+    { id: 's3', start_at: at(10, 30), end_at: at(10, 55), duration_minutes: 25, task_id: '990002', source: 'pomodoro', comment: 'Focus session', logged: 1, log_sent_at: at(11, 0), server_entry_id: 1, billable: 1 },
+    { id: 's4', start_at: at(11, 0), end_at: at(11, 5), duration_minutes: 5, task_id: null, source: 'break', comment: null, logged: 0, log_sent_at: null, server_entry_id: null, billable: 0 },
+  ];
+  const adhoc = [
+    { id: 'a1', created_at: at(12, 0), date: today, duration_minutes: 30, title: 'Call with the client', task_id: '990003', is_todo: 0, due_date: null, completed: 0, marked_to_log: 1, logged: 0, comment: 'Call with the client', billable: 1, start_time: at(12, 0) },
+  ];
+  const proposals = [
+    { id: 'p1', event_uid: 'e1', title: 'Weekly sync', start_at: at(13, 0), end_at: at(13, 30), duration_minutes: 30, date: today, accepted: 0, dismissed: 0, task_id: null, comment: null, logged: 0, billable: 1 },
+  ];
+  const lists = [
+    { id: 'l1', name: 'Acme Corp', color: '#3b82f6', icon_path: null, task_id: null, order: 0, archived: 0, billable: 1, created_at: at(8, 0) },
+    { id: 'l2', name: 'Internal', color: '#10b981', icon_path: null, task_id: null, order: 1, archived: 0, billable: 0, created_at: at(8, 0) },
+    { id: 'l3', name: 'Meeting Inbox', color: '#a855f7', icon_path: null, task_id: null, order: 2, archived: 0, billable: 1, created_at: at(8, 0) },
+  ];
+  const item = (id, list_id, title, task_id, column, order, extra = {}) => ({
+    id, list_id, title, task_id, column, order, completed: 0, archived: 0, completed_at: null, description: null,
+    subtasks: '[]', billable: 1, created_at: at(7, 0), today_since: column === 'today' ? today : null, ...extra,
+  });
+  const items = [
+    item('i1', 'l1', 'Acme export fails on large files', '990001', 'today', 0),
+    item('i2', 'l1', 'Check the Acme webhook retries', '990002', 'today', 1),
+    item('i3', 'l2', 'Weekly summary of open client tasks', null, 'today', 2),
+    item('i4', 'l1', 'Comment for the Acme task', '990003', 'this_week', 0),
+    item('i5', 'l1', 'Which environment should the fix go to?', '990004', 'this_week', 1),
+    item('i6', 'l2', 'Update the workflow catalogue', null, 'backlog', 0),
+    item('i7', 'l3', 'Estimate the webhook project', null, 'backlog', 1, { description: 'From Leexi call: Webhook project (2026-11-20)' }),
+    item('i8', 'l1', 'Archive of old exports', '990005', 'backlog', 2),
+    item('i9', 'l2', 'Done earlier', null, 'today', 3, { completed: 1, completed_at: at(9, 0) }),
+  ];
+  const settings = {
+    apiBaseUrl: 'https://example.test', apiKey: 'test-key', pomodoroFocus: '25', defaultBillable: 'true',
+    show_tray_icon: 'false', sessionEndOverlay: 'true', idleNudgeEnabled: 'true', raycastFocusEnabled: 'false',
+    enableBoundaryCheck: 'false', workdayEndTime: '23:59',
+  };
+  const rank = tasks.map((t, i) => ({ ...t, todayMinutes: i < 2 ? 75 : 0 }));
+  window.__tick = null;
+  window.timerAPI = bridge({
+    getSettings: async k => settings[k] ?? null,
+    saveSettings: async () => undefined,
+    getSessions: async () => sessions,
+    getLastSessionWithTask: async () => sessions[1],
+    getIssue: async () => { throw new Error('Issue not found'); },
+    postTimeEntry: async () => { throw new Error('screens.mjs: posting is never allowed'); },
+    startMainTimer: async () => ({ raycastFocus: false }),
+    saveSession: async () => 'new-session',
+    getIdleNudgePause: async () => null,
+    getDaysSinceLastLog: async () => null,
+    fetchCalendarFeed: async () => ({ data: '', fetchedAt: 0, fromCache: true }),
+    getMainTimerState: async () => ({ status: 'idle', remainingSeconds: 0, startTime: null }),
+    onTimerTick: cb => { window.__tick = cb; return () => {}; },
+  });
+  window.logAPI = bridge({
+    getSessions: async () => sessions,
+    getSessionsInRange: async () => sessions,
+    getAdhocEntries: async () => adhoc,
+    getAdhocEntriesInRange: async () => adhoc,
+    getCalendarProposals: async () => proposals,
+    getCachedTasks: async () => tasks,
+    getCachedTask: async id => tasks.find(t => t.task_id === id) ?? null,
+    getRecentTasks: async () => tasks,
+    getRankedRecentTasks: async () => rank,
+    searchTasks: async () => tasks,
+    getTaskMinutesByRange: async () => ({ 990001: 75, 990002: 25 }),
+    getTemplates: async () => [],
+    addAdhocEntry: async () => 'new-adhoc',
+  });
+  window.listsAPI = bridge({
+    getLists: async () => lists,
+    getArchivedLists: async () => [],
+    getListItems: async id => items.filter(i => i.list_id === id),
+    getAllListItems: async () => items,
+    getBillableForTask: async () => true,
+    archiveOldCompleted: async () => 0,
+  });
+  window.dashboardAPI = bridge({
+    getDailyIntentions: async () => null,
+    isDayLocked: async () => false,
+    getShutdownRitual: async () => null,
+    getShutdownReflectionsInRange: async () => [],
+    getWeeklySummaries: async () => [],
+    getAllTaskPreferences: async () => [],
+  });
+  window.aiAPI = bridge({});
+  window.agendaAPI = {
+    status: async () => ({ state: 'ready', url: 'http://127.0.0.1:8799/?from=drip' }),
+    restart: async () => ({ state: 'ready', url: 'http://127.0.0.1:8799/?from=drip' }),
+    request: (method, path, body) => window.__agendaRequest(method, path, body ?? null),
+  };
+}
+
+async function main() {
+  if (process.env.DRIP_ALLOW_API_WRITES !== undefined) fail('DRIP_ALLOW_API_WRITES is set; refusing to run');
+  if (process.env.DRIP_AGENDA === '1') fail('DRIP_AGENDA=1 is set (real Agenda server); refusing to run');
+  if (!existsSync(AXE_JS)) {
+    console.log('[screens] installing axe-core into e2e/axe (once)');
+    execFileSync('npm', ['install', '--no-audit', '--no-fund', '--prefix', AXE_DIR], { stdio: 'inherit' });
+  }
+  for (const p of [VITE_PORT, FIXTURE_PORT]) {
+    if (!(await portFree(p))) fail(`port ${p} is in use (not started by this script); free it yourself, nothing is killed`);
+  }
+  const outDir = join(ROOT, 'e2e', 'screenshots', OUT);
+  mkdirSync(outDir, { recursive: true });
+  const postsLog = join(tmpdir(), `drip-screens-posts-${process.pid}.log`);
+  const started = [];
+  const spawnOwn = (cmd, args, env) => {
+    const child = spawn(cmd, args, { cwd: ROOT, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    child.stdout.on('data', () => {});
+    child.stderr.on('data', () => {});
+    started.push(child);
+    return child;
+  };
+  // Only the processes started here, each as its own process group (npx -> vite), also when the script is cut off.
+  const stopOwn = () => { for (const c of started) { try { process.kill(-c.pid, 'SIGTERM'); } catch { try { c.kill('SIGTERM'); } catch { /* gone */ } } } };
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGPIPE']) process.on(sig, () => { stopOwn(); process.exit(130); });
+  process.on('exit', stopOwn);
+
+  const results = [];
+  let browser = null;
+  try {
+    spawnOwn('python3', ['agenda/tests/fixture_server.py'], { DRIP_FIXTURE_POSTS_LOG: postsLog, DRIP_AGENDA_FIXTURE_PORT: String(FIXTURE_PORT) });
+    spawnOwn('npx', ['vite', '--port', String(VITE_PORT), '--strictPort'], { DRIP_E2E: '1', DRIP_AGENDA_FIXTURE: '1' });
+    await waitUrl(`http://127.0.0.1:${FIXTURE_PORT}/api/rules`, 30_000, 'the fixture server');
+    await waitUrl(APP_URL, 60_000, 'vite');
+
+    browser = await chromium.launch();
+    for (const scheme of SCHEMES) {
+      for (const [w, h] of SIZES) {
+        const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, deviceScaleFactor: 1 });
+        await ctx.route('**/*', route => {
+          const u = new URL(route.request().url());
+          const ok = u.hostname === 'localhost' && u.port === String(VITE_PORT) || u.hostname === '127.0.0.1' && u.port === String(FIXTURE_PORT)
+            || /(^|\.)fonts\.(googleapis|gstatic)\.com$/.test(u.hostname) || u.protocol === 'data:' || u.protocol === 'blob:';
+          return ok ? route.continue() : route.abort();
+        });
+        await ctx.exposeFunction('__agendaRequest', async (method, path, body) => {
+          const res = await fetch(`http://127.0.0.1:${FIXTURE_PORT}${path}`, {
+            method, headers: { 'X-Drip': '1', ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) },
+            body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined,
+          });
+          const text = await res.text();
+          let data; try { data = JSON.parse(text); } catch { data = { ok: false, error: text.slice(0, 200) }; }
+          return { status: res.status, data };
+        });
+        await ctx.addInitScript(bridgeInit);
+        const page = await ctx.newPage();
+        const problems = [];
+        page.on('pageerror', e => problems.push(`pageerror: ${e.message} @ ${String(e.stack).split('\n').slice(1, 3).join(' < ').replaceAll(`http://localhost:${VITE_PORT}/`, '')}`));
+        await page.goto(APP_URL, { waitUntil: 'domcontentloaded' });
+        const nav = page.getByRole('navigation', { name: 'Primary' });
+        await nav.waitFor({ timeout: 30_000 });
+        await page.addScriptTag({ path: AXE_JS });
+
+        const measure = async name => {
+          await page.waitForTimeout(500); // view fade-in + data
+          await page.screenshot({ path: join(outDir, `${name}-${w}x${h}-${scheme}.png`) });
+          // axe cannot read a text background that sits under a gradient ("needs review", not counted), and the shell has
+          // decorative ones (a 2% radial glow, tick rulers). For the measurement only, flatten them; screenshots are taken before.
+          const r = await page.evaluate(async () => {
+            const flat = document.createElement('style');
+            flat.textContent = '*, *::before, *::after { background-image: none !important; }';
+            document.head.appendChild(flat);
+            try { return await window.axe.run(document, { runOnly: { type: 'rule', values: ['color-contrast'] } }); } finally { flat.remove(); }
+          });
+          const bad = r.violations.flatMap(v => v.nodes);
+          if (process.env.SCREENS_DEBUG) console.log(JSON.stringify(r.incomplete.map(v => ({ id: v.id, n: v.nodes.length, why: v.nodes.slice(0, 3).map(n => `${n.target.join(' ')} :: ${n.any[0]?.message}`) })), null, 1));
+          const row = {
+            screen: name, size: `${w}x${h}`, scheme, violations: bad.length, needsReview: r.incomplete.flatMap(v => v.nodes).length,
+            sample: bad.slice(0, 4).map(n => `${n.target.join(' ')} :: ${(n.any[0]?.message || '').slice(0, 110)}`),
+          };
+          results.push(row);
+          console.log(`[screens] ${name.padEnd(12)} ${w}x${h} ${scheme.padEnd(5)} contrast violations: ${row.violations} (needs review: ${row.needsReview})`);
+        };
+        // substring on purpose: the Agenda button reads "Agenda, 4 waiting" (C5 replaces the rail: update these selectors)
+        const go = label => nav.getByRole('button', { name: label }).click();
+
+        await go('Agenda');
+        await page.getByText('Fixture: Acme export fails on large files').first().waitFor({ timeout: 20_000 });
+        await measure('agenda');
+
+        await go('Now');
+        await page.getByTestId('now-pill').filter({ hasText: 'Ready' }).waitFor();
+        await measure('now-ready');
+
+        // Running: pick a listed task, begin focus (stubbed main timer), then one tick as main would send it.
+        const option = page.getByRole('option').filter({ hasNot: page.getByText('No task ID') }).first();
+        if (await option.count()) await option.click();
+        await page.getByRole('button', { name: /begin focus/i }).click();
+        const boundary = page.getByRole('button', { name: 'Yes, Continue' });
+        await boundary.waitFor({ timeout: 1_500 }).then(() => boundary.click(), () => {});
+        await page.getByTestId('now-pill').filter({ hasText: 'Focusing' }).waitFor({ timeout: 15_000 });
+        await page.evaluate(() => window.__tick && window.__tick(1127));
+        await measure('now-running');
+        // Leave the running state by reloading (the stubbed main timer keeps no state; Cancel after 5 min asks first).
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await nav.waitFor({ timeout: 30_000 });
+        await page.addScriptTag({ path: AXE_JS });
+
+        await go('Plan');
+        await page.getByTestId('plan-subheader').waitFor();
+        await measure('plan');
+
+        await go('Review');
+        await page.getByTestId('review-date').waitFor();
+        await measure('review');
+
+        await go('Settings');
+        await measure('settings');
+
+        if (problems.length) console.warn(`[screens] ${w}x${h} ${scheme}: ${problems.slice(0, 3).join(' | ')}`);
+        await ctx.close();
+      }
+    }
+    const leaked = existsSync(postsLog) ? readFileSync(postsLog, 'utf8').split('\n').filter(Boolean).length : 0;
+    console.log(`[screens] fixture POSTs during the run: ${leaked} (made-up server, nothing left the machine)`);
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    stopOwn();
+  }
+  writeFileSync(join(outDir, 'contrast.json'), JSON.stringify(results, null, 2) + '\n');
+  console.log(`[screens] ${results.length} measurements, ${results.length} screenshots: ${outDir}`);
+}
+
+main().catch(e => fail(e.stack || String(e)));

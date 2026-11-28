@@ -1,0 +1,273 @@
+# Celý Drip: tabulka parity a výchozí čísla (C0)
+
+Fáze „Celý Drip“ (plán: `Work/Drip/Drip v2 - přehled PRD/plán implementace - Celý Drip.md`). Postaveno v milníku C0 na větvi `cely-drip` (základ `19d7740`). Žádná změna chování aplikace.
+
+**Jak číst.** Stav je jeden ze tří: **zůstává**, **stěhuje se do …** (nové místo a milník), **ruší R65** (rozhodnutí Marka 28. 11.: uzavření dne a reflexe, denní záměr, cíle a milníky, sledování úkolů, Insights kromě týdenních čísel, položka Plan v panelu; data zůstanou). Sloupec „Hlídá test“ jmenuje test, který při regresi spadne (`soubor › název`). „Dluh Dn“ = funkce, kterou dnes žádný automatický test nehlídá; dluhy jsou vypsané dole a každý má milník, který ho zavře. C12 odškrtne každý řádek (PASS = zelený test nebo snímek).
+
+Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (část B: 20 řádků z návrhu „Každá funkce v obou variantách“ + 14 doplněných z částí B a C plánu), `FEATURE_INVENTORY.md` jen pro kontrolu.
+
+## A. Funkce dnešního Dripu (`CLAUDE.md` §2)
+
+### Now
+
+| # | Funkce | Stav | Hlídá test |
+|---|---|---|---|
+| N1 | Hlavička: štítek Ready / Focusing / Paused / Break / Kickoff | zůstává (C6 jen vzhled) | `Timer.test › running: … header FOCUS + id + ENDS, pill + digits`; `paused: Resume …`; `kickoff warmup: … the pill says Kickoff` |
+| N2 | `01 Focus` (připraveno, přestávka): odpočet, `TickRuler`, čtverečky session n/8 | zůstává (C6) | `Timer.test › ready: digits show the selected duration`; `TickRuler.test` (5) |
+| N3 | Délky 15 / 25 / 50 / 90 | zůstává (C6) | `Timer.test › ready-selected: … duration strip inside the card` |
+| N4 | Karta úkolu s výběrem, poznámka, `BillableToggle` | zůstává (C6) | `TaskCardWithPicker.test` (4); `Timer.test › ready-selected: Begin Focus enabled, billable switch, note input` |
+| N5 | Klávesy `Begin focus ↵` a `Kickoff 2m` | zůstává (C6) | `Timer.test › Enter begins focus only when a task is selected…`; `Kickoff 2m with a selected task starts a 120 s kickoff` |
+| N6 | Běžící: Pause, Finish, Cancel, +5 min; pauza: Resume | zůstává (C6) | `Timer.test › running: key set and variants`; `paused: Resume (light) present`; `+5 min extends the main timer by 300 s` |
+| N7 | Přestávka: stejný sloupec jako ready, `Skip break`, start z přestávky uloží přestávku ≥ 1 min | zůstává (C6) | `Timer.test › break: Begin Focus saves the break so far`; `break under a minute: Enter starts the focus and saves no break row`; `timerStore.test › skip break` |
+| N8 | Po dokončeném fokusu: štítek `Break due`, `Start break Nm`, dlouhá přestávka každá 3. session | zůstává (C6) | `Timer.test › ready after a finished focus: Start break Nm`; `timerStore.test › pending break` (2) |
+| N9 | Běžící karta `ActiveFocus`: meta řádek, název, řádek `Intent`, velké číslice + pravítko, `FocusReadouts` | zůstává (C6) | `Timer.test › running: calm block`; `running: readouts count today`; `running: the INTENT line edits the session note`; `nowLogic.test › focusReadouts` |
+| N10 | `Up next` pod kartou (klik = `finishEarly` + `startFocus`), `All today →` | zůstává (C6) | `Timer.test › Timer — Up next (running)` (4); `nowLogic.test › upNextRows` |
+| N11 | Řádek `Nudges paused until HH:MM · Resume` | zůstává (C6) | `NowHeader.test` (4); `useNudgePause.test` (3) |
+| N12 | `02 Tasks`: `TaskPicker` (`/`, ↑↓ Enter, číslo úkolu + Enter, `Recent` / `Planned`) | zůstává (C6) | `TaskPicker.test` (16); `Timer.test › Planned picker` (2); `break: / focuses the task search` |
+| N13 | Řádek denního záměru (`IntentionRow`, `SetIntentionModal`) | ruší R65 (C1; tabulka `daily_intentions` zůstane) | dnes: `Timer.test › IntentionRow …`, `Set intention → type → Done`; `SetIntentionModal.test` (5); C1 je vyjmenuje |
+| N14 | Poznámka k session (`Intent`, `intention=` v odkazu `/log`) | zůstává | `Timer.test › running: the INTENT line edits the session note`; `timerStore.test › drip://start-focus duration` |
+| N15 | Slot „Continue previous“ 44 px | zůstává (C6) | `Timer.test › shows the continue-previous CTA in the reserved slot`; `break with a previous session` |
+| N16 | Postranní den: `Timeline | Tasks`, souhrn, `+ Entry`, `Review day →` | zůstává (C6) | `NowAside.test` (3); `Timer.test › aside summary counts sessions…` |
+| N17 | Časová osa dne (110 px/h, slučování sousedních session) | zůstává (C6) | `TimerDayTimeline.test` (6); `timelineLogic.test` (3) |
+| N18 | Pravidla časovače: Cancel se ptá až po 300 s, Finish early odmítne < 1 min | zůstává | `Timer.test › Cancel after 400 s asks for confirmation; after 60 s stops immediately`; odmítnutí `Finish early < 1 min`: **Dluh D1** |
+| N19 | Dialog hranice pracovní doby (`Yes, Continue`, `Change Settings`) | zůstává (C6) | `Timer.test › Boundary dialog "Change Settings" navigates to Settings` |
+| N20 | `Start on <id>` z Plan předvybere úkol v Now | zůstává | `Timer.test › consumes a pendingSelection on mount`; `PlanBoard.test › Start on <id>: … click hands off to Now` |
+
+### Plan
+
+| # | Funkce | Stav | Hlídá test |
+|---|---|---|---|
+| P1 | Sloupec seznamů: barevná tečka, podtitul `logs to <id>` / billable, počty, `Archived · n`, Restore | stěhuje se do Later → Board (C10) | `ListsPanel.test` (9) |
+| P2 | Tabule Today · This week · Backlog (+ Done), přesun `Move to <column>` | stěhuje se do Later → Board (C10) | `PlanBoard.test › renders Today · This week · Backlog…`; `moves name their destination` |
+| P3 | `Group by list`, pilulky `Done` a `IDs`, filtr seznamů | stěhuje se do Later → Board (C10) | `PlanBoard.test › Group by list`; `Done on`; `IDs`; `list filter pills` |
+| P4 | Rozsah jednoho seznamu: hlavička, `BillableToggle`, zbývá, Archive s potvrzením | stěhuje se do Later → Board (C10) | `PlanBoard.test › sub-header: dot, name, list id without #, BillableToggle → updateList, remaining count`; `Archive: confirm accepted → archiveList` |
+| P5 | `Add a task` (název + úkol Easy8, výběr seznamu) | stěhuje se do Later → Board (C10) | `PlanBoard.test › "Add a task" in all scope (P23)`; `AddItemInline.test` (8) |
+| P6 | Backlog podle stáří, karty z Leexi `from call · <date>` | stěhuje se do Later → Board (C10) | `PlanBoard.test › backlog groups by age`; `boardLogic.test › groupBacklog`, `provenance` |
+| P7 | Řádek kapacity `Xh Ym / 6h focus`, odpracováno na kartách | stěhuje se do Later → Board (C10) | `PlanBoard.test › capacity line counts non-break sessions only`; `boardLogic.test › capacityLine` |
+| P8 | Tažení mezi sloupci, Delete bez potvrzení, `Move to list`, hotovo, podúkoly (otázka A: zůstávají) | stěhuje se do Later → Board (C10) | `PlanBoard.test › drag end …`; `Delete removes without confirm`; `Move to list`; `subtasks badge opens the checklist` |
+| P9 | Datum vstupu do Today (`today_since`), `Carried n×` | zůstává | `todaySince.test` (3); `TodaysThree.test › Carried n× …` |
+| P10 | Záhlaví Plan s týdenním štítkem | stěhuje se do Later → Board (C10) | `PlanHeader.test` (2) |
+| P11 | Položka `Plan` v navigaci | ruší R65 (C10) | `Rail.test › renders Agenda, Now, Plan, Review, Insights, Settings in order` (C5 ho přepíše na `Sidebar.test`) |
+
+### Review
+
+| # | Funkce | Stav | Hlídá test |
+|---|---|---|---|
+| R1 | Záhlaví: `‹ Fri 25 Sep · Today ›`, měsíční výběr, `Sync calendar`, `Xh tracked · Yh billable` | zůstává (C7 jen vzhled) | `ReviewHeader.test` (7); `CalendarPopover.test` (3); `DailyLog.test › prev / next shift selectedDate`; `Sync calls forceSyncCalendar` |
+| R2 | Souhrn `TO LOG / NEEDS A TASK / LOGGED` a klíč `Log N to Easy8 ↵` | zůstává (C7) | `DailyLog.test › Log button is disabled at 0 selected …`; `reviewLogic.test › logSummary` (2) |
+| R3 | Filtr `All / To log / Logged`, `List | Timeline`, `Group by task`, `Move to…`, Templates | zůstává (C7) | `DailyLog.test › the filter defaults to To log`; `Timeline renders TimelineView`; `Move to… is hidden at 0 marked`; `Templates opens the manager` |
+| R4 | Řádky upravitelné na místě: Dur, úkol, komentář (= text pro Easy8), Yes/No billable, Move / Delete / Dismiss | zůstává (C7) | `EntryRow.test` (25); `reviewLogic.test › parseDuration`, `sentComment` |
+| R5 | Řádek bez úkolu je blokovaný, `+ Assign task` ho přijme | zůstává (C7) | `EntryRow.test › a row without a task: amber tint…`; `DailyLog.test › assigning a task to a proposal accepts it` |
+| R6 | Klávesy: Enter = Log, N = nový záznam (jen bez pole a dialogu) | zůstává (C7) | `DailyLog.test › Enter logs the selection …`; `Enter never logs from a focused input…` |
+| R7 | **Čas do Easy8 jen přes Review**, odeslání jen přes IPC `postTimeEntry`, ve vývoji zablokované | zůstává (C7 bod 4) | `logStore.test › logSelected posts one session via timerAPI.postTimeEntry … never calls fetch`; `without the IPC bridge the renderer throws the dev block`; `a main-process block surfaces as a failed row`. Pojistka v `electron/main.ts` `post-time-entry`: **Dluh D2** |
+| R8 | Chyby u řádků, banner 401, `Open Settings`, odkaz po úspěchu | zůstává (C7) | `DailyLog.test › renders per-row log errors; 401 shows the banner`; `shows the success toast`; `reviewLogic.test › errorHint`, `buildEPLink` |
+| R9 | Časová osa dne | zůstává (C7) | `TimelineView.test` (3) |
+| R10 | Review se otevře na dnešku (R1), `Review day →` | zůstává | `logStore.today.test`; `NowAside.test › at 00:30 local on 26 Sep selects 2026-09-26`; `Timer.test › aside summary counts… REVIEW DAY opens Review for today` |
+| R11 | Část `Today` v postranním sloupci: Done / Carry / Week / Drop (Drop → Backlog) | zůstává (C1 ji nechá; totéž z Today pohledu C9) | `TodaysThree.test` (9) |
+| R12 | Schůzky z kalendáře jako návrhy (přijmout, odmítnout) | zůstává (C7; ke čtení i v C9) | `DailyLog.test › checking a proposal that has a task accepts it`; `loads tomorrow's proposals`; `EntryRow.test › a proposal with a task` |
+| R13 | `+ Add entry` (`AddEntryModal`), správce šablon | zůstává (C7) | `DailyLog.test › empty day shows the CTA and opens AddEntryModal`; `Templates opens the manager and + Add entry opens AddEntryModal` |
+| R14 | Sloučené řádky session (badge `2 sessions`) | zůstává (C7) | `DailyLog.test › merged row shows 2 sessions`; `merged delete declined deletes nothing` |
+| R15 | Uzavření dne: `End day`, `EndDayModal`, zámek dne `Day ended`, reflexe | ruší R65 (C1; `shutdown_rituals` zůstane, dřív zamčené dny zůstanou zamčené) | dnes: `CloseDayAside.test` (9), `EndDayModal.test` (3), `DailyLog.test › End day opens the modal`, `locked day hides End day`; C1 je vyjmenuje |
+| R16 | Řádek `Tomorrow · <den>` `Starts with <id> · N meetings · Xh free` | ruší R65 spolu s uzavřením dne (patří do téhož sloupce; plán to výslovně neříká, viz „Otevřené body“) | dnes: `CloseDayAside.test › one tomorrow line`; `DailyLog.test › the aside starts tomorrow …` |
+
+### Insights
+
+| # | Funkce | Stav | Hlídá test |
+|---|---|---|---|
+| I1 | Týdenní čísla (`MetricsRow`, týdenní souhrny) | stěhuje se do History (C11) | **Dluh D3** (jen snímek `insights` v e2e, bez kontroly) |
+| I2 | Měsíční kalendář | ruší R65 (C11) | — |
+| I3 | AI komentář (OpenRouter) | ruší R65 (C11; klíč a model v Settings zůstanou uložené) | — |
+| I4 | Reflexe v Insights | ruší R65 (C11) | — |
+| I5 | Cíle a milníky (`GoalProgressSection`, `GoalsManagement`) | ruší R65 (C1; tabulky `goals`, `milestones` zůstanou) | — (bez uživatele, bez testu) |
+| I6 | Položka `Insights` v navigaci | ruší R65 (C11) | `Rail.test` (viz P11) |
+| I7 | Tabulky `weekly_summaries`, `daily_summaries` a čtení Raycastem (`weekly-stats`) | zůstává | **Dluh D4** (ověří se jen `.schema`) |
+
+### Settings
+
+| # | Funkce | Stav | Hlídá test |
+|---|---|---|---|
+| S1 | Easy Project API (adresa, klíč, test spojení) | zůstává (C8 vzhled) | **Dluh D5** (Settings nemá test; C8 bod 5 přidá porovnání klíčů) |
+| S2 | Kalendář (adresa ICS) | zůstává (C8) | Dluh D5 |
+| S3 | Pomodoro: `pomodoroFocus` se používá; krátká a dlouhá přestávka, počet session, zaokrouhlení se jen ukládají (otázka A) | zůstává | Dluh D5 |
+| S4 | Time Logging: výchozí billable, hranice pracovního dne | zůstává (C8) | `Timer.test › Boundary dialog …` (čtení hranice); uložení Dluh D5 |
+| S5 | AI Insights (klíč a model OpenRouter) | zůstává uložené, po C11 bez účinku | Dluh D5 |
+| S6 | Menu Bar (ikona v liště) | zůstává | `trayMenu.test` (menu); přepínač Dluh D5 |
+| S7 | Session End (překryvné okno), Idle Nudge, Raycast Focus (přepínače) | zůstává | `idleNudge.test › DRIP_TEST_MODE …`; `raycastFocus.test › is disabled when the setting is false`; přepínače Dluh D5 |
+| S8 | Sledování úkolů (`TaskTrackingPreferences`) | ruší R65 (C1; `task_preferences` zůstane) | — |
+
+### Upozornění při nečinnosti
+
+| # | Funkce | Stav | Hlídá test |
+|---|---|---|---|
+| U1 | 10 min nic neběží → červené upozornění | zůstává | `idleWatcher.test › nudges at 10 minutes when present, in work hours, toggle on` |
+| U2 | Dalších 15 min bez reakce → Kickoff přes okno | zůstává | `idleWatcher.test › starts the kickoff 15 minutes after the nudge` |
+| U3 | Brány: zámek, spánek, pryč ≥ 120 s, mimo Po–Pá 8–18, schůzka z kalendáře | zůstává | `idleWatcher.test › never nudges outside work hours`; `never nudges at the weekend`; `postpones while away and counts 10 fresh minutes after coming back`; `idleNudge.test › meeting gate` (2) |
+| U4 | Zavření (×, Esc) jen skryje kartu, eskalace běží dál | zůstává | `idleWatcher.test › dismissing the nudge does not stop the escalation` |
+| U5 | `Snooze` 15 m · 1 h · Rest of day, `Pause nudges` v liště, `Resume nudges` | zůstává | `idleWatcher.test › pause (snooze)` (9); `idleNudge.test › pause` (9); `trayMenu.test` (6); `IdleNudgeCard.test › Snooze opens the choice row` |
+| U6 | Konec přestávky: zelená karta je upozornění, odpočet od konce přestávky | zůstává | `idleWatcher.test › break end` (3) |
+| U7 | Vzhled karty (červený rámeček, text věty, klávesy) | zůstává, vlastní vzhled (pravidlo 12) | `IdleNudgeCard.test` (14); `nudgeCopy.test` (9); `nudgePayload.test` (6) |
+
+### Kickoff
+
+| # | Funkce | Stav | Hlídá test |
+|---|---|---|---|
+| K1 | Kickoff 120 s, na nule pokračuje stejná session (Raycast spuštěn na obě délky) | zůstává | `kickoff.test › with no action, continues into the full focus session as the same session`; `starts Raycast for kickoff + focus length` |
+| K2 | Úkol: vybraný, jinak poslední dnešní, jinak uložený `lastTaskId` | zůstává | `timerStore.test › startKickoff(120, auto, 15) resolves the task…`; `startKickoff falls back to the persisted lastTaskId` |
+| K3 | Zdroje `auto`, `nudge`, `deeplink`, `now` a jejich věta | zůstává | `timerStore.test › the idle kickoff command passes seconds, source…`; `kickoffCopy.test › names each source` |
+| K4 | Okno přes celé okno (`role=dialog`): číslice, štítek Raycast, `Stop` = reset bez řádku, Pause/Resume/Finish/+5 min | zůstává (C6) | `KickoffTakeover.test` (18); `App.test › covers every view while a kickoff is in its warmup` |
+| K5 | Výzva po přechodu `Keep going` / `Stop` (Stop uloží řádek `Kickoff`) | zůstává | `SessionEndOverlay.test › kickoff prompt`; `timerStore.test › stopKickoff saves what ran`; `kickoff.test › Stop ends the session and ends Raycast Focus` |
+
+### Překryvné okno
+
+| # | Funkce | Stav | Hlídá test |
+|---|---|---|---|
+| O1 | Karta konce fokusu (poznámka, `Start break` / `Next focus`, eskalace po 60 s: svit, zvuk, pruhy) | zůstává, vlastní vzhled | `SessionEndOverlay.test › focus-complete card (pinned)` (6) |
+| O2 | Konec přestávky a pilulka běžící přestávky (hlavní okno ji schová) | zůstává | `SessionEndOverlay.test › break-complete card and break pill` (3); `electron/timer.test › main timer — break pill` (5) |
+| O3 | Ukázky `overlay.html?state=…` bez mostu | zůstává | `SessionEndOverlay.test › dev fixtures without the bridge`; `e2e:smoke › overlayFixtures` |
+| O4 | Okno 560×400, nahoře vpravo, vždy nahoře, propouští klik, `showInactive` | zůstává | **Dluh D6** (`electron/overlayWindow.ts` nemá test; hlídá ho jen e2e ukázky) |
+
+### Raycast a odkazy `drip://`
+
+| # | Funkce | Stav | Hlídá test |
+|---|---|---|---|
+| X1 | Zrcadlo Raycast Focus (`raycast://focus/start`, `focus/complete`) | zůstává | `raycastFocus.test` (4) |
+| X2 | Rozšíření Raycast: `start-focus` | zůstává | **Dluh D7** (rozšíření nemá žádný test; čte SQLite, schéma jen přibývá) |
+| X3 | … `kickoff` | zůstává | Dluh D7 |
+| X4 | … `add-entry` | zůstává | Dluh D7 |
+| X5 | … `todays-log` | zůstává | Dluh D7 |
+| X6 | … `search-tasks` | zůstává | Dluh D7 |
+| X7 | … `log-entries` | zůstává | Dluh D7 |
+| X8 | … `weekly-stats` | zůstává | Dluh D7 (a I7) |
+| X9 | … `todays-intentions` | ruší R65 (C1; Raycast zbude se 7 příkazy) | — |
+| X10 | `timer_state` v tabulce `settings` pro Raycast (zápis každých 10 ticků, `pendingBreak`) | zůstává | Dluh D7 |
+| X11 | `drip://start-focus?taskId&intention&duration` (1–180 min, jinak se ignoruje) | zůstává | `timerStore.test › drip://start-focus duration` (4 + 7 hodnot) |
+| X12 | `drip://pause`, `resume`, `stop`, `finish-early` | zůstává | **Dluh D8** (rozdělení v `main.ts` `handleDripUrl` a v `onUrlTimerAction` nemá test) |
+| X13 | `drip://start-break?duration`, `skip-break` | zůstává | `timerStore.test › skip break`; začátek přestávky z odkazu: `e2e:smoke` (`drip://start-break`); Dluh D8 |
+| X14 | `drip://kickoff`, holé `drip://` otevře okno | zůstává | `e2e:smoke › deeplink kickoff`; holé `drip://`: Dluh D8 |
+
+### Čísla úkolů, `/log`, Leexi, okno, Agenda jako celek
+
+| # | Funkce | Stav | Hlídá test |
+|---|---|---|---|
+| T1 | Číslo úkolu (`data-task-id`): klik kopíruje, pravý klik menu, ⌘-klik otevře v Easy8 | zůstává | `TaskIdActions.test` (7); `taskLink.test` (3) |
+| L1 | `/log`: `plan` / `apply` sloučí nepojmenované fokusy na úkolu do čísla od Marka, zbytek jako ruční záznamy, žádný řádek přes 120 min | zůstává | `drip-plan/test_drip_log.py` (15: `test_four_sessions_log_2h_merge_into_one`, `test_no_sessions_new_entries_split_at_2h`, `test_named_logged_other_task_untouched` …) |
+| L2 | `/log`: `entries` a `amend --id` (oprava neodeslaného řádku, 0 = smazat) | zůstává | `test_drip_log.py › test_amend_changes_length_and_comment_then_removes`; `test_amend_session_moves_end_and_refuses_sent_or_over_2h` |
+| L3 | Odkaz ze `/log` vždy s `intention=Focus session` | zůstává | `test_drip_log.py › test_finished_early_counts_as_unnamed` (rozpoznání); tvorba odkazu: Dluh D9 (je v `~/.claude/commands/log.md`, mimo repozitář) |
+| L4 | `drip_plan.py`: zápis do plánu (`add`, `add-idea`, `move`) | zůstává | `drip-plan/test_drip_plan.py` (33) |
+| L5 | Leexi sync (`drip_backlog.py`, seznam `Meeting Inbox`) | zůstává | **Dluh D10** (bez testu) |
+| W1 | Okno 1200×800, minimum 800×600, zavření = skrýt, obnovení polohy | zůstává | `windowBounds.test` (5) |
+| W2 | Ikona v liště (volitelná) a její menu | zůstává | `trayMenu.test` (6) |
+| W3 | Navigace: lišta ikon `Rail` s počtem u Agendy | stěhuje se do jednoho panelu (C5) | `Rail.test` (8); `App.test › each rail item renders its view` |
+| W4 | Databáze se jen rozšiřuje (`agenda_links` přibude), `drip_v2_*` se nedotýká nikdo | zůstává | `.schema` skutečné DB před a po (viz „Výchozí čísla“); test **Dluh D11** |
+| G1 | Agenda: jediné IPC `agenda:request` s povolenými cestami (dnes GET 2, POST 11) | zůstává (C2, C11 přidají cesty) | `agendaServer.test › agenda:request (allow-list and target)` (6) |
+| G2 | Agenda: režim fixture (`DRIP_AGENDA_FIXTURE=1`, port 8799), nikdy skutečný server pod testy | zůstává | `agendaServer.test › fixture mode` (3); `shouldStartAgenda › never starts under tests or the e2e smoke` |
+| G3 | Agenda: rytmus obnovy 2,5 s / 10 s / 60 s, jen čtení | zůstává | `agendaStore.test › agendaStore refresh rhythm` (5) |
+| G4 | Agenda: klávesy nic nespouštějí v poli, na tlačítku, v dialogu, při Kickoff; držená klávesa jednou | zůstává | `AgendaDesk.actions.test › E, H, ⌫, S, F, J, K, N, Enter trigger nothing with the focus in a field…`; `a held key (auto-repeat) acts once` |
+| G5 | Agenda: úzké okno = jeden panel, Back / Esc | stěhuje se do nového panelu (C5, nový rozbor šířky) | `AgendaDesk.test › narrow: a row opens the detail, Back (button or Esc) returns to the list` |
+| G6 | Agenda: Classic (stará stránka v rámečku) jeden odkaz daleko | zůstává (otázka B: odkaz se přestěhuje do panelu) | `AgendaViewLook.test` (2); `AgendaView.test` (5) |
+| G7 | Agenda: světlé / tmavé barvy podle macOS, kontrast ≥ 4,5 : 1 | stěhuje se: stejná sada pro celý Drip (C4) | `agendaTokens.test` (4) |
+| G8 | Agenda: stejný počet `Waiting on you` v panelu, seznamu a liště | stěhuje se do nového panelu (C5) | `AgendaDesk.actions.test › the view nav and the list header show the same number…`; `Rail.test › Rail Agenda badge` (3) |
+
+## B. Agenda „Pracovní stůl“ (plán „Pracovní stůl“, 34 řádků)
+
+Řádky 1–20 = tabulka „Každá funkce v obou variantách“ z návrhu; 21–34 = funkce, které návrh vynechal a plán je doplnil (části B a C plánu). Testy jsou ve složce `src/components/Agenda/desk/`.
+
+| # | Funkce | Stav | Hlídá test |
+|---|---|---|---|
+| A1 | Karty čekající na Marka z Easy8, Teams a mailu, klient první | stěhuje se: pohled `Waiting on you` do panelu (C5) | `deskLogic.test › sorts the Waiting view into Client, Other, Running`; `AgendaDesk.test › shows the views with counts, the three groups` |
+| A2 | Navržený krok jménem z Process Map a `Other step` | zůstává | `AgendaDesk.actions.test › Esc closes the panel; S opens the other step (alt: true)` |
+| A3 | `Seen, nothing` | zůstává | `AgendaDesk.actions.test › every key action adds exactly one /api/click`; `⌫ then Undo …` |
+| A4 | `Snooze` a `Not for me` | `Not for me` zůstává; `Snooze` se stěhuje do Later (C3, C10) | `AgendaDesk.actions.test › ⌫ then Undo sends act dismiss and act restore`; `every key action adds exactly one /api/click` (H = Snooze) |
+| A5 | Náhled spuštění: celé zadání, složka, nástroje | zůstává | `AgendaDesk.actions.test › Enter opens the panel; after editing the prompt, Enter sends exactly one /api/start`; `without a folder the Run button is disabled` |
+| A6 | Stav „běží“ s živým časem | zůstává | `AgendaDesk.draft.test › a running card shows the live time; a posting card shows its state` |
+| A7 | Stav „session se ptá“, krátká odpověď | zůstává | `AgendaDesk.draft.test › Reply sends /api/start with the exact text of today's page; the question answers the same way`; `deskLogic.test › replyPrompt` |
+| A8 | Stav „čeká na tebe“ s konceptem | zůstává | `AgendaDesk.draft.test › ⌘↵ on an Easy8 draft sends one /api/approve with the hash from the data` |
+| A9 | Stav „zaseklo se“: Try again, Open chat, Ignore | zůstává | `AgendaDesk.draft.test › a stuck card has Try again (through the launch panel) and Ignore` |
+| A10 | Koncept a co se v úkolu změní (formátovaný text) | zůstává | `AgendaDesk.draft.test › a draft with **bold**, a list and a table shows no ** …`; `markdown.test` (3) |
+| A11 | Approve (⌘↵) / Edit / Reply / Open chat | zůstává | `AgendaDesk.draft.test › after Edit and Save the next approve sends the hash /api/draft answered`; `while the card is in Edit, ⌘↵ approves nothing`; `C opens the chat of a draft, a question and a stuck card` |
+| A12 | Pojistka: koncept s `[?]` se nevloží, důvod u tlačítka | zůstává | `AgendaDesk.draft.test › a refused Approve ({ok: false, reason}) shows the reason in full at the button` |
+| A13 | Čas 30 / 45 / 60 / vlastní, `No time` | zůstává | `AgendaDesk.time.test › opens with no length chosen …`; `the No time button is one click`; `0 is No time but needs a second press` |
+| A14 | Pole na číslo úkolu u karty bez úkolu, nabídka z paměti úkolů | zůstává | `AgendaDesk.time.test › a card without a task: Log stays disabled until the field holds digits`; `the suggestions are Drip task memory (logAPI)` |
+| A15 | Řádek `Logged → Review`, `G R` | zůstává do C11, pak History | `AgendaDesk.time.test › G R on a Logged row opens Review …`; `AgendaView: Open Review switches Drip to Review with today's date` |
+| A16 | Pohled `For info` | zůstává | `AgendaDesk.test › other views: Log time, For info and Running show their own rows` |
+| A17 | Zpětná vazba (celý Drip v2 a ke kartě) | stěhuje se do patičky panelu (C5) | `AgendaDesk.actions.test › F opens a feedback line for the card; Enter saves it with the card id` |
+| A18 | Now, Plan, Review (a Insights) dostupné z Agendy | stěhuje se do jednoho panelu (C5) | `App.test › Agenda is one click away, and Plan and Review are one click from Agenda`; `Rail.test` (8) |
+| A19 | Čerstvost zdrojů a `Refresh` | stěhuje se do patičky panelu (C5) | `AgendaDesk.actions.test › Refresh: ⌘R and the button each log one click and ask the collector once` |
+| A20 | „Minule na tomto úkolu“ (`Last time on this task`) | zůstává | **Dluh D12** (jen hodnota `last_time: null` ve vzorových datech) |
+| A21 | Řádek na nápad (Enter = Now, ⌘Enter = Backlog) | zůstává | `AgendaDesk.actions.test › the idea line: N focuses it, Enter = Now, ⌘Enter = Backlog` |
+| A22 | Týdenní úspěšnost návrhů (`Suggestions this week`) | stěhuje se do patičky panelu (C5); číslo použije History (C11) | `AgendaDesk.m6.test › the footer shows the weekly suggestions and the collector errors` |
+| A23 | Pravidla kroků (`Step rules`) | stěhuje se do patičky panelu (C5) | `AgendaDesk.m6.test › Step rules opens the read-only list in a dialog` |
+| A24 | Karta z Teams: `Copy text`, `Sent in Teams`, bez Approve | zůstává | `AgendaDesk.draft.test › Teams and idea cards have no Approve and ⌘↵ sends nothing; Copy text puts draft.plain on the clipboard` |
+| A25 | Karta z nápadu: `Copy text`, `Done` | zůstává | stejný test jako A24; `deskLogic.test › raw state words become the labels of today's buttons` |
+| A26 | Stavy „posting“ a „not posted“ s důvodem | zůstává | `AgendaDesk.draft.test › a running card … a posting card shows its state without buttons`; `a refused Approve … shows the reason`; `AgendaDesk.test › every card state of the fixture has a detail` |
+| A27 | Řádek chyb sběrače a oznámení serveru | stěhuje se do patičky panelu (C5) | `AgendaDesk.m6.test › the footer shows … the collector errors, or the server notice` |
+| A28 | `Open chat` vypnuté, dokud session nepředá výsledek (s vysvětlením v `title`) | zůstává | `AgendaDesk.draft.test › R, E and C do nothing in a field; C opens the chat of a draft, a question and a stuck card` (vypnutý stav s `title`: částečně, Dluh D12) |
+| A29 | Odkaz z titulku na zdroj (`Open the source`) | zůstává | **Dluh D12** |
+| A30 | Značka testovací karty (`Test`) | zůstává | **Dluh D12** |
+| A31 | Stavy serveru: startuje, vypnutý, spadl + `Restart` | zůstává | `AgendaView.test › waits while the server starts, then shows the page`; `shows the error and restarts on click when the server stopped` |
+| A32 | Stav „agent navrhuje krok“ (`step_source: pending`) | zůstává | `AgendaDesk.test › every card state of the fixture has a detail (no crash, a status line each)` |
+| A33 | Každý klik a každá klávesa se zapisuje (`/api/click` se jménem tlačítka) | zůstává (nové akce C2, C3 to dodrží) | `AgendaDesk.actions.test › every key action adds exactly one /api/click with the card id and the button text`; `a mouse click on a button logs the same name` |
+| A34 | `To card` (info → karta) | zůstává | `AgendaDesk.m6.test › To card sends one click line and one act promote, and the item moves to the cards` |
+
+## Dluh: co dnes nehlídá žádný automatický test
+
+Dluh nic neblokuje; staví se do milníku, který na funkci sahá, a kontrolní agent ho tam odškrtne.
+
+| Dluh | Co | Kdo ho zavře |
+|---|---|---|
+| D1 | Finish early odmítne session kratší než 1 min (`timerStore`) | C6 (sahá na Now) nebo C2: jeden test v `timerStore.test` |
+| D2 | Pojistka `post-time-entry` v `electron/main.ts` (ve vývoji vrací `Blocked: posting time entries is disabled in dev builds`) | C7 bod 4 má „test pojistky zelený“: napsat ho tam, nebo odkázat na `logStore.test` + hlídač databáze v `e2e:smoke` |
+| D3 | Týdenní čísla Insights (základ pro History) | C11: test shody s History |
+| D4 | Tabulky `weekly_summaries`, `daily_summaries`, příkaz Raycast `weekly-stats` | C11 bod 5 (`.schema`) |
+| D5 | Settings: žádný test (ukládání klíčů, přepínače) | C8 bod 5: test porovná seznam klíčů |
+| D6 | `electron/overlayWindow.ts` (poloha, vždy nahoře, propouští klik) | mimo fázi; hlídá ho e2e ukázky a oko |
+| D7 | Rozšíření Raycast (8 příkazů, `timer_state`) bez testů | mimo fázi; schéma tabulek se jen rozšiřuje (kontrola `.schema`) |
+| D8 | Rozdělení odkazů `drip://` (`pause`, `resume`, `stop`, `finish-early`, `start-break`, holé `drip://`) v `main.ts` a `onUrlTimerAction` | C12: jeden test na `onUrlTimerAction` nebo záznam ručního ověření |
+| D9 | Tvorba odkazu ze `/log` (`~/.claude/commands/log.md`, mimo repozitář) | mimo fázi |
+| D10 | Leexi sync (`leexi-sync/drip_backlog.py`) | mimo fázi |
+| D11 | Test, že se schéma jen rozšiřuje | každý milník porovnává `.schema` ručně (Zásady pro každý brief) |
+| D12 | Agenda: `Last time on this task`, vypnuté `Open chat` s vysvětlením, odkaz `Open the source`, značka `Test` | C5 nebo C9: čtyři malé testy v `AgendaDesk.test` |
+
+Řádků bez testu mimo dluh: **0**. Řádků s dluhem: N18, R7, I1, I7, S1–S7, O4, X2–X8, X10, X12–X14, L3, L5, W4, A20, A28–A30 (a řádky „ruší R65“ test nepotřebují).
+
+## Otevřené body pro product ownera
+
+1. **Řádek `Tomorrow · Starts with …` (R16).** Plán C1 nechává v Review část `Today`, ale neříká, co s řádkem o zítřku, který žije ve stejném sloupci jako uzavření dne. Výchozí volba tohoto soupisu: ruší se spolu s uzavřením dne. Změnit to je v C1 jeden řádek.
+2. **`Start on <id>` (N20, P8).** Zůstává a jen předvybírá úkol (rozhodnutí P13); po přesunu tabule do Later → Board se ověří v C10 bod 5.
+3. **Raycast `todays-intentions` (X9).** Ruší se v C1; zápis do `daily_intentions` odtud tím končí, tabulka zůstává.
+
+## Výchozí čísla (změřeno v C0)
+
+| Brána | Výsledek | Poznámka |
+|---|---|---|
+| `npm test` | **708** testů, 65 souborů, všechny zelené | shoda s očekáváním |
+| `npm run typecheck` | **34** chyb | shoda s očekáváním (`electron/` se netypuje) |
+| `npx vite build` | OK | |
+| Python testy Agendy (`python3 -m unittest discover -s agenda/tests`) | **105** testů; ve worktree **104 zelených a 1 pád** (`test_launch › test_guard_refuses_sending_lets_reading_through`): hlídač sessí bere složku konceptů z cesty souboru (`HERE/data/drafts`), test má napevno cestu hlavní složky. `test_launch` v hlavní složce: 14 z 14 zelených. Po C0: **106** testů (+1 test fixture), stejný jeden pád | pád je od cesty, ne od kódu; C0 ho neřeší (`test_launch.py` není na seznamu souborů C0) |
+| Python testy plánu (`python3 -m unittest discover -s drip-plan`) | 48 zelených | na dočasné databázi |
+| `npm run e2e:smoke` | **odloženo: běží Drip** | pojistka `pgrep -x Drip` |
+
+Databáze (`sqlite3 -readonly`): schéma a počty řádků před a po C0 jsou v hlášení milníku; schéma se nesmí lišit.
+
+## Kontrast (axe `color-contrast`), dnešní tmavý vzhled
+
+Počet prvků, které pravidlo označí jako porušení. „K posouzení“ = prvky, o kterých axe nerozhodl (nepočítají se). Měřeno proti vzorovým datům (fixture Agendy a stuby mostů), bez Electronu; dekorativní přechody se při měření vypnou (jinak axe pozadí nezjistí), snímky jsou s nimi.
+
+| Obrazovka | 1 200 × 800 | 800 × 600 | Co porušuje |
+|---|---|---|---|
+| Agenda | 0 (k posouzení 7) | 0 (2) | — |
+| Now (připraveno) | 0 (5) | 0 (4) | — |
+| Now (běží) | 0 (1) | 0 (1) | — |
+| Plan | **3** (1) | 0 (0) | text hotové položky `#484856` na `#0a0a0c` = 2,2 : 1 (škrtnutá karta s `opacity-50`) |
+| Review | **1** (1) | **1** (2) | `text-txt-dim` `#45455a` na `#0a0a0c` = 2,12 : 1 |
+| Settings | **2** (0) | **1** (0) | `text-txt-dim` v nápovědách pod poli, 2,12 : 1 |
+
+**Znovu změřit** (C4 až C12), jedním příkazem z kořene `productivity-agent-drip-cely/`:
+
+```
+node e2e/screens.mjs --out cely-cN-after --schemes dark,light
+```
+
+Skript sám pustí fixture server (port 8799) a Vite (port 5199, `DRIP_E2E=1`), použije Playwright Chromium se stuby mostů a zastaví jen to, co spustil. Neotevírá Electron ani databázi, takže jde spustit i při běžícím Dripu. Výstup (gitignorovaný): `e2e/screenshots/<out>/<obrazovka>-<šířka>x<výška>-<režim>.png` a `contrast.json`. Přepínače: `--sizes 1200x800,800x600`, `--schemes dark,light`. Při první spuštění si doinstaluje `axe-core` do `e2e/axe/` (vlastní `node_modules`, `package-lock.json` je v gitu). Po C5 (nová navigace) se musí upravit funkce `go` v `e2e/screens.mjs`, která klikne na položky navigace podle jména.
+
+Snímky „před“: `e2e/screenshots/cely-c0-before/` (12 obrázků: agenda, now-ready, now-running, plan, review, settings, každý při obou velikostech).
