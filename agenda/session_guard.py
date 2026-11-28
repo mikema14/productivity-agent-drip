@@ -37,6 +37,8 @@ def decide(tool: str, args: dict, cwd: str | None = None) -> str | None:
         return None
     if tool == "Bash":
         cmd = str(args.get("command") or "")
+        if os.environ.get("DRIP_GUARD_PATTERNS_OFF") == "1":  # test only (see server.session_tools); the sandbox is the barrier
+            return None
         if own_report(cmd):
             return None
         for why, rx in t.BASH_DENY:

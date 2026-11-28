@@ -516,8 +516,19 @@ def session_tools(card: dict) -> dict:
     # bgIsolation none: Claude Code would otherwise move a background session's file writes into a git worktree
     # (Consulting/ is a git folder; 28 Nov card 18 wrote to .claude/worktrees/...), while Marek's own sessions
     # write in the project folder itself (R48).
-    hook = {"worktree": {"bgIsolation": "none"}, "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
-        {"type": "command", "command": f"'{sys.executable}' '{GUARD}'"}]}]}}
+    # kontrola-6 / R56: the structural barrier. Claude Code's own Bash sandbox with no allowed network domain (and
+    # every domain denied, since bypassPermissions would otherwise auto-approve an "ask"): no command or script run
+    # in Bash can reach the network, whatever it is called. MCP connectors run outside Bash and keep working.
+    # Bash writes only into the project folder (the session's cwd) and where draft/act needs to: the drafts folder and
+    # the folder of Drip's database (it writes its row there); the Agenda data folder (key, config) stays unwritable.
+    # The pattern blocks of session_guard.py stay as the second layer. Test only: DRIP_AGENDA_TEST_NO_PATTERNS=1
+    # in the server's environment switches those Bash pattern blocks off for the sessions it starts.
+    sandbox = {"enabled": True, "allowUnsandboxedCommands": False,
+               "network": {"allowedDomains": [], "deniedDomains": ["*"]},
+               "filesystem": {"allowWrite": [str(DRAFTS), str(ITEMS_DB.parent)], "denyWrite": [str(DATA)]}}
+    no_patterns = "DRIP_GUARD_PATTERNS_OFF=1 " if os.environ.get("DRIP_AGENDA_TEST_NO_PATTERNS") == "1" else ""
+    hook = {"worktree": {"bgIsolation": "none"}, "sandbox": sandbox, "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
+        {"type": "command", "command": f"{no_patterns}'{sys.executable}' '{GUARD}'"}]}]}}
     return {"deny": deny, "own_deny": own_deny, "settings": json.dumps(hook),
             "bash": list(dict.fromkeys(why for why, _ in session_tools_cfg.BASH_DENY)),
             "files": [why for why, _ in session_tools_cfg.SECRET_FILES],

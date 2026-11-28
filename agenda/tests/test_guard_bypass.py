@@ -90,3 +90,21 @@ class Items(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Sandbox(unittest.TestCase):
+    def test_sessions_get_the_bash_sandbox_without_network(self):
+        s = json.loads(server.session_tools({})["settings"])
+        sb = s["sandbox"]
+        self.assertTrue(sb["enabled"])
+        self.assertFalse(sb["allowUnsandboxedCommands"])
+        self.assertEqual(sb["network"]["allowedDomains"], [])
+        self.assertEqual(sb["network"]["deniedDomains"], ["*"])
+        self.assertIn(str(server.DRAFTS), sb["filesystem"]["allowWrite"])
+        self.assertIn(str(server.DATA), sb["filesystem"]["denyWrite"])
+        self.assertNotIn("PATTERNS_OFF", s["hooks"]["PreToolUse"][0]["hooks"][0]["command"])
+
+    def test_pattern_switch_is_test_only_and_off_by_default(self):
+        with mock.patch.dict(os.environ, {"DRIP_AGENDA_TEST_NO_PATTERNS": "1"}):
+            self.assertIn("DRIP_GUARD_PATTERNS_OFF=1", server.session_tools({})["settings"])
+        self.assertNotIn("PATTERNS_OFF", server.session_tools({})["settings"])
