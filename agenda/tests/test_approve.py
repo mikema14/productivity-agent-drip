@@ -1,0 +1,64 @@
+"""approve posts exactly once and recognises its own formatted comment (28 Nov #697512 regression).
+
+  python3 -m unittest discover -s agenda/tests
+"""
+import json, os, sqlite3, subprocess, sys, tempfile, unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+DRIP_V2 = HERE.parent / "drip_v2.py"
+
+
+class Approve(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.db, self.data, self.drafts = self.tmp / "t.db", self.tmp / "data", self.tmp / "drafts"
+        self.data.mkdir(); self.drafts.mkdir()
+        sqlite3.connect(self.db).close()
+        (self.data / "items-db").write_text(str(self.db))
+        (self.data / ".server-key").write_text("k")
+        (self.data / "config.json").write_text(json.dumps({"approve_issue_ids": "all"}))
+        self.state = self.tmp / "easy8.json"
+        self.state.write_text(json.dumps({"journals": [{"id": 1, "user": {"id": 5}, "notes": "<p>older</p>",
+                                                        "created_on": "2026-01-01T00:00:00Z"}], "posts": 0}))
+        self.env = {**os.environ, "DRIP_AGENDA_DATA": str(self.data), "DRIP_AGENDA_DRAFTS": str(self.drafts),
+                    "DRIP_V2_DB": str(self.db), "DRIP_V2_CONFIG": str(self.data / "config.json"),
+                    "DRIP_V2_SERVER_KEY": "k", "FAKE_EASY8_STATE": str(self.state),
+                    "DRIP_V2_EASY8_BIN": str(HERE / "fake_easy8.py")}
+        self.run_cli("init")
+        c = sqlite3.connect(self.db)
+        c.execute("INSERT INTO agenda_items (id, key, source, state, title, issue_id, created_at, updated_at) "
+                  "VALUES (1, 'easy8:704221:x', 'easy8', 'new', 'Test', 704221, 'x', 'x')")
+        c.commit(); c.close()
+
+    def run_cli(self, *args):
+        p = subprocess.run([sys.executable, str(DRIP_V2), *args], capture_output=True, text=True, env=self.env)
+        return json.loads(p.stdout)
+
+    def draft(self, text):
+        f = self.drafts / "card-1.md"; f.write_text(text)
+        return self.run_cli("draft", "--item", "1", "--text-file", str(f))["hash"]
+
+    def posts(self):
+        return json.loads(self.state.read_text())["posts"]
+
+    def test_formatted_draft_is_found_and_not_posted_twice(self):
+        h = self.draft("Dear Marcos,\n\n**How the workflow is started**\n\n- Automatically.\n")
+        out = self.run_cli("approve", "--item", "1", "--draft-hash", h)
+        self.assertEqual(out["state"], "approved", out)
+        self.assertEqual(self.posts(), 1)
+        again = self.run_cli("approve", "--item", "1", "--draft-hash", h)
+        self.assertTrue(again["ok"], again)
+        self.assertEqual(self.posts(), 1)
+
+    def test_draft_with_notes_for_marek_is_refused(self):
+        for text in ("> **Pro Marka (smaž před odesláním):** doplň\n\nDear X", "Workflows start [? exact click path]"):
+            h = self.draft(text)
+            out = self.run_cli("approve", "--item", "1", "--draft-hash", h)
+            self.assertFalse(out["ok"], out)
+            self.assertIn("Uprav", out["error"])
+        self.assertEqual(self.posts(), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

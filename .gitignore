@@ -71,3 +71,6 @@ temp/
 # Agenda server data when server.py runs by hand from agenda/ (Drip itself uses userData/agenda)
 agenda/data/
 agenda/__pycache__/
+
+# python test caches
+**/__pycache__/

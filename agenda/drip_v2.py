@@ -906,7 +906,8 @@ def approve_started(conn, item_id) -> str | None:
     return rows[-1]["at"] if rows else None
 
 
-def read_back(issue_id: int, marker: str, draft_text: str | None = None, since: str | None = None) -> tuple[int, dict]:
+def read_back(issue_id: int, marker: str, draft_text: str | None = None, since: str | None = None,
+              known: list | None = None) -> tuple[int, dict]:
     """How many journals carry this approval, plus the issue's current assignee and status ids.
 
     Easy8 strips HTML comments from notes, so the hidden marker does not survive posting. A journal also
@@ -927,11 +928,37 @@ def read_back(issue_id: int, marker: str, draft_text: str | None = None, since: 
         if not want or floor is None or not j.get("created_on"):
             return False
         made = parse_time(j["created_on"])
-        return made is not None and _plain(notes) == want and made >= floor
+        if made is None or made < floor:
+            return False
+        if known is not None:  # every journal Marek wrote with text since the approval started, not seen before it
+            return j.get("id") not in known and (j.get("user") or {}).get("id") == MAREK_ID and bool(notes.strip())
+        return _plain(notes) == want
 
     n = sum(1 for j in journals if ours(j))
     return n, {"assignee_id": (issue.get("assigned_to") or {}).get("id"),
                "status_id": (issue.get("status") or {}).get("id")}
+
+
+def journal_ids(issue_id: int) -> list:
+    code, data, err = easy8_call(["issue", "show", "-id", str(issue_id), "-include", "journals", "-json"])
+    if code != 0 or data is None or data.get("ok") is False:
+        raise Fail(f"read-back failed: {err or data}", 3)
+    return [j.get("id") for j in unwrap_issue(data)[1]]
+
+
+def known_journals(conn, item_id) -> list | None:
+    """Journal ids that existed before the first approval of the current draft (stored with that event)."""
+    item = get_item(conn, item_id)
+    for r in conn.execute("SELECT detail FROM agenda_events WHERE item_id = ? AND to_state = 'approving' ORDER BY at",
+                          (item_id,)).fetchall():
+        d = json.loads(r["detail"] or "{}")
+        if d.get("draft_hash") == item["draft_hash"] and isinstance(d.get("known"), list):
+            return d["known"]
+    return None
+
+
+# Notes meant for Marek, or gaps the session left, must never reach a customer (28 Nov #697512).
+NOT_FOR_EASY8 = re.compile(r"\[\?|smaž před odesláním|pro marka|delete before sending|\bTODO\b|\bTBD\b", re.I)
 
 
 def fields_mismatch(item, now_fields: dict) -> str | None:
@@ -972,13 +999,19 @@ def finish_approve(conn, item_id, n: int, posted: bool, recovered: bool, now_fie
 
 
 def approve(conn, item_id, given_hash, cfg) -> dict:
+    pre = get_item(conn, item_id)
+    if pre["draft_text"] and pre["state"] in ("waiting", "approve_failed") and NOT_FOR_EASY8.search(pre["draft_text"]):
+        raise Fail("Koncept ještě obsahuje poznámky pro tebe nebo mezery [?]. Uprav ho, pak schval.", 1)
+    known = known_journals(conn, item_id)
+    if known is None and pre["state"] in ("waiting", "approve_failed") and pre["issue_id"]:
+        known = journal_ids(pre["issue_id"])  # before posting: what is already there
     conn.execute("BEGIN IMMEDIATE")
     try:
         item = get_item(conn, item_id)
         if item["state"] in ("approving", "approved"):
             conn.execute("COMMIT")
             n, cur = read_back(item["issue_id"], item["approve_marker"], item["draft_text"],
-                               approve_started(conn, item_id))
+                               approve_started(conn, item_id), known_journals(conn, item_id))
             if n == 1 or item["state"] == "approved":
                 return finish_approve(conn, item_id, n, posted=False, recovered=item["state"] == "approving",
                                       now_fields=cur)
@@ -1000,14 +1033,15 @@ def approve(conn, item_id, given_hash, cfg) -> dict:
             raise Fail(f"issue {item['issue_id']} is not in approve_issue_ids", 1)
         marker = item["approve_marker"] or uuid.uuid4().hex
         set_state(conn, item, "approving", {"intent": "post", "marker": marker, "issue_id": item["issue_id"],
-                                             "draft_hash": given_hash}, approve_marker=marker)
+                                             "draft_hash": given_hash, "known": known}, approve_marker=marker)
         conn.execute("COMMIT")
     except Exception:
         if conn.in_transaction:
             conn.execute("ROLLBACK")
         raise
     since = approve_started(conn, item_id)
-    n, cur = read_back(item["issue_id"], marker, item["draft_text"], since)
+    known = known_journals(conn, item_id)
+    n, cur = read_back(item["issue_id"], marker, item["draft_text"], since, known)
     if n >= 1:
         return finish_approve(conn, item_id, n, posted=False, recovered=True, now_fields=cur)
     text = f"{item['draft_text']}\n\n<!-- drip:{marker} -->"
@@ -1017,7 +1051,7 @@ def approve(conn, item_id, given_hash, cfg) -> dict:
     if item["draft_status_id"]:
         args += ["-status-id", str(item["draft_status_id"])]
     code, data, err = easy8_call(args + ["-json"])
-    n, cur = read_back(item["issue_id"], marker, item["draft_text"], since)
+    n, cur = read_back(item["issue_id"], marker, item["draft_text"], since, known)
     res = finish_approve(conn, item_id, n, posted=True, recovered=False, now_fields=cur)
     if code != 0 and res["state"] != "approved":
         res["reason"] = f"post failed: {err or data}"
