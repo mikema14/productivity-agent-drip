@@ -39,6 +39,7 @@ const OUT = arg('out', 'cely-c0-before');
 const SCHEMES = arg('schemes', 'dark').split(',');
 const ONLY_NOW = arg('only', '') === 'now'; // C6: just the four Now states (ready, running, paused, break)
 const ONLY_REVIEW = arg('only', '') === 'review'; // C7: Review list, timeline, new entry, templates
+const ONLY_C8 = arg('only', '') === 'c8'; // C8: Settings, Plan board (all, one list), new-list window
 const SIZES = arg('sizes', '1200x800,800x600').split(',').map(s => s.split('x').map(Number));
 
 function fail(msg) {
@@ -284,12 +285,30 @@ async function main() {
           await nav.getByRole('button', { name: label }).click();
         };
 
-        if (!ONLY_NOW && !ONLY_REVIEW) {
+        if (!ONLY_NOW && !ONLY_REVIEW && !ONLY_C8) {
           await go('Waiting on you');
           await page.getByText('Fixture: Acme export fails on large files').first().waitFor({ timeout: 20_000 });
           await measure('agenda');
         }
 
+        if (ONLY_C8) {
+          // C8: stubbed bridges only; nothing is saved, moved or created (Settings is not saved, the new-list window is left with Cancel).
+          await go('Settings');
+          await page.getByRole('heading', { name: 'Settings' }).waitFor();
+          await measure('c8-settings');
+          await go('Plan');
+          await page.getByTestId('plan-subheader').waitFor();
+          await measure('c8-plan-all');
+          await page.getByRole('button', { name: 'Acme Corp' }).first().click();
+          await page.getByRole('button', { name: 'Archive list' }).waitFor();
+          await measure('c8-plan-list');
+          await page.getByRole('button', { name: 'New list' }).click();
+          await page.getByText('Create a new list').waitFor();
+          await measure('c8-new-list');
+          await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+          await ctx.close();
+          continue;
+        }
         if (ONLY_REVIEW) {
           // C7: all on stubbed bridges; nothing is ticked, typed or logged, the new-entry window is left with Cancel.
           await go('Review');

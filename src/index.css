@@ -298,3 +298,11 @@ button {
   background: rgb(var(--drip-focus));
   box-shadow: 0 0 10px rgb(var(--drip-focus) / 0.6);
 }
+
+/* List colours (Plan, Now task list): the stored colour, adjusted per colour set so a dot clears 3:1 on every surface (utils/listColors.ts) */
+.list-color-bg { background-color: var(--lc-light); }
+.list-color-text { color: var(--lc-light); }
+@media (prefers-color-scheme: dark) {
+  .list-color-bg { background-color: var(--lc-dark); }
+  .list-color-text { color: var(--lc-dark); }
+}

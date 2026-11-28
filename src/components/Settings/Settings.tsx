@@ -145,7 +145,7 @@ export default function Settings() {
       <div className="px-8 pt-8 pb-6">
         <div className="flex items-baseline gap-3">
           <h1 className="text-2xl font-display font-bold text-txt-primary tracking-tight">Settings</h1>
-          <div className="h-px flex-1 bg-gradient-to-r from-focus/20 to-transparent" />
+          <div className="h-px flex-1 bg-gradient-to-r from-drip-border to-transparent" />
         </div>
       </div>
 
@@ -154,7 +154,7 @@ export default function Settings() {
           {/* API Settings */}
           <section>
             <h2 className="text-lg font-display font-semibold text-txt-primary mb-4">Easy Project API</h2>
-            <div className="space-y-4 bg-transparent border border-focus/30 rounded-xl p-6">
+            <div className="space-y-4 bg-transparent border border-drip-border rounded-md p-6">
               <div>
                 <label className="block uppercase tracking-wider text-xs text-txt-muted mb-2">
                   API Base URL
@@ -163,7 +163,7 @@ export default function Settings() {
                   type="text"
                   value={settings.apiBaseUrl}
                   onChange={(e) => setSettings({ ...settings, apiBaseUrl: e.target.value })}
-                  className="w-full px-4 py-2.5 bg-transparent border border-focus/20 rounded-xl text-txt-primary placeholder-txt-dim focus:outline-none focus:ring-2 focus:ring-focus/30 focus:border-focus/30"
+                  className="w-full px-4 py-2.5 bg-transparent border border-drip-border rounded-md text-txt-primary placeholder-txt-dim focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/50"
                   placeholder="https://es.easyproject.com"
                 />
               </div>
@@ -176,7 +176,7 @@ export default function Settings() {
                   type="password"
                   value={settings.apiKey}
                   onChange={(e) => setSettings({ ...settings, apiKey: e.target.value })}
-                  className="w-full px-4 py-2.5 bg-transparent border border-focus/20 rounded-xl text-txt-primary placeholder-txt-dim focus:outline-none focus:ring-2 focus:ring-focus/30 focus:border-focus/30"
+                  className="w-full px-4 py-2.5 bg-transparent border border-drip-border rounded-md text-txt-primary placeholder-txt-dim focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/50"
                   placeholder="Your Easy Project API key"
                 />
                 <p className="mt-1 text-xs text-txt-dim">
@@ -187,7 +187,7 @@ export default function Settings() {
               <button
                 onClick={handleTestApi}
                 disabled={isTestingApi || !settings.apiKey}
-                className="px-4 py-2 text-sm font-medium bg-focus/10 border border-focus/20 text-focus hover:bg-focus/20 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-4 py-2 text-sm font-medium bg-accent/10 border border-drip-border text-accent-tx hover:bg-accent/20 rounded-md disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isTestingApi ? 'Testing...' : 'Test Connection'}
               </button>
@@ -197,7 +197,7 @@ export default function Settings() {
           {/* Calendar Settings */}
           <section>
             <h2 className="text-lg font-display font-semibold text-txt-primary mb-4">Calendar Integration</h2>
-            <div className="space-y-4 bg-transparent border border-focus/30 rounded-xl p-6">
+            <div className="space-y-4 bg-transparent border border-drip-border rounded-md p-6">
               <div>
                 <label className="block uppercase tracking-wider text-xs text-txt-muted mb-2">
                   Outlook Calendar ICS URL
@@ -206,7 +206,7 @@ export default function Settings() {
                   type="text"
                   value={settings.calendarUrl}
                   onChange={(e) => setSettings({ ...settings, calendarUrl: e.target.value })}
-                  className="w-full px-4 py-2.5 bg-transparent border border-focus/20 rounded-xl text-txt-primary placeholder-txt-dim focus:outline-none focus:ring-2 focus:ring-focus/30 focus:border-focus/30"
+                  className="w-full px-4 py-2.5 bg-transparent border border-drip-border rounded-md text-txt-primary placeholder-txt-dim focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/50"
                   placeholder="https://outlook.office365.com/owa/calendar/..."
                 />
                 <p className="mt-1 text-xs text-txt-dim">
@@ -219,7 +219,7 @@ export default function Settings() {
           {/* Pomodoro Settings */}
           <section>
             <h2 className="text-lg font-display font-semibold text-txt-primary mb-4">Pomodoro Timer</h2>
-            <div className="space-y-4 bg-transparent border border-focus/30 rounded-xl p-6">
+            <div className="space-y-4 bg-transparent border border-drip-border rounded-md p-6">
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block uppercase tracking-wider text-xs text-txt-muted mb-2">
@@ -231,7 +231,7 @@ export default function Settings() {
                     onChange={(e) => setSettings({ ...settings, pomodoroFocus: parseInt(e.target.value) || 25 })}
                     min="1"
                     max="60"
-                    className="w-full px-4 py-2.5 bg-transparent border border-focus/20 rounded-xl text-txt-primary placeholder-txt-dim focus:outline-none focus:ring-2 focus:ring-focus/30 focus:border-focus/30"
+                    className="w-full px-4 py-2.5 bg-transparent border border-drip-border rounded-md text-txt-primary placeholder-txt-dim focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/50"
                   />
                 </div>
               </div>
@@ -241,21 +241,21 @@ export default function Settings() {
           {/* Time Logging Settings */}
           <section>
             <h2 className="text-lg font-display font-semibold text-txt-primary mb-4">Time Logging</h2>
-            <div className="space-y-4 bg-transparent border border-focus/30 rounded-xl p-6">
+            <div className="space-y-4 bg-transparent border border-drip-border rounded-md p-6">
               <div className="flex items-center">
                 <input
                   type="checkbox"
                   id="defaultBillable"
                   checked={settings.defaultBillable}
                   onChange={(e) => setSettings({ ...settings, defaultBillable: e.target.checked })}
-                  className="w-4 h-4 text-focus border-focus/20 bg-transparent rounded focus:ring-focus/30"
+                  className="w-4 h-4 accent-accent border-drip-border bg-transparent rounded focus:ring-accent/30"
                 />
                 <label htmlFor="defaultBillable" className="ml-2 text-sm font-medium text-txt-secondary">
                   Mark entries as billable by default
                 </label>
               </div>
 
-              <div className="pt-4 border-t border-focus/20">
+              <div className="pt-4 border-t border-drip-border">
                 <h3 className="text-sm font-display font-semibold text-txt-primary mb-3">Workday Boundaries</h3>
 
                 <div className="flex items-center mb-3">
@@ -264,7 +264,7 @@ export default function Settings() {
                     id="enableBoundaryCheck"
                     checked={settings.enableBoundaryCheck}
                     onChange={(e) => setSettings({ ...settings, enableBoundaryCheck: e.target.checked })}
-                    className="w-4 h-4 text-focus border-focus/20 bg-transparent rounded focus:ring-focus/30"
+                    className="w-4 h-4 accent-accent border-drip-border bg-transparent rounded focus:ring-accent/30"
                   />
                   <label htmlFor="enableBoundaryCheck" className="ml-2 text-sm font-medium text-txt-secondary">
                     Show confirmation when starting work outside preferred hours
@@ -280,7 +280,7 @@ export default function Settings() {
                     value={settings.workdayEndTime}
                     onChange={(e) => setSettings({ ...settings, workdayEndTime: e.target.value })}
                     disabled={!settings.enableBoundaryCheck}
-                    className="px-4 py-2.5 bg-transparent border border-focus/20 rounded-xl text-txt-primary focus:outline-none focus:ring-2 focus:ring-focus/30 focus:border-focus/30 disabled:opacity-40 disabled:text-txt-dim"
+                    className="px-4 py-2.5 bg-transparent border border-drip-border rounded-md text-txt-primary focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/50 disabled:opacity-40 disabled:text-txt-dim"
                   />
                   <p className="mt-1 text-xs text-txt-dim">
                     You'll be asked to confirm if you start work after this time
@@ -293,7 +293,7 @@ export default function Settings() {
           {/* AI Insights */}
           <section>
             <h2 className="text-lg font-display font-semibold text-txt-primary mb-4">AI Insights</h2>
-            <div className="space-y-4 bg-transparent border border-focus/30 rounded-xl p-6">
+            <div className="space-y-4 bg-transparent border border-drip-border rounded-md p-6">
               <div>
                 <label className="block uppercase tracking-wider text-xs text-txt-muted mb-2">
                   OpenRouter API Key
@@ -302,7 +302,7 @@ export default function Settings() {
                   type="password"
                   value={settings.openRouterApiKey}
                   onChange={(e) => setSettings({ ...settings, openRouterApiKey: e.target.value })}
-                  className="w-full px-4 py-2.5 bg-transparent border border-focus/20 rounded-xl text-txt-primary placeholder-txt-dim focus:outline-none focus:ring-2 focus:ring-focus/30 focus:border-focus/30"
+                  className="w-full px-4 py-2.5 bg-transparent border border-drip-border rounded-md text-txt-primary placeholder-txt-dim focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/50"
                   placeholder="sk-or-..."
                 />
                 <p className="mt-1 text-xs text-txt-dim">
@@ -318,7 +318,7 @@ export default function Settings() {
                   type="text"
                   value={settings.openRouterModel}
                   onChange={(e) => setSettings({ ...settings, openRouterModel: e.target.value })}
-                  className="w-full px-4 py-2.5 bg-transparent border border-focus/20 rounded-xl text-txt-primary placeholder-txt-dim focus:outline-none focus:ring-2 focus:ring-focus/30 focus:border-focus/30"
+                  className="w-full px-4 py-2.5 bg-transparent border border-drip-border rounded-md text-txt-primary placeholder-txt-dim focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/50"
                   placeholder="anthropic/claude-4.5-sonnet-20250929"
                 />
                 <p className="mt-1 text-xs text-txt-dim">
@@ -331,14 +331,14 @@ export default function Settings() {
           {/* Menu Bar */}
           <section>
             <h2 className="text-lg font-display font-semibold text-txt-primary mb-4">Menu Bar</h2>
-            <div className="space-y-4 bg-transparent border border-focus/30 rounded-xl p-6">
+            <div className="space-y-4 bg-transparent border border-drip-border rounded-md p-6">
               <div className="flex items-center">
                 <input
                   type="checkbox"
                   id="showTrayIcon"
                   checked={settings.showTrayIcon}
                   onChange={(e) => setSettings({ ...settings, showTrayIcon: e.target.checked })}
-                  className="w-4 h-4 text-focus border-focus/20 bg-transparent rounded focus:ring-focus/30"
+                  className="w-4 h-4 accent-accent border-drip-border bg-transparent rounded focus:ring-accent/30"
                 />
                 <label htmlFor="showTrayIcon" className="ml-2 text-sm font-medium text-txt-secondary">
                   Show Electron menu bar icon
@@ -353,14 +353,14 @@ export default function Settings() {
           {/* Session End Overlay */}
           <section>
             <h2 className="text-lg font-display font-semibold text-txt-primary mb-4">Session End</h2>
-            <div className="space-y-4 bg-transparent border border-focus/30 rounded-xl p-6">
+            <div className="space-y-4 bg-transparent border border-drip-border rounded-md p-6">
               <div className="flex items-center">
                 <input
                   type="checkbox"
                   id="sessionEndOverlay"
                   checked={settings.sessionEndOverlay}
                   onChange={(e) => setSettings({ ...settings, sessionEndOverlay: e.target.checked })}
-                  className="w-4 h-4 text-focus border-focus/20 bg-transparent rounded focus:ring-focus/30"
+                  className="w-4 h-4 accent-accent border-drip-border bg-transparent rounded focus:ring-accent/30"
                 />
                 <label htmlFor="sessionEndOverlay" className="ml-2 text-sm font-medium text-txt-secondary">
                   Show glass session-end overlay
@@ -376,14 +376,14 @@ export default function Settings() {
           {/* Idle Nudge */}
           <section>
             <h2 className="text-lg font-display font-semibold text-txt-primary mb-4">Idle Nudge</h2>
-            <div className="space-y-4 bg-transparent border border-focus/30 rounded-xl p-6">
+            <div className="space-y-4 bg-transparent border border-drip-border rounded-md p-6">
               <div className="flex items-center">
                 <input
                   type="checkbox"
                   id="idleNudgeEnabled"
                   checked={settings.idleNudgeEnabled}
                   onChange={(e) => setSettings({ ...settings, idleNudgeEnabled: e.target.checked })}
-                  className="w-4 h-4 text-focus border-focus/20 bg-transparent rounded focus:ring-focus/30"
+                  className="w-4 h-4 accent-accent border-drip-border bg-transparent rounded focus:ring-accent/30"
                 />
                 <label htmlFor="idleNudgeEnabled" className="ml-2 text-sm font-medium text-txt-secondary">
                   Nudge when nothing is running
@@ -400,14 +400,14 @@ export default function Settings() {
           {/* Raycast Focus */}
           <section>
             <h2 className="text-lg font-display font-semibold text-txt-primary mb-4">Raycast Focus</h2>
-            <div className="space-y-4 bg-transparent border border-focus/30 rounded-xl p-6">
+            <div className="space-y-4 bg-transparent border border-drip-border rounded-md p-6">
               <div className="flex items-center">
                 <input
                   type="checkbox"
                   id="raycastFocusEnabled"
                   checked={settings.raycastFocusEnabled}
                   onChange={(e) => setSettings({ ...settings, raycastFocusEnabled: e.target.checked })}
-                  className="w-4 h-4 text-focus border-focus/20 bg-transparent rounded focus:ring-focus/30"
+                  className="w-4 h-4 accent-accent border-drip-border bg-transparent rounded focus:ring-accent/30"
                 />
                 <label htmlFor="raycastFocusEnabled" className="ml-2 text-sm font-medium text-txt-secondary">
                   Start Raycast Focus with focus sessions
@@ -425,16 +425,16 @@ export default function Settings() {
             <button
               onClick={handleSave}
               disabled={isSaving}
-              className="px-6 py-2.5 text-sm font-display font-medium text-drip-bg bg-focus hover:bg-focus-light rounded-xl disabled:opacity-50 disabled:cursor-not-allowed"
+              className="px-6 py-2.5 text-sm font-display font-medium text-on bg-accent hover:brightness-110 rounded-md disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isSaving ? 'Saving...' : 'Save Settings'}
             </button>
 
             {saveMessage && (
-              <div className={`px-4 py-2 rounded-xl text-sm ${
+              <div className={`px-4 py-2 rounded-md text-sm ${
                 saveMessage.type === 'success'
-                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                  : 'bg-red-500/10 text-red-400 border border-red-500/20'
+                  ? 'bg-break/10 text-break border border-break/20'
+                  : 'bg-alert/10 text-alert border border-alert/20'
               }`}>
                 {saveMessage.text}
               </div>

@@ -1,3 +1,4 @@
+import { listColorVars } from '../../utils/listColors';
 import { useEffect, useState } from 'react';
 import { useListsStore } from '../../stores/listsStore';
 import { resolveTaskNames } from '../../hooks/useTaskName';
@@ -136,7 +137,7 @@ export default function TimerTaskList({ onSelectTask }: TimerTaskListProps) {
                   listFilter === list.id ? 'bg-accent/10 text-accent-tx border-accent/30' : 'border-drip-border text-txt-muted hover:text-txt-primary hover:bg-drip-elevated'
                 }`}
               >
-                <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: list.color }} />
+                <span className="w-1.5 h-1.5 rounded-full list-color-bg" style={listColorVars(list.color)} />
                 {list.name}
               </button>
             ))}
@@ -178,13 +179,13 @@ export default function TimerTaskList({ onSelectTask }: TimerTaskListProps) {
             <div key={list.id} className="mb-5">
               {/* List group header */}
               <div className="flex items-center gap-2 mb-2">
-                <div className="w-[3px] h-4 rounded-full" style={{ backgroundColor: list.color }} />
+                <div className="w-[3px] h-4 rounded-full list-color-bg" style={listColorVars(list.color)} />
                 <span className="text-xs font-display font-medium text-txt-secondary uppercase tracking-wider flex-1">{list.name}</span>
                 <span className="text-xs text-txt-dim">{active.length}</span>
               </div>
               {groupTotal > 0 && (
                 <div className="h-0.5 rounded-full bg-drip-elevated overflow-hidden mb-2 ml-3">
-                  <div className="h-full rounded-full transition-all duration-300" style={{ width: `${progressPct}%`, backgroundColor: list.color }} />
+                  <div className="h-full rounded-full transition-all duration-300 list-color-bg" style={{ width: `${progressPct}%`, ...listColorVars(list.color) }} />
                 </div>
               )}
 
@@ -232,8 +233,8 @@ export default function TimerTaskList({ onSelectTask }: TimerTaskListProps) {
                     <div key={item.id} className="flex items-center gap-2.5 px-3 py-2 rounded-md">
                       <button
                         onClick={(e) => handleToggleComplete(e, item)}
-                        className="w-4 h-4 rounded flex-shrink-0 flex items-center justify-center"
-                        style={{ backgroundColor: list.color }}
+                        className="w-4 h-4 rounded flex-shrink-0 flex items-center justify-center list-color-bg"
+                        style={listColorVars(list.color)}
                       >
                         <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="white" strokeWidth="1.5" strokeLinecap="round">
                           <path d="M2 5l2.5 2.5L8 3" />

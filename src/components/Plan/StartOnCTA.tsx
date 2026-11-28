@@ -18,7 +18,7 @@ export default function StartOnCTA({ candidate, onNavigate }: Props) {
   if (!candidate || status !== 'idle') return null;
   return (
     <KeyButton
-      variant="amber"
+      variant="accent"
       size="md"
       className="w-full mt-2.5 shrink-0"
       onClick={() => {

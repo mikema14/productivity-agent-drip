@@ -82,9 +82,9 @@ export default function TaskIdActions() {
     <div
       role="status"
       data-testid="task-id-copied"
-      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[10000] pointer-events-none px-3 py-1.5 rounded-[2px] border border-drip-border bg-drip-elevated font-display text-[12px] text-txt-secondary animate-fade-in"
+      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[10000] pointer-events-none px-3 py-1.5 rounded-md border border-drip-border bg-drip-elevated font-display text-[12px] text-txt-secondary animate-fade-in"
     >
-      Copied <span className="font-mono text-focus">{copied}</span>
+      Copied <span className="font-mono text-accent-tx">{copied}</span>
     </div>
   );
 }

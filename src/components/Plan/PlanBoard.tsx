@@ -1,3 +1,4 @@
+import { listColorVars } from '../../utils/listColors';
 import { useEffect, useMemo, useState } from 'react';
 import {
   DndContext,
@@ -299,7 +300,7 @@ export default function PlanBoard({ scope, onNavigate }: PlanBoardProps) {
 
   const dragging = activeId !== null;
   const footerFor = (column: ListItemColumn) => {
-    const zone = 'h-[52px] shrink-0 mt-2.5 flex items-center justify-center border border-dashed rounded-[2px] font-display text-[12.5px] transition-colors';
+    const zone = 'h-[52px] shrink-0 mt-2.5 flex items-center justify-center border border-dashed rounded-md font-display text-[12.5px] transition-colors';
     const addListId = scope === 'list' ? selectedList?.id ?? null : defaultAddListId();
     if (addListId) {
       if (addingColumn === column) {
@@ -322,14 +323,14 @@ export default function PlanBoard({ scope, onNavigate }: PlanBoardProps) {
         <button
           type="button"
           onClick={() => setAddingColumn(column)}
-          className={`${zone} ${dragging ? 'border-focus/40 text-focus' : 'border-drip-border text-txt-muted hover:text-txt-primary hover:border-txt-dim'}`}
+          className={`${zone} ${dragging ? 'border-accent/50 text-accent-tx' : 'border-drip-border text-txt-muted hover:text-txt-primary hover:border-txt-dim'}`}
         >
           {dragging ? 'Drop here' : 'Add a task'}
         </button>
       );
     }
     return (
-      <div className={`${zone} ${dragging ? 'border-focus/40 text-focus' : 'border-drip-border text-txt-muted'}`}>
+      <div className={`${zone} ${dragging ? 'border-accent/50 text-accent-tx' : 'border-drip-border text-txt-muted'}`}>
         {dragging ? 'Drop here' : 'Drop a task here'}
       </div>
     );
@@ -407,8 +408,8 @@ export default function PlanBoard({ scope, onNavigate }: PlanBoardProps) {
 
         <DragOverlay>
           {activeItem && (
-            <div className="px-3 py-2.5 rounded-[2px] bg-drip-elevated border border-focus/30 shadow-lg opacity-90 flex items-center gap-2">
-              {activeItemList && <span className="w-[7px] h-[7px] rounded-full" style={{ backgroundColor: activeItemList.color }} />}
+            <div className="px-3 py-2.5 rounded-md bg-drip-elevated border border-drip-border shadow-lg opacity-90 flex items-center gap-2">
+              {activeItemList && <span className="w-[7px] h-[7px] rounded-full list-color-bg" style={listColorVars(activeItemList.color)} />}
               <span className="font-display text-[13.5px] text-txt-primary">{activeItem.title}</span>
             </div>
           )}

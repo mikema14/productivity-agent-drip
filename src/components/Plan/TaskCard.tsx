@@ -1,3 +1,4 @@
+import { listColorVars } from '../../utils/listColors';
 import type { ListItem, ListItemColumn, TaskList } from '../../types';
 import DraggableItem from '../Lists/DraggableItem';
 import TaskDetailInline from '../Lists/TaskDetailInline';
@@ -36,8 +37,8 @@ export interface TaskCardProps {
 }
 
 const iconProps = { width: 12, height: 12, viewBox: '0 0 12 12', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
-const MOVE = 'h-6 px-1.5 rounded-[2px] font-display text-[11.5px] whitespace-nowrap text-txt-muted hover:text-txt-primary hover:bg-focus/10 transition-colors';
-const ACTION = 'w-6 h-6 flex items-center justify-center rounded-[2px] text-txt-muted hover:text-txt-primary hover:bg-focus/10 transition-colors';
+const MOVE = 'h-6 px-1.5 rounded-md font-display text-[11.5px] whitespace-nowrap text-txt-muted hover:text-txt-primary hover:bg-drip-elevated transition-colors';
+const ACTION = 'w-6 h-6 flex items-center justify-center rounded-md text-txt-muted hover:text-txt-primary hover:bg-drip-elevated transition-colors';
 
 /**
  * One Plan card (mockup Plan.dc.html:120-131): complete dot + title (full
@@ -48,13 +49,13 @@ const ACTION = 'w-6 h-6 flex items-center justify-center rounded-[2px] text-txt-
 export default function TaskCard(props: TaskCardProps) {
   const { item, list, lists, inDoneColumn, showId, showListTag, taskName, minutesLabel, ageBadge, expanded, pickerOpen, draggable, actions } = props;
   const done = item.completed === 1;
-  const color = list?.color || 'rgb(var(--drip-focus))';
+  const color = list?.color || 'rgb(var(--drip-accent))';
   const targets = done || inDoneColumn ? [] : moveTargets(item.column);
   const from = provenance(item);
   const effective = effectiveTaskId(item, list);
 
   const idSlot = !showId ? null
-    : item.task_id ? <TaskIdBadge plain taskId={item.task_id} taskName={taskName} className={`font-mono ${done ? 'text-txt-muted' : 'text-focus'}`} />
+    : item.task_id ? <TaskIdBadge plain taskId={item.task_id} taskName={taskName} className={`font-mono ${done ? 'text-txt-muted' : 'text-accent-tx'}`} />
     : effective ? null
     : <span>No task ID</span>;
   const hasRow2 = idSlot || (showListTag && list) || from || ageBadge || minutesLabel;
@@ -63,21 +64,21 @@ export default function TaskCard(props: TaskCardProps) {
     <>
       <div
         data-testid="plan-card"
-        className={`plan-card group relative border border-drip-elevated hover:border-drip-border rounded-[2px] px-3 py-2.5 transition-colors ${done ? 'opacity-50' : ''}`}
+        className={`plan-card group relative border border-drip-elevated hover:border-drip-border rounded-md px-3 py-2.5 transition-colors ${done ? 'opacity-50' : ''}`}
       >
         <div className="flex items-start gap-2">
           <button
             type="button"
             aria-label={done ? 'Mark not done' : 'Mark done'}
             onClick={(e) => { e.stopPropagation(); actions.onToggleComplete(item); }}
-            className={`w-[14px] h-[14px] mt-[3px] shrink-0 flex items-center justify-center rounded-[2px] border transition-colors ${
+            className={`w-[14px] h-[14px] mt-[3px] shrink-0 flex items-center justify-center rounded-md border transition-colors ${
               done ? 'bg-break/15 text-break border-transparent' : 'border-transparent group-hover:border-drip-border focus-visible:border-drip-border'
             }`}
           >
             {done ? (
               <svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.2l2.3 2.3 4.7-5" /></svg>
             ) : (
-              <span className="w-[7px] h-[7px] rounded-full group-hover:hidden group-focus-within:hidden" style={{ backgroundColor: color }} />
+              <span className="w-[7px] h-[7px] rounded-full group-hover:hidden group-focus-within:hidden list-color-bg" style={listColorVars(color)} />
             )}
           </button>
 
@@ -86,7 +87,7 @@ export default function TaskCard(props: TaskCardProps) {
             data-testid="plan-card-title"
             onClick={() => actions.onToggleExpand(item.id)}
             title={item.title}
-            className={`flex-1 min-w-0 text-left font-display text-[13.5px] leading-5 transition-colors ${done ? 'text-txt-muted' : 'text-txt-primary hover:text-focus'}`}
+            className={`flex-1 min-w-0 text-left font-display text-[13.5px] leading-5 transition-colors ${done ? 'text-txt-muted' : 'text-txt-primary hover:text-accent-tx'}`}
           >
             <span className={`block line-clamp-2 break-words ${done ? 'line-through' : ''}`}>{item.title}</span>
           </button>
@@ -110,18 +111,18 @@ export default function TaskCard(props: TaskCardProps) {
                 <svg {...iconProps}><path d="M1 3a1 1 0 011-1h2.5L5.5 3.5H10a1 1 0 011 1v5a1 1 0 01-1 1H2a1 1 0 01-1-1V3z" /></svg>
               </button>
               {pickerOpen && (
-                <div role="menu" className="absolute right-0 top-full mt-1 z-50 min-w-[160px] bg-drip-elevated border border-drip-border rounded-[2px] py-1 animate-fade-in">
+                <div role="menu" className="absolute right-0 top-full mt-1 z-50 min-w-[160px] bg-drip-elevated border border-drip-border rounded-md py-1 animate-fade-in">
                   {lists.map(l => (
                     <button
                       key={l.id}
                       type="button"
                       role="menuitem"
                       onClick={(e) => { e.stopPropagation(); actions.onMoveToList(item, l.id); }}
-                      className={`w-full flex items-center gap-2 px-3 py-1.5 font-display text-[12px] text-left transition-colors hover:bg-focus/10 ${
-                        l.id === item.list_id ? 'text-focus' : 'text-txt-secondary hover:text-txt-primary'
+                      className={`w-full flex items-center gap-2 px-3 py-1.5 font-display text-[12px] text-left transition-colors hover:bg-drip-elevated ${
+                        l.id === item.list_id ? 'text-accent-tx' : 'text-txt-secondary hover:text-txt-primary'
                       }`}
                     >
-                      <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: l.color }} />
+                      <span className="w-2 h-2 rounded-full shrink-0 list-color-bg" style={listColorVars(l.color)} />
                       <span className="flex-1 truncate">{l.name}</span>
                       {l.id === item.list_id && (
                         <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M2 5l2 2 4-4" /></svg>

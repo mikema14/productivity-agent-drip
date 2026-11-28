@@ -97,7 +97,7 @@ describe('PlanBoard — all scope', () => {
     renderBoard();
     const regions = screen.getAllByRole('region').map(r => r.getAttribute('aria-label'));
     expect(regions).toEqual(['Today', 'This week', 'Backlog', 'Done']);
-    expect(screen.getByRole('region', { name: 'Today' })).toHaveClass('border-focus/30');
+    expect(screen.getByRole('region', { name: 'Today' })).toHaveClass('border-accent/40');
     expect(screen.getByRole('region', { name: 'Backlog' })).toHaveClass('border-drip-elevated');
     expect(screen.getByTestId('plan-grid')).toHaveClass('wide:grid-cols-4');
   });
@@ -259,7 +259,7 @@ describe('PlanBoard — all scope', () => {
     const { user } = renderBoard();
     await user.click(within(card('Title t1')).getByTitle('Move to list'));
     const menu = screen.getByRole('menu');
-    expect(within(menu).getByRole('menuitem', { name: 'Ops' })).toHaveClass('text-focus');
+    expect(within(menu).getByRole('menuitem', { name: 'Ops' })).toHaveClass('text-accent-tx');
     await user.click(within(menu).getByRole('menuitem', { name: 'Bound' }));
     expect(window.listsAPI.updateListItem).toHaveBeenCalledWith('t1', { list_id: 'l2' });
     expect(screen.queryByRole('menu')).toBeNull();
@@ -439,7 +439,7 @@ describe('PlanBoard — list scope', () => {
   it('per-column progress bar width = done / total', () => {
     renderList('l1');
     const bar = section('Today').getByTestId('column-progress');
-    expect(bar).toHaveStyle({ width: '33.33333333333333%', backgroundColor: '#ff0000' });
+    expect(bar).toHaveStyle({ width: '33.33333333333333%', '--lc-light': '#ff0000' });
     expect(section('This week').queryByTestId('column-progress')).toBeNull();
   });
 

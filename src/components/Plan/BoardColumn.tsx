@@ -1,3 +1,4 @@
+import { listColorVars } from '../../utils/listColors';
 import type { ReactNode } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
@@ -31,7 +32,7 @@ export interface BoardColumnProps {
 function GroupHeader({ label, count, color }: { label: string; count: number; color?: string }) {
   return (
     <div className="flex items-center gap-1.5 px-0.5 pt-2 pb-1 first:pt-0">
-      {color && <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: color }} />}
+      {color && <span className="w-2 h-2 rounded-full shrink-0 list-color-bg" style={listColorVars(color)} />}
       <span className="now-label text-txt-muted truncate">{label}</span>
       <span className="font-mono text-[11px] text-txt-dim ml-auto">{count}</span>
     </div>
@@ -41,7 +42,7 @@ function GroupHeader({ label, count, color }: { label: string; count: number; co
 /**
  * One board column (mockup Plan.dc.html:113-202): hairline section, now-label
  * header with counts, optional subtitle / progress, droppable sortable body,
- * optional footer. Today is amber-framed.
+ * optional footer. Today is accent-framed.
  */
 export default function BoardColumn(props: BoardColumnProps) {
   const { column, label, open, done, subtitle, progress, grouping, renderCard, beforeFooter, footer, isAdding } = props;
@@ -73,10 +74,10 @@ export default function BoardColumn(props: BoardColumnProps) {
       ref={setNodeRef}
       aria-label={label}
       data-column={column}
-      className={`flex flex-col min-h-0 min-w-[220px] flex-1 p-3.5 border rounded-[2px] ${isToday ? 'border-focus/30' : 'border-drip-elevated'}`}
+      className={`flex flex-col min-h-0 min-w-[220px] flex-1 p-3.5 border rounded-md ${isToday ? 'border-accent/40' : 'border-drip-elevated'}`}
     >
       <div className="flex items-baseline justify-between px-0.5">
-        <h2 className={`now-label ${isToday ? 'text-focus' : 'text-txt-secondary'}`}>{label}</h2>
+        <h2 className={`now-label ${isToday ? 'text-accent-tx' : 'text-txt-secondary'}`}>{label}</h2>
         <span className="font-mono text-[12px] text-txt-primary">
           {open.length}
           {done.length > 0 && <span className="text-txt-muted"> · {done.length} done</span>}
@@ -84,8 +85,8 @@ export default function BoardColumn(props: BoardColumnProps) {
       </div>
       {subtitle && <div className="font-display text-[12px] text-txt-muted px-0.5 pt-1">{subtitle}</div>}
       {progress && progress.total > 0 && (
-        <div className="h-1 mt-2 bg-focus/10 overflow-hidden" aria-label={`${progress.done} of ${progress.total} done`}>
-          <div data-testid="column-progress" className="h-full transition-all duration-300" style={{ width: `${(progress.done / progress.total) * 100}%`, backgroundColor: progress.color }} />
+        <div className="h-1 mt-2 bg-accent/10 overflow-hidden" aria-label={`${progress.done} of ${progress.total} done`}>
+          <div data-testid="column-progress" className="h-full transition-all duration-300 list-color-bg" style={{ width: `${(progress.done / progress.total) * 100}%`, ...listColorVars(progress.color) }} />
         </div>
       )}
 

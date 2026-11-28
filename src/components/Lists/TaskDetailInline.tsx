@@ -117,7 +117,7 @@ export default function TaskDetailInline({ item, listTaskId, onUpdate, onClose }
   };
 
   return (
-    <div className="mx-1 mb-2 p-3 rounded-xl bg-drip-bg/90 backdrop-blur-xl border border-focus/30 space-y-3 animate-fade-in">
+    <div className="mx-1 mb-2 p-3 rounded-md bg-drip-surface border border-drip-border space-y-3 animate-fade-in">
       {/* Title */}
       <div className="flex items-center gap-2">
         <input
@@ -125,7 +125,7 @@ export default function TaskDetailInline({ item, listTaskId, onUpdate, onClose }
           onChange={e => setTitle(e.target.value)}
           onBlur={saveTitle}
           onKeyDown={e => e.key === 'Enter' && saveTitle()}
-          className="flex-1 bg-transparent text-sm font-medium text-txt-primary border-b border-transparent focus:border-focus/30 outline-none transition-colors"
+          className="flex-1 bg-transparent text-sm font-medium text-txt-primary border-b border-transparent focus:border-accent/50 outline-none transition-colors"
         />
         <button onClick={onClose} className="text-txt-muted hover:text-txt-secondary p-0.5">
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
@@ -143,7 +143,7 @@ export default function TaskDetailInline({ item, listTaskId, onUpdate, onClose }
           onBlur={saveTaskId}
           onKeyDown={e => e.key === 'Enter' && saveTaskId()}
           placeholder="e.g. 673129"
-          className="flex-1 bg-transparent border border-focus/20 rounded-lg px-2 py-1 text-xs font-mono text-txt-primary placeholder-txt-dim outline-none focus:ring-1 focus:ring-focus/20 transition-all"
+          className="flex-1 bg-transparent border border-drip-border rounded-lg px-2 py-1 text-xs font-mono text-txt-primary placeholder-txt-dim outline-none focus:ring-1 focus:ring-accent/30 transition-all"
         />
       </div>
 
@@ -155,7 +155,7 @@ export default function TaskDetailInline({ item, listTaskId, onUpdate, onClose }
           onBlur={saveDescription}
           placeholder="Add a description..."
           rows={3}
-          className="w-full bg-transparent border border-focus/20 rounded-lg px-3 py-2 text-sm text-txt-primary placeholder-txt-dim resize-y outline-none focus:ring-1 focus:ring-focus/20 transition-all"
+          className="w-full bg-transparent border border-drip-border rounded-lg px-3 py-2 text-sm text-txt-primary placeholder-txt-dim resize-y outline-none focus:ring-1 focus:ring-accent/30 transition-all"
         />
       </div>
 
@@ -166,7 +166,7 @@ export default function TaskDetailInline({ item, listTaskId, onUpdate, onClose }
             onClick={handleStartSession}
             disabled={sessionRunning}
             title={sessionRunning ? 'A session is already running — open Timer to manage it' : 'Start a focus session for this task'}
-            className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium bg-focus/15 text-focus rounded-lg hover:bg-focus/25 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium bg-accent/10 text-accent-tx rounded-lg hover:bg-accent/20 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor">
               <path d="M2 1l7 4-7 4z" />
@@ -176,7 +176,7 @@ export default function TaskDetailInline({ item, listTaskId, onUpdate, onClose }
           <button
             onClick={(e) => { e.stopPropagation(); setActionError(null); setShowLogModal(true); }}
             title="Log time spent on this task"
-            className="flex items-center gap-1.5 px-2.5 py-1 text-xs bg-transparent border border-focus/20 text-txt-secondary rounded-lg hover:bg-focus/5 transition-colors"
+            className="flex items-center gap-1.5 px-2.5 py-1 text-xs bg-transparent border border-drip-border text-txt-secondary rounded-lg hover:bg-drip-elevated transition-colors"
           >
             <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
               <circle cx="5" cy="5" r="4" />
@@ -193,7 +193,7 @@ export default function TaskDetailInline({ item, listTaskId, onUpdate, onClose }
       </div>
 
       {actionError && (
-        <div className="px-3 py-2 text-xs bg-red-500/10 border border-red-500/20 text-red-400 rounded-lg">
+        <div className="px-3 py-2 text-xs bg-alert/10 border border-alert/20 text-alert rounded-lg">
           {actionError}
         </div>
       )}
