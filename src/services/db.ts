@@ -1237,9 +1237,9 @@ export function deleteTemplate(id: string): void {
   stmt.run(id);
 }
 
-// Rows Review would list under "To log", over all days (read only; the sidebar badge)
-export function getUnloggedCount(): number {
-  return unloggedCount(getDB());
+// Rows Review would list under "To log" on local dates from..to (read only; the sidebar badge)
+export function getUnloggedCount(from: string, to: string): number {
+  return unloggedCount(getDB(), from, to);
 }
 
 // Get days since last logged entry

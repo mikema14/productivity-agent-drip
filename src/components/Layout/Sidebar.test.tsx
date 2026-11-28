@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import Sidebar from './Sidebar';
 import type { ViewId } from './views';
 import { useAgendaStore } from '../Agenda/desk/agendaStore';
+import { shiftDate, todayString } from '../DailyLog/reviewLogic';
 import { resetTimer, setTimer } from '../../test/timerState';
 
 const ORDER = ['Waiting on you', 'Running', 'Log time', 'For info', 'Now', 'Review', 'Plan', 'Insights', 'Settings'];
@@ -128,6 +129,11 @@ describe('Sidebar Time group', () => {
     window.logAPI.getUnloggedCount = vi.fn(async () => 12);
     const first = renderSidebar('timer');
     await waitFor(() => expect(placeOf(first.nav, 'Review')).toHaveTextContent('12 to log'));
+    expect(screen.getByTestId('sidebar-unlogged')).toHaveAttribute('title', '12 to log in the last 14 days');
+    // the window: 14 local dates, today included
+    const [from, to] = (window.logAPI.getUnloggedCount as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(to).toBe(todayString());
+    expect(from).toBe(shiftDate(todayString(), -13));
     first.unmount();
     window.logAPI.getUnloggedCount = vi.fn(async () => 0);
     const second = renderSidebar('timer');

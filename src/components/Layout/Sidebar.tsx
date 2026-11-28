@@ -9,6 +9,7 @@ import { useTimerStore } from '../../stores/timerStore';
 import { useLogStore } from '../../stores/logStore';
 import { useWindowFocus } from '../../hooks/useWindowFocus';
 import { formatTime } from '../../utils/time';
+import { shiftDate, todayString } from '../DailyLog/reviewLogic';
 import { MORE_ITEMS, SETTINGS_ITEM, TIME_ITEMS, isNavItemActive, type NavItem, type ViewId } from './views';
 
 interface SidebarProps {
@@ -19,6 +20,8 @@ interface SidebarProps {
 /** Window narrower than this: the sidebar is hidden and opens over the content (same breakpoint as Tailwind's `wide:`). */
 export const NARROW_BELOW = 1000;
 const WIDTH = 220;
+/** The Review badge counts the last 14 local days, today included (older proposals would drown it). */
+export const TO_LOG_DAYS = 14;
 const STORAGE_KEY = 'drip.sidebar.hidden';
 
 const dragRegion = { WebkitAppRegion: 'drag' } as CSSProperties;
@@ -49,7 +52,7 @@ function useNarrow(): boolean {
   return narrow;
 }
 
-/** Rows Review would list under "To log" over all days; read again when the view, the Review rows or the timer state change. */
+/** Rows Review would list under "To log" in the last 14 days; read again when the view, the Review rows or the timer state change. */
 function useUnloggedCount(view: ViewId): number | null {
   const [count, setCount] = useState<number | null>(null);
   const entries = useLogStore(s => s.entries);
@@ -59,7 +62,8 @@ function useUnloggedCount(view: ViewId): number | null {
     const read = () => {
       const api = window.logAPI?.getUnloggedCount;
       if (!api) return;
-      api().then(n => { if (alive) setCount(typeof n === 'number' ? n : null); }, () => { if (alive) setCount(null); });
+      const today = todayString();
+      api(shiftDate(today, -(TO_LOG_DAYS - 1)), today).then(n => { if (alive) setCount(typeof n === 'number' ? n : null); }, () => { if (alive) setCount(null); });
     };
     read();
     const id = setInterval(read, 30_000);
@@ -221,7 +225,7 @@ export default function Sidebar({ view, onNavigate }: SidebarProps) {
 
         <Group>Time</Group>
         {navItem(TIME_ITEMS[0], running ? <span data-testid="sidebar-timer" className="c !text-focus font-medium">{formatTime(remaining)}</span> : null)}
-        {navItem(TIME_ITEMS[1], unlogged ? <span data-testid="sidebar-unlogged" className="c">{unlogged} to log</span> : null)}
+        {navItem(TIME_ITEMS[1], unlogged ? <span data-testid="sidebar-unlogged" className="c" title={`${unlogged} to log in the last ${TO_LOG_DAYS} days`}>{unlogged} to log</span> : null)}
 
         <Group>More</Group>
         {MORE_ITEMS.map(item => navItem(item))}

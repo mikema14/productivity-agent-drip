@@ -448,10 +448,11 @@ ipcMain.handle('get-days-since-last-log', async () => {
   }
 });
 
-// Rows to log over all days (read only): the sidebar's "N to log"
-ipcMain.handle('get-unlogged-count', async () => {
+// Rows to log on local dates from..to (read only): the sidebar's "N to log"
+ipcMain.handle('get-unlogged-count', async (_event, from: string, to: string) => {
   try {
-    return { success: true, count: getUnloggedCount() };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error('Bad date range');
+    return { success: true, count: getUnloggedCount(from, to) };
   } catch (error) {
     console.error('Failed to count unlogged rows:', error);
     return { success: false, error: (error as Error).message };

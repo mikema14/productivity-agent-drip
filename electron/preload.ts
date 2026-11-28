@@ -232,8 +232,8 @@ const timerAPI: TimerAPI = {
 };
 
 const logAPI: LogAPI = {
-  getUnloggedCount: async (): Promise<number> => {
-    const result = await ipcRenderer.invoke('get-unlogged-count');
+  getUnloggedCount: async (from: string, to: string): Promise<number> => {
+    const result = await ipcRenderer.invoke('get-unlogged-count', from, to);
     if (result.success) return result.count;
     throw new Error(result.error || 'Failed to count rows to log');
   },

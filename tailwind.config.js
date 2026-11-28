@@ -8,9 +8,9 @@ export default {
     extend: {
       screens: {
         // Now screen: the aside narrows and the focus block's right column wraps below this
-        wide: '1000px',
+        wide: '1220px',
         // Running card: the countdown column grows to the mockup's 470px
-        xwide: '1280px',
+        xwide: '1500px',
       },
       fontFamily: {
         display: ['Inter', 'system-ui', 'sans-serif'],

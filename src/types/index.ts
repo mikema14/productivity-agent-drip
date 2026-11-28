@@ -348,8 +348,8 @@ export interface TimerAPI {
 }
 
 export interface LogAPI {
-  /** Rows Review would list under "To log", over all days (read only; the sidebar's "N to log"). */
-  getUnloggedCount: () => Promise<number>;
+  /** Rows Review would list under "To log", on local dates from..to, both included (read only; the sidebar's "N to log"). */
+  getUnloggedCount: (from: string, to: string) => Promise<number>;
   getSessions: (date: string) => Promise<PomodoroSession[]>;
   getSessionsInRange?: (startDate: string, endDate: string) => Promise<PomodoroSession[]>;
   updateSession: (id: string, updates: Partial<PomodoroSession>) => Promise<void>;

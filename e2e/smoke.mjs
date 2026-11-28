@@ -576,6 +576,10 @@ async function main() {
       await go('Now');
       await key(/review day/i).click();
       await page.getByTestId('review-date').waitFor();
+      // Review is the current place (the sidebar may be hidden: open it, look, it closes again below 1000 px)
+      if (!(await page.getByRole('navigation', { name: 'Primary' }).isVisible())) await page.getByRole('button', { name: 'Show navigation' }).click();
+      await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Review' }).and(page.locator('[aria-current="page"]')).waitFor();
+      if (w < 1000) await page.keyboard.press('Escape');
       await assertReviewInvariants(page); // R1: Review day → lands on today
     }
 
