@@ -45,6 +45,10 @@ EASY8_URL = "https://es.easy8.com/issues/"
 STEP_RULES = WORK_ROOT / "Drip/Drip v2 - testy/step-rules-0d.json"
 
 MAREK_ID = 28668
+# A fake test task Marek creates for himself (28 Nov, Marek: test only on fake tasks, then delete them) has
+# Marek as its author, so the filter would drop it. Only a subject starting with this text counts as a new task
+# for him from someone else; nothing real starts with it.
+TEST_TASK_PREFIX = "TEST Drip Agenda – smazat:"
 MAREK_NAME = "Marek Mikesz"
 MAREK_LOGIN = "marek.mikesz"
 LOCK_STALE_MIN = 20
@@ -136,7 +140,7 @@ def load_config() -> dict:
     path = Path(os.environ.get("DRIP_V2_CONFIG", DATA / "config.json"))
     cfg = {"approve_issue_ids": [], "max_age_days": 3, "info_days": 3, "thread_days": 30,
            "easy8_bot_user_ids": [], "teams_bot_names": ["n8n chatbot", "Workflows"],
-           "internal_project_ids": [], "routines": []}
+           "internal_project_ids": [], "routines": [], "test_task_prefix": TEST_TASK_PREFIX}
     if path.exists():
         cfg.update(json.loads(path.read_text(encoding="utf-8")))
     return cfg
@@ -509,7 +513,9 @@ def easy8_events(raw: dict, cfg: dict, users: dict | None = None) -> list[dict]:
         window = timedelta(days=cfg.get("thread_days", 30))
         ev["marek_in_thread"] = any(t and at and t < at and at - t <= window for t in marek_times)
         events.append(ev)
-    if not journals and assignee == MAREK_ID and (issue.get("author") or {}).get("id") != MAREK_ID:
+    prefix = cfg.get("test_task_prefix") or ""
+    test_task = bool(prefix) and str(issue.get("subject") or "").startswith(prefix)
+    if not journals and assignee == MAREK_ID and ((issue.get("author") or {}).get("id") != MAREK_ID or test_task):
         at = parse_time(issue.get("created_on")) or now_utc()
         text = strip_html(issue.get("description"))
         events.append(dict(base, key=f"easy8:{iid}:assigned:{at.date().isoformat()}", at=at,

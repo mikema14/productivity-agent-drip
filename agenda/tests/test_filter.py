@@ -1,0 +1,48 @@
+"""The filter: a task Marek creates for himself stays out, except a fake test task (subject prefix).
+
+  python3 -m unittest discover -s agenda/tests
+"""
+import sys, unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import drip_v2 as d  # noqa: E402
+
+MAREK = {"id": d.MAREK_ID, "name": d.MAREK_NAME}
+
+
+def issue(subject, author=MAREK, journals=()):
+    return {"issue": {"id": 704235, "subject": subject, "author": author, "assigned_to": MAREK,
+                      "project": {"id": 6328, "name": "Next level"}, "tracker": {"name": "Task"},
+                      "created_on": "2026-11-28T10:58:46Z", "description": "<p>What is wrong with the node?</p>"},
+            "journals": list(journals)}
+
+
+class Filter(unittest.TestCase):
+    def setUp(self):
+        self.cfg = {"test_task_prefix": d.TEST_TASK_PREFIX, "routines": [], "easy8_bot_user_ids": []}
+
+    def test_own_task_stays_out(self):
+        self.assertEqual(d.easy8_events(issue("Moje poznámka"), self.cfg), [])
+
+    def test_fake_test_task_becomes_card(self):
+        evs = d.easy8_events(issue(d.TEST_TASK_PREFIX + " ACME 401"), self.cfg)
+        self.assertEqual(len(evs), 1)
+        self.assertFalse(evs[0]["from_marek"])
+        self.assertEqual(d.classify(evs[0], self.cfg), ("card", "assigned to you with a note"))
+
+    def test_prefix_must_start_the_subject(self):
+        self.assertEqual(d.easy8_events(issue("Re: " + d.TEST_TASK_PREFIX), self.cfg), [])
+
+    def test_task_from_someone_else_unchanged(self):
+        evs = d.easy8_events(issue("Real request", author={"id": 5, "name": "Petra"}), self.cfg)
+        self.assertEqual(d.classify(evs[0], self.cfg)[0], "card")
+
+    def test_marek_comment_on_test_task_is_still_his(self):
+        j = {"id": 9, "user": MAREK, "notes": "<p>done</p>", "created_on": "2026-11-28T11:00:00Z"}
+        evs = d.easy8_events(issue(d.TEST_TASK_PREFIX + " x", journals=[j]), self.cfg)
+        self.assertEqual([e["from_marek"] for e in evs], [True])
+
+
+if __name__ == "__main__":
+    unittest.main()
