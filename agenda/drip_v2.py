@@ -313,28 +313,63 @@ def urgency_of(ev: dict, kind: str) -> int:
     return 1 if kind == "card" else 0
 
 
-def load_step_rules() -> list | None:
+def load_rules_file() -> dict:
     path = Path(os.environ.get("DRIP_V2_STEP_RULES", STEP_RULES))
     if not path.exists():
-        return None
+        return {}
     data = json.loads(path.read_text(encoding="utf-8"))
-    return data.get("rules", data) if isinstance(data, dict) else data
+    return data if isinstance(data, dict) else {"rules": data}
+
+
+def load_step_rules() -> list | None:
+    return load_rules_file().get("rules")
+
+
+def norm_text(text: str) -> str:
+    """Lower case, no diacritics (step rules v2: 'Text ... malá písmena, bez diakritiky')."""
+    return unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower()
+
+
+def has_keyword(hay: str, k: str) -> bool:
+    """Substring; a keyword of up to 3 letters only as a whole word, a number before it is fine (1MD)."""
+    k = norm_text(str(k))
+    if len(k.strip()) <= 3 and k.strip().isalpha():
+        return bool(re.search(rf"(?<![a-z]){re.escape(k.strip())}(?![a-z])", hay))
+    return k in hay
+
+
+def author_is_person(ev: dict) -> bool:
+    return not (ev.get("bot") or ev.get("automated") or ev.get("routine"))
+
+
+def rule_source(ev: dict) -> str:
+    """mail_client = a mail from outside Easy8 (step rules v2 / the step agent); easy8, teams, mail as they are."""
+    if ev["source"] == "mail" and (ev.get("sender_domain") or "") not in ("easy8.com", "easysoftware.com"):
+        return "mail_client"
+    return ev["source"]
 
 
 def rule_matches(when: dict, ev: dict, folder: str | None) -> bool:
-    """All present conditions must hold; missing keys = don't care."""
-    hay = f"{ev.get('title') or ''} {ev.get('text') or ''}".lower()
+    """All present conditions must hold; missing keys = don't care. Understands the R49 rules (step-rules-r49.json)
+    and rules v2 (step-rules.json)."""
+    hay = norm_text(f"{ev.get('title') or ''} {ev.get('text') or ''} {ev.get('tracker') or ''}")
+    lst = lambda v: v if isinstance(v, list) else [v]
+    contains = lambda field, v: any(norm_text(str(x)) in norm_text(ev.get(field) or "") for x in lst(v))
     checks = {
         "source": lambda v: ev["source"] == v,
+        "source_any": lambda v: ev["source"] in lst(v) or rule_source(ev) in lst(v),
         "assignee_me": lambda v: bool(ev.get("issue_is_marek")) == bool(v),
         "mentioned": lambda v: bool(ev.get("mentions_marek")) == bool(v),
+        "author_is_person": lambda v: author_is_person(ev) == bool(v),
+        "newly_assigned_or_new_project": lambda v: bool(ev.get("assigned_to_marek")) == bool(v),
         # a list means any of them (the rules file writes lists; str(list) never matched before 28 Nov)
-        "tracker_contains": lambda v: any(str(x).lower() in (ev.get("tracker") or "").lower()
-                                          for x in (v if isinstance(v, list) else [v])),
-        "project_contains": lambda v: any(str(x).lower() in (ev.get("project_name") or "").lower()
-                                          for x in (v if isinstance(v, list) else [v])),
-        "text_any_keywords": lambda v: any(str(k).lower() in hay for k in (v or [])),
+        "tracker_contains": lambda v: contains("tracker", v),
+        "tracker_not_contains": lambda v: not contains("tracker", v),
+        "project_contains": lambda v: contains("project_name", v),
+        "project_not_contains": lambda v: not contains("project_name", v),
+        "text_any_keywords": lambda v: any(has_keyword(hay, k) for k in (v or [])),
         "has_client_folder": lambda v: is_client_folder(folder) == bool(v),
+        "has_project_folder": lambda v: bool(ev.get("has_project_folder")) == bool(v),
     }
     return all(checks[k](v) for k, v in (when or {}).items() if k in checks)
 
@@ -342,32 +377,59 @@ def rule_matches(when: dict, ev: dict, folder: str | None) -> bool:
 def fill(step: dict | None, ev: dict) -> dict | None:
     if not step:
         return None
-    out = dict(step)
+    out = {k: v for k, v in step.items() if k not in ("kind",)}
+    text = ev.get("text") or ""
+    values = {"url": ev.get("url"), "title": ev.get("title"), "who": ev.get("who"),
+              "item": f"{ev.get('title') or ''} ({ev.get('url')})" if ev.get("url") else ev.get("title"),
+              "client": ev.get("client_name") or ev.get("who"),
+              "first line of the request": snippet(text.split(". ")[0], 200)}
     for k in ("label", "prompt"):
         if isinstance(out.get(k), str):
-            for ph in ("url", "title", "who"):
-                out[k] = out[k].replace("{" + ph + "}", str(ev.get(ph) or ""))
+            for ph, val in values.items():
+                out[k] = out[k].replace("{" + ph + "}", str(val or ""))
             # the step rules write {text} (28 Nov: it reached sessions as a literal "{text}")
             for ph in ("{snippet}", "{text}"):
-                out[k] = out[k].replace(ph, snippet(ev.get("text") or "", 600))
+                out[k] = out[k].replace(ph, snippet(text, 600))
     out.setdefault("minutes_hint", None)
     return out
 
 
+ESTIMATE_WORDS = ("odhad", "estimat", "md", "man-day", "nacen", "kolik by", "quote", "rozpocet")
+
+
 def suggest_step(ev: dict, folder: str | None, cfg: dict) -> tuple[dict | None, dict]:
     """Suggested step from the step-rules file: its first matching rule wins (the rules hold all the logic, so the
-    file can be swapped for a new rule set). No rule fits, or no file -> no step; the alternative is then Marek's
-    own prompt on the card's content."""
+    file can be swapped for a new rule set). No rule fits -> the file's fallback step, else no step; the alternative
+    is then Marek's own prompt on the card's content."""
     url, title = ev.get("url") or "", ev.get("title") or ""
     context = f"{title}\n{url}\n{ev.get('who') or ''}: {snippet(ev.get('text') or '', 600)}".strip()
     alt = {"label": "jiný prompt", "prompt": context, "minutes_hint": None}
-    for r in load_step_rules() or []:
+    data = load_rules_file()
+    hay = norm_text(f"{title} {ev.get('text') or ''}")
+    words = data.get("estimate_words") or ESTIMATE_WORDS
+    step = alt_step = None
+    for r in data.get("rules") or []:
         if rule_matches(r.get("when") or {}, ev, folder):
             step = fill(r.get("step"), ev)
             if step:  # the launch preview names the rule that chose the step (R47)
                 step.update(rule=r.get("id"), why=r.get("why"))
-            return step, fill(r.get("alt"), ev) or alt
-    return None, alt
+            use_est = r.get("alt_if_estimate_words") and any(has_keyword(hay, w) for w in words)
+            alt_step = fill(r.get("alt_if_estimate_words") if use_est else r.get("alt"), ev)
+            break
+    else:
+        fb = data.get("fallback") or {}
+        if fb.get("step"):
+            step = fill(fb["step"], ev)
+            step.update(rule="fallback", why="žádné pravidlo nesedí")
+            alt_step = fill(fb.get("alt"), ev)
+    # F4: /post writes an Easy8 comment; on a Teams card the reply is text Marek sends in Teams himself
+    if ev["source"] == "teams" and data.get("teams_reply"):
+        tr = fill(data["teams_reply"], ev)
+        if step and step.get("label") == "/post":
+            step = dict(tr, rule=step.get("rule"), why=step.get("why"))
+        if alt_step and alt_step.get("label") == "/post":
+            alt_step = tr
+    return step, alt_step or alt
 
 
 # ---------- folders (Connections blocks) ----------
@@ -457,15 +519,24 @@ def folder_map(conn, force: bool = False) -> dict:
     return fresh
 
 
-def resolve_folder(fmap: dict, ev: dict, cfg: dict) -> str | None:
-    """The project folder a session for this event runs in (R48: folders by type of work). None = Marek picks one
-    in the launch preview; never Work/ itself."""
+def connections_folder(fmap: dict, ev: dict) -> str | None:
+    """A project folder whose CLAUDE.md Connections names this task (or its parent, a linked task) or its project."""
     for i in (ev.get("issue_id"), ev.get("parent_id"), *ev.get("linked_issue_ids", [])):
         if i and str(i) in fmap["issues"]:
             return fmap["issues"][str(i)]
     pid = ev.get("project_id")
     if pid and str(pid) in fmap["projects"]:
         return fmap["projects"][str(pid)]
+    return None
+
+
+def resolve_folder(fmap: dict, ev: dict, cfg: dict) -> str | None:
+    """The project folder a session for this event runs in (R48: folders by type of work). None = Marek picks one
+    in the launch preview; never Work/ itself."""
+    found = connections_folder(fmap, ev)
+    if found:
+        return found
+    pid = ev.get("project_id")
     if ev.get("test_task"):  # made-up test tasks run in the test project (R54), never in Work/ (R48)
         return test_folder(cfg, Path(fmap["root"]))
     named = client_by_name(fmap, " ".join(str(ev.get(k) or "") for k in ("project_name", "title", "sender_domain")))
@@ -757,6 +828,10 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
             res["updated"].append(open_item["id"])
             continue
         folder = resolve_folder(fmap, ev, cfg)
+        # step rules v2: a project folder = one whose Connections names the task or project (a name match is not
+        # enough); a made-up test task has the test project (R54)
+        ev["has_project_folder"] = bool(connections_folder(fmap, ev) or (ev.get("test_task") and folder))
+        ev["client_name"] = Path(folder).name if is_client_folder(folder) else None
         step, alt = suggest_step(ev, folder, cfg)
         state = "new" if kind == "card" else "info"
         cur = conn.execute(

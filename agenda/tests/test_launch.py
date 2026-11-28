@@ -169,22 +169,45 @@ class Launch(unittest.TestCase):
 
     def test_rules_use_map_names_and_run_the_command(self):
         import drip_v2 as d
-        names = {"double check", "/quick-estimate", "/project-init", "/feasibility-project-init", "/workflow-repair",
-                 "/post", "/skill-share", "/inbox", "průzkum"}
+        names = {"double check", "/quick-estimate", "/project-init", "n8n-workflow-debugger", "/workflow-repair",
+                 "skill-share", "/inbox", "meeting follow-up", "/client-brief", "/grill-me", "/co-design", "/post",
+                 "průzkum"}
         rules = d.load_step_rules()
         for r in rules:
-            for k in ("step", "alt"):
+            for k in ("step", "alt", "alt_if_estimate_words"):
                 st = r.get(k)
+                if not st:
+                    continue
                 self.assertIn(st["label"], names, (r["id"], k))
-                if st["label"].startswith("/"):
+                if st["label"].startswith("/") and not st.get("note"):
                     self.assertTrue(st["prompt"].startswith(st["label"]), (r["id"], k, st["prompt"]))
                 if st["label"] == "průzkum":
                     self.assertTrue(st.get("note"))
-        ev = {"source": "easy8", "title": "#1 Kolik by stál odhad?", "text": "Prosím o odhad", "url": "U", "who": "Petra"}
+        P = {"author_is_person": True}
+        ev = {"source": "easy8", "title": "#1 Kolik by stál odhad?", "text": "Prosím o odhad, 2MD?", "url": "U",
+              "who": "Petra", "has_project_folder": True}
         step, alt = d.suggest_step(ev, None, {})
-        self.assertEqual((step["label"], step["prompt"]), ("/quick-estimate", "/quick-estimate U"))
-        ev = {"source": "easy8", "title": "#2 Nový klient", "text": "", "url": "U", "issue_is_marek": True, "tracker": "Presales"}
-        self.assertEqual(d.suggest_step(ev, None, {})[0]["label"], "/feasibility-project-init")
+        self.assertEqual(step["label"], "/quick-estimate")
+        self.assertTrue(step["prompt"].startswith("/quick-estimate U"))
+        # F3: no /project-init on an invoice ticket or a helpdesk question; a new delivery task still gets it
+        new = {"source": "easy8", "title": "#2 x", "text": "Prosím převezmi", "url": "U", "assigned_to_marek": True,
+               "issue_is_marek": True, "tracker": "Support ticket"}
+        self.assertEqual(d.suggest_step(dict(new, project_name="Fakturace"), None, {})[0]["label"], "průzkum")
+        self.assertNotEqual(d.suggest_step(dict(new, project_name="01 P4 - Customer, Lead, Internal",
+                                                tracker="EWOK Delivery"), None, {})[0]["label"], "/project-init")
+        self.assertEqual(d.suggest_step(dict(new, project_name="01 Client Services"), None, {})[0]["label"], "/project-init")
+        # F5: a mail from a person gets /inbox even when it says "oprav" or "check"
+        mail = {"source": "mail", "title": "Export", "text": "Opravíte to prosím? Check it.", "who": "Jana",
+                "sender_domain": "acme.cz", "url": "W"}
+        self.assertEqual(d.suggest_step(mail, None, {})[0]["label"], "/inbox")
+        self.assertEqual(d.suggest_step(dict(mail, sender_domain="easy8.com"), None, {})[0]["label"], "/inbox")
+        # F4: no /post on a Teams card: the reply is text Marek sends in Teams himself
+        teams = {"source": "teams", "title": "Teams: David", "text": "máš 5 min na sync?", "who": "David", "url": "T"}
+        step, alt = d.suggest_step(teams, None, {})
+        self.assertNotEqual(step["label"], "/post")
+        self.assertEqual(alt["label"], "odpověď do Teams")
+        self.assertIn("Teams", alt["prompt"])
+        self.assertIsNotNone(P)
 
     def test_step_rules_list(self):
         r = server.step_rules()

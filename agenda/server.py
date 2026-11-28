@@ -551,7 +551,14 @@ WHEN_CS = {"source": lambda v: "zdroj " + SOURCE_CS.get(v, v),
            "tracker_contains": lambda v: "typ úkolu: " + ", ".join(v if isinstance(v, list) else [v]),
            "project_contains": lambda v: "projekt: " + ", ".join(v if isinstance(v, list) else [v]),
            "text_any_keywords": lambda v: "text obsahuje: " + ", ".join(v),
-           "has_client_folder": lambda v: "složka klienta existuje" if v else "bez složky klienta"}
+           "has_client_folder": lambda v: "složka klienta existuje" if v else "bez složky klienta",
+           "source_any": lambda v: "zdroj " + " nebo ".join(SOURCE_CS.get(x, "mail od klienta" if x == "mail_client" else x)
+                                                           for x in (v if isinstance(v, list) else [v])),
+           "author_is_person": lambda v: "píše člověk" if v else "píše robot",
+           "newly_assigned_or_new_project": lambda v: "právě přiděleno mně" if v else "nepřiděleno teď",
+           "tracker_not_contains": lambda v: "typ úkolu není: " + ", ".join(v if isinstance(v, list) else [v]),
+           "project_not_contains": lambda v: "projekt není: " + ", ".join(v if isinstance(v, list) else [v]),
+           "has_project_folder": lambda v: "projektová složka existuje" if v else "bez projektové složky"}
 
 
 def step_rules() -> dict:

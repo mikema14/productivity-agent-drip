@@ -1,283 +1,17 @@
 {
- "name": "Drip Agenda - pravidla dalšího kroku (R49: názvy a příkazy z Marek's Process Map, prompty anglicky R50)",
- "based_on": "Drip v2 - testy/step-rules-0d.json (frozen 2026-11-27T19:23:21Z; obsah pravidel beze změny, jen názvy kroků, příkazy a jazyk promptů)",
- "process_map": "https://claude.ai/artifact/Pm52UPTVX8KkqAHgY78mdS (last refresh 2026-11-27)",
- "match": "Pravidla se zkoušejí shora dolů, platí první, které sedí. Všechny podmínky v 'when' musí platit; chybějící podmínka = nehraje roli. Text = text karty (zprávy v chatu za den / komentáře v úkolu za den + název úkolu + tracker + projekt), malá písmena, bez diakritiky, hledá se podřetězec; klíčová slova do 3 písmen jen jako celé slovo.",
- "has_client_folder": "Ve Work/Consulting/Clients nebo Clients/Presales (i Archive) je složka, jejíž název je v textu, názvu úkolu, projektu nebo účtu karty, a vznikla dřív než karta.",
- "placeholders": "{url} {title} {who} {text} = obsah karty",
- "rules": [
-  {
-   "id": "R3",
-   "why": "Kolega posílá podklad ke kontrole (starý test: Robova a Valeriho kontrola)",
-   "when": {
-    "text_any_keywords": [
-     "kontrol",
-     "zkontroluj",
-     "check",
-     "review",
-     "nazor",
-     "feedback",
-     "mrkni",
-     "mrknout",
-     "projdi",
-     "koukni",
-     "kouknout",
-     "schval"
-    ]
-   },
-   "step": {
-    "label": "double check",
-    "prompt": "/second-opinion {url}",
-    "minutes_hint": null
-   },
-   "alt": {
-    "label": "/quick-estimate",
-    "prompt": "/quick-estimate {url}",
-    "minutes_hint": null
-   }
-  },
-  {
-   "id": "R4",
-   "why": "Žádost o odhad nebo nabídku",
-   "when": {
-    "text_any_keywords": [
-     "odhad",
-     "estimate",
-     "md",
-     "nacen",
-     "naceni",
-     "hodin",
-     "kolik by",
-     "quote",
-     "nabidk",
-     "rozpocet",
-     "varian"
-    ]
-   },
-   "step": {
-    "label": "/quick-estimate",
-    "prompt": "/quick-estimate {url}",
-    "minutes_hint": null
-   },
-   "alt": {
-    "label": "double check",
-    "prompt": "/second-opinion {url}",
-    "minutes_hint": null
-   }
-  },
-  {
-   "id": "R1p",
-   "why": "Nový presales úkol bez složky: proveditelnost (mapa: Feasibility → /feasibility-project-init)",
-   "when": {
-    "source": "easy8",
-    "assignee_me": true,
-    "has_client_folder": false,
-    "tracker_contains": [
-     "presales",
-     "pre-sales",
-     "opportunity"
-    ]
-   },
-   "step": {
-    "label": "/feasibility-project-init",
-    "prompt": "/feasibility-project-init {url}",
-    "minutes_hint": null
-   },
-   "alt": {
-    "label": "průzkum",
-    "prompt": "Go through {url}: what it is about, what is asked of me, what is missing.",
-    "minutes_hint": null,
-    "note": "v mapě nemá příkaz"
-   }
-  },
-  {
-   "id": "R1",
-   "why": "Nový klientský úkol bez složky (Actum #701433; ve starém testu 7 ze 7 nových projektů)",
-   "when": {
-    "source": "easy8",
-    "assignee_me": true,
-    "has_client_folder": false,
-    "tracker_contains": [
-     "support ticket",
-     "delivery"
-    ]
-   },
-   "step": {
-    "label": "/project-init",
-    "prompt": "/project-init {url}",
-    "minutes_hint": null
-   },
-   "alt": {
-    "label": "průzkum",
-    "prompt": "Go through {url}: what it is about, what is asked of me, what is missing.",
-    "minutes_hint": null,
-    "note": "v mapě nemá příkaz"
-   }
-  },
-  {
-   "id": "R2",
-   "why": "Úkol ve skill store (starý test: skill-share nad SKILL úkoly)",
-   "when": {
-    "tracker_contains": [
-     "ai asset"
-    ],
-    "text_any_keywords": [
-     "skill]",
-     "[skill",
-     "skill store"
-    ]
-   },
-   "step": {
-    "label": "/skill-share",
-    "prompt": "/skill-share {url}",
-    "minutes_hint": null
-   },
-   "alt": {
-    "label": "/workflow-repair",
-    "prompt": "/workflow-repair Fix what {who} reports in {url}.",
-    "minutes_hint": null
-   }
-  },
-  {
-   "id": "R5",
-   "why": "Něco nefunguje (David: rozpadlá tabulka)",
-   "when": {
-    "text_any_keywords": [
-     "rozpadl",
-     "nefunguj",
-     "chyba",
-     "chybi",
-     "error",
-     "fail",
-     "nespust",
-     "nejde",
-     "bug",
-     "broken",
-     "spadl",
-     "nesedi",
-     "problem",
-     "oprav",
-     "fix",
-     "skoncilo",
-     "mrtv"
-    ]
-   },
-   "step": {
-    "label": "/workflow-repair",
-    "prompt": "/workflow-repair Find the cause and fix it: {text}",
-    "minutes_hint": null
-   },
-   "alt": {
-    "label": "průzkum",
-    "prompt": "Find out what happened: {text}",
-    "minutes_hint": null,
-    "note": "v mapě nemá příkaz"
-   }
-  },
-  {
-   "id": "R6",
-   "why": "Prosba o změnu něčeho hotového (Jan Kroupar: aktualizace článku)",
-   "when": {
-    "text_any_keywords": [
-     "aktualiz",
-     "update",
-     "uprav",
-     "zmen",
-     "dopln",
-     "pridej",
-     "prepis"
-    ]
-   },
-   "step": {
-    "label": "/workflow-repair",
-    "prompt": "/workflow-repair Change it as {who} asks: {text}",
-    "minutes_hint": null
-   },
-   "alt": {
-    "label": "/post",
-    "prompt": "/post {url} - draft the reply to {who}",
-    "minutes_hint": null
-   }
-  },
-  {
-   "id": "R7",
-   "why": "Můj klientský úkol, složka už je",
-   "when": {
-    "source": "easy8",
-    "assignee_me": true,
-    "has_client_folder": true
-   },
-   "step": {
-    "label": "průzkum",
-    "prompt": "Go through {url} and the new comments: what is asked of me.",
-    "minutes_hint": null,
-    "note": "v mapě nemá příkaz"
-   },
-   "alt": {
-    "label": "/workflow-repair",
-    "prompt": "/workflow-repair Do what {who} asks in {url}.",
-    "minutes_hint": null
-   }
-  },
-  {
-   "id": "R8",
-   "why": "Otázka v Teams (po testu 0d: hlavní krok průzkum, odpověď jako druhá možnost)",
-   "when": {
-    "source": "teams",
-    "text_any_keywords": [
-     "?"
-    ]
-   },
-   "step": {
-    "label": "průzkum",
-    "prompt": "Gather the background for the question from {who}: {text}",
-    "minutes_hint": null,
-    "note": "v mapě nemá příkaz"
-   },
-   "alt": {
-    "label": "/post",
-    "prompt": "/post - draft a reply for {who} to: {text}",
-    "minutes_hint": null
-   }
-  },
-  {
-   "id": "R9",
-   "why": "Zmínka v Easy8",
-   "when": {
-    "source": "easy8",
-    "mentioned": true
-   },
-   "step": {
-    "label": "/post",
-    "prompt": "/post {url} - reply to {who}",
-    "minutes_hint": null
-   },
-   "alt": {
-    "label": "průzkum",
-    "prompt": "Go through {url}: what is asked of me.",
-    "minutes_hint": null,
-    "note": "v mapě nemá příkaz"
-   }
-  },
-  {
-   "id": "M1",
-   "why": "Mail od člověka (R46): odpověď, Schválit z ní udělá koncept v Outlooku (mapa: After care → /inbox)",
-   "when": {
-    "source": "mail"
-   },
-   "step": {
-    "label": "/inbox",
-    "prompt": "/inbox {who} - draft the reply to the mail \"{title}\": {text}",
-    "minutes_hint": null
-   },
-   "alt": {
-    "label": "průzkum",
-    "prompt": "Gather the background for the mail from {who}: {text}",
-    "minutes_hint": null,
-    "note": "v mapě nemá příkaz"
-   }
-  }
- ],
+ "name": "Drip Agenda - pravidla dalšího kroku v2 (záloha za agenta, R53)",
+ "based_on": "Drip v2 - testy/step-rules-v2-návrh.json (sha256 d07747dd76a836a5), obsah pravidel beze změny kromě úprav v 'changes'",
+ "role": "R53: krok navrhuje agent (step_agent.py); tato pravidla platí, když agent do 60 s neodpoví nebo vrátí nesmysl, a jejich návrh se u každé karty zapisuje do agenda_events pro slepou kontrolu od 30. 11.",
+ "match": "Pravidla shora dolů, platí první, které sedí. Všechny podmínky v 'when' musí platit; chybějící = nehraje roli. Text = text položky (komentář / zpráva / předmět mailu + název úkolu + tracker), malá písmena, bez diakritiky, podřetězec; klíčová slova do 3 znaků jen jako celé slovo (číslo před nimi nevadí: 1MD). Kmeny místo celých slov kvůli češtině (estimat sedí na estimate i estimatu).",
+ "has_project_folder": "Existuje projektová složka, jejíž CLAUDE.md (blok Connections) uvádí tento úkol nebo jeho Easy8 projekt. Jméno klienta v textu nestačí. Vymyšlený testovací úkol má složku testovacího projektu (R54).",
+ "placeholders": "{url} {title} {who} {text} {item} {client} {first line of the request} = obsah karty",
+ "language": "Každý prompt z Agendy je anglicky. Koncept pro lidi (komentář, mail, zpráva) se píše jazykem příchozí položky.",
+ "teams_reply": {
+  "label": "odpověď do Teams",
+  "note": "v mapě nemá příkaz; pošleš v Teams sám",
+  "prompt": "Draft a reply to {who} in their language, as the plain text of a Teams message. Drip sends nothing to Teams: Marek copies it from the card and sends it himself.",
+  "minutes_hint": null
+ },
  "step_kinds": {
   "double check": [
    "second-opinion"
@@ -288,22 +22,585 @@
   "/project-init": [
    "project-init"
   ],
-  "/feasibility-project-init": [
-   "feasibility-project-init"
+  "n8n-workflow-debugger": [
+   "n8n-workflow-debugger"
   ],
   "/workflow-repair": [
-   "workflow-repair"
+   "workflow-repair",
+   "architect"
   ],
-  "/post": [
-   "post"
-  ],
-  "/skill-share": [
-   "skill-share"
+  "skill-share": [
+   "skill-share",
+   "skill-audit"
   ],
   "/inbox": [
    "inbox"
   ],
-  "průzkum": []
+  "/client-brief": [
+   "client-brief"
+  ],
+  "meeting follow-up": [],
+  "/grill-me": [
+   "grill-me"
+  ],
+  "/co-design": [
+   "co-design"
+  ],
+  "/post": [
+   "post"
+  ],
+  "průzkum": [],
+  "odpověď do Teams": []
  },
- "changes": "2026-11-28: R49 kroky přejmenované na originální názvy z mapy a prompt příkaz opravdu spouští (rychlý odhad → /quick-estimate …); R1 rozdělené na presales (/feasibility-project-init) a ostatní (/project-init); M1 = dřívější pevný krok pro mail přesunutý z kódu sem. R50 prompty anglicky. Obsah podmínek beze změny; nová sada pravidel (v2) tento soubor později nahradí."
+ "changes": [
+  "2026-11-28 převzato z návrhu v2 jako záloha za agenta (R53); stará sada je v step-rules-r49.json.",
+  "Názvy kroků na kartě podle Process Map (R49): text v závorce z návrhu je v 'note'.",
+  "F5: V7 platí pro každý mail od člověka (source mail i mail_client) a je první, aby mail dostal /inbox před pravidly se slovy.",
+  "F3: V2 (/project-init) se nepoužije na projekty Fakturace a helpdeskové dotazy (projekt '01 P4 - Customer, Lead, Internal', support@, tracker helpdesk).",
+  "F4: na kartě z Teams se místo /post (komentář do Easy8) nabídne 'odpověď do Teams' (teams_reply): text na kartu, Marek ho pošle v Teams sám.",
+  "R49: kde je krok /post, prompt začíná příkazem /post {url} (V9, V12 a záloha), aby ho session opravdu spustila."
+ ],
+ "fallback": {
+  "step": {
+   "kind": "research",
+   "label": "průzkum",
+   "prompt": "Look into {item}: what is it and what is being asked of me?",
+   "note": "v mapě nemá příkaz",
+   "minutes_hint": null
+  },
+  "alt": {
+   "kind": "reply",
+   "label": "/post",
+   "prompt": "/post {url} - draft a reply to {who} in their language. Send nothing.",
+   "minutes_hint": null
+  }
+ },
+ "rules": [
+  {
+   "id": "V7",
+   "when": {
+    "source_any": [
+     "mail",
+     "mail_client"
+    ],
+    "author_is_person": true
+   },
+   "step": {
+    "kind": "inbox",
+    "label": "/inbox",
+    "prompt": "/inbox {client}: read the new mail from {who}, test what it claims if needed, and say whether I owe a reply. If yes, write an Outlook draft in the client's language. Send nothing.",
+    "minutes_hint": 30
+   },
+   "alt": {
+    "kind": "research",
+    "label": "průzkum",
+    "prompt": "Look into the mail from {who}: what do they want and what is missing?",
+    "note": "v mapě nemá příkaz",
+    "minutes_hint": null
+   },
+   "follow_up": [
+    "test, je-li potřeba",
+    "koncept v Outlooku, Marek odešle sám",
+    "/checkpoint-doc"
+   ],
+   "expected_output": "Časová osa mailů, jestli dlužím odpověď, koncept odpovědi.",
+   "common_corrections": [
+    "'I would simplify the email to bare minimum'"
+   ],
+   "evidence_tune": [
+    "c193cdc5 (TopGis)",
+    "caae9306 (Deeplexus)"
+   ],
+   "why": "Mail od člověka (klient i kolega): /inbox; jako první pravidlo pro mail (F5, kontrola-4)"
+  },
+  {
+   "id": "V1",
+   "when": {
+    "author_is_person": true,
+    "text_any_keywords": [
+     "kontrol",
+     "zkontroluj",
+     "skontroluj",
+     "check",
+     "review",
+     "mrkni",
+     "double check"
+    ]
+   },
+   "step": {
+    "kind": "review",
+    "label": "double check",
+    "prompt": "\"double check\" {url}: run second-opinion on what {who} sent. Check every number against our estimate and against what the client asked for. Then draft short feedback for {who} in the language of the item: findings only, never question pricing. Post nothing without my yes.",
+    "minutes_hint": 30
+   },
+   "alt": {
+    "kind": "research",
+    "label": "průzkum",
+    "prompt": "Look into {url}: what does {who} want from me, and what is missing?",
+    "note": "v mapě nemá příkaz",
+    "minutes_hint": null
+   },
+   "alt_if_estimate_words": {
+    "kind": "estimate",
+    "label": "/quick-estimate",
+    "prompt": "/quick-estimate {url}",
+    "minutes_hint": null
+   },
+   "follow_up": [
+    "Marek rozhodne nález po nálezu",
+    "zpětná vazba jako soubor + krátký komentář ('Koukl jsem na to - feedback v příloze') přes /post",
+    "/finish"
+   ],
+   "expected_output": "Seznam nálezů s místem v dokumentu, Markovo ano/ne u každého, krátký komentář s přílohou.",
+   "common_corrections": [
+    "'delete, never question pricing' (cena je věc obchodu)",
+    "'show me where, i still dont get it' (u nálezu chybí přesné místo)"
+   ],
+   "evidence_tune": [
+    "b0009eac (29. 10., Robův komentář: 'double-check his findings')"
+   ],
+   "why": "Kolega posílá něco ke kontrole (nabídku, výsledky, svůj závěr)"
+  },
+  {
+   "id": "V2",
+   "when": {
+    "source_any": [
+     "easy8"
+    ],
+    "newly_assigned_or_new_project": true,
+    "has_project_folder": false,
+    "project_not_contains": [
+     "fakturace",
+     "customer, lead",
+     "helpdesk",
+     "support@"
+    ],
+    "tracker_not_contains": [
+     "helpdesk"
+    ]
+   },
+   "step": {
+    "kind": "init",
+    "label": "/project-init",
+    "prompt": "/project-init {url} - goal: {first line of the request}. Pull the last Leexi calls and emails about it into Inputs. Then stop and tell me the first step you propose.",
+    "minutes_hint": 20
+   },
+   "alt": {
+    "kind": "research",
+    "label": "průzkum",
+    "prompt": "Look into {url}: what is being asked of me, by when, and what is missing?",
+    "note": "v mapě nemá příkaz",
+    "minutes_hint": null
+   },
+   "alt_if_estimate_words": {
+    "kind": "estimate",
+    "label": "/quick-estimate",
+    "prompt": "/quick-estimate {url}",
+    "minutes_hint": null
+   },
+   "follow_up": [
+    "odhad -> /quick-estimate -> \"double check\" -> /co-design nad Markovými námitkami -> odpověď na úkolu přes /post",
+    "porucha -> n8n-workflow-debugger -> /workflow-repair",
+    "stavba -> /grill-me -> /architect -> builder",
+    "žádost o skill -> /grill-me -> /co-design -> skill-share",
+    "/finish"
+   ],
+   "expected_output": "Složka se standardní strukturou, CLAUDE.md s Connections (úkol, klient), SSOT a PROJECT_STATE; pak návrh prvního kroku.",
+   "common_corrections": [
+    "'I do have n8n and easy8 account mark it in claude.md' (doplnit přístupy)",
+    "u odhadů: čísla příliš vysoko ('very doubtful how this is an 4 MD setup? we did this test in like 10 minutes')"
+   ],
+   "evidence_tune": [
+    "28cbbca4",
+    "d555fa95",
+    "4f95a0ba",
+    "d1e7ca09",
+    "7ad5e640",
+    "ca5ae393",
+    "c18c61d2 (7 ze 7 nových úkolů začalo /project-init)"
+   ],
+   "why": "Nový úkol pro mě a k němu ještě není projektová složka"
+  },
+  {
+   "id": "V3",
+   "when": {
+    "text_any_keywords": [
+     "fail",
+     "error",
+     "nefung",
+     "nejde",
+     "rozpadl",
+     "chyb",
+     "crash",
+     "stuck",
+     "zasek",
+     "not running",
+     "isn't running",
+     "nebezi",
+     "missing"
+    ]
+   },
+   "step": {
+    "kind": "fix",
+    "label": "n8n-workflow-debugger",
+    "prompt": "Send n8n-workflow-debugger to find the cause of: {text} ({url}). Check the recent executions first and change nothing. Then propose the smallest fix: /workflow-repair if it touches 3 nodes or fewer, /architect if more. Test before release, with a separate agent verifying. Draft the reply to {who} in their language; post nothing without my yes.",
+    "minutes_hint": 60
+   },
+   "alt": {
+    "kind": "research",
+    "label": "průzkum",
+    "prompt": "Find out what happened: {text}. Report the cause in 3 lines, change nothing.",
+    "note": "v mapě nemá příkaz",
+    "minutes_hint": null
+   },
+   "follow_up": [
+    "/workflow-repair (do 3 nodů) nebo /architect (4 a víc)",
+    "testovací běh ověří jiný agent",
+    "odpověď tomu, kdo hlásil, přes /post (česky a přátelsky, když psal česky)",
+    "/finish"
+   ],
+   "expected_output": "Příčina, oprava s důkazem (ID testovacího běhu), krátká odpověď nahlašovateli.",
+   "common_corrections": [
+    "'test before release as usual'",
+    "'why such extensive long test? just do short version'",
+    "'omg dont overcomplicate it'",
+    "'I got lost. We started with missing accounts and we are fixing some emojis?' (oprava se rozlezla mimo hlášení)"
+   ],
+   "evidence_tune": [
+    "4c96407e",
+    "5b21cb5e",
+    "ee5a9346",
+    "6433f243",
+    "70e2b7e9",
+    "8a8b97b0",
+    "11293128",
+    "0f797b82",
+    "4f95a0ba (5. 11.)",
+    "65ee05b3 (10 položek)"
+   ],
+   "why": "Něco nefunguje (výstraha z automatizace, kolega hlásí chybu)"
+  },
+  {
+   "id": "V4",
+   "when": {
+    "has_project_folder": true,
+    "text_any_keywords": [
+     "uprav",
+     "aktualiz",
+     "zmen",
+     "replace",
+     "nahrad",
+     "misto",
+     "instead",
+     "nechce",
+     "no longer",
+     "uz nebude"
+    ]
+   },
+   "step": {
+    "kind": "change",
+    "label": "/workflow-repair",
+    "prompt": "Read what {who} asks in {url} and plan the smallest change: what changes, why, which nodes or pages. Stop for my yes. Then build it, have a separate agent check it, and draft a short reply to {who} in their language. Post nothing without my yes.",
+    "minutes_hint": 60,
+    "note": "n8n do 3 nodů; 4 a víc /architect; u dokumentů a stránek bez příkazu"
+   },
+   "alt": {
+    "kind": "reply",
+    "label": "/post",
+    "prompt": "/post {url} - draft a reply to {who} in their language. Show me the exact text first.",
+    "minutes_hint": null
+   },
+   "follow_up": [
+    "Marek: 'Yes, build it'",
+    "stavba, nezávislá kontrola, nahrání / push",
+    "odpověď na úkolu přes /post (s jednoduchým formátováním)",
+    "/finish"
+   ],
+   "expected_output": "Plán změny na pár řádků, po schválení hotová změna s kontrolou a krátká odpověď kolegovi.",
+   "common_corrections": [
+    "'Change wording' / 'Just say - hotovo' (odpověď kratší)",
+    "'the screenshots already say half of the info .. dont want repeat'"
+   ],
+   "evidence_tune": [
+    "4ea7664b (13. 10., Robo: stav Draft nahradí Realization)",
+    "1ed032bc (Martinův komentář)",
+    "c2434997 (Jan Kroupar: aktualizace článku)",
+    "935b8a1e (Robo nechce tlačítko)"
+   ],
+   "why": "Kolega chce změnu v něčem, co jsem postavil"
+  },
+  {
+   "id": "V5",
+   "when": {
+    "tracker_contains": [
+     "ai asset"
+    ]
+   },
+   "step": {
+    "kind": "skill-share",
+    "label": "skill-share",
+    "prompt": "Use easy8:skill-share on {url}: check the AI Asset task, run the skill once with every write stopped, run easy8:skill-audit, and prepare the merge request. Show me the findings before anything is pushed.",
+    "minutes_hint": 30,
+    "note": "skill easy8:skill-share"
+   },
+   "alt": {
+    "kind": "research",
+    "label": "průzkum",
+    "prompt": "Look into {url}: is there anything for me to act on?",
+    "note": "v mapě nemá příkaz",
+    "minutes_hint": null
+   },
+   "follow_up": [
+    "opravy podle nálezů",
+    "kontrola agentem",
+    "merge request",
+    "/finish"
+   ],
+   "expected_output": "Nálezy auditu, opravený skill, merge request s kartou pro schvalovatele.",
+   "common_corrections": [
+    "'wrong this are not wide org available.. this is the whole point of this session'"
+   ],
+   "evidence_tune": [
+    "888f02e7 (jen 1 položka, slabé)"
+   ],
+   "why": "Úkol ve skill store (AI Asset)"
+  },
+  {
+   "id": "V6",
+   "when": {
+    "has_project_folder": true,
+    "text_any_keywords": [
+     "odhad",
+     "estimat",
+     "md",
+     "man-day",
+     "nacen",
+     "kolik by",
+     "quote",
+     "rozpocet"
+    ]
+   },
+   "step": {
+    "kind": "estimate",
+    "label": "/quick-estimate",
+    "prompt": "/quick-estimate {url}: feasibility, one or two ways to build it, a man-day range, and a draft task comment in the language of the task. Then \"double check\" the numbers with a separate agent.",
+    "minutes_hint": 30
+   },
+   "alt": {
+    "kind": "review",
+    "label": "double check",
+    "prompt": "\"double check\" {url}",
+    "minutes_hint": null
+   },
+   "follow_up": [
+    "\"double check\"",
+    "/co-design, když Marek čísla zpochybní",
+    "odpověď na úkolu přes /post",
+    "/finish"
+   ],
+   "expected_output": "Rozsah MD, předpoklady, co musí udělat klient, koncept komentáře.",
+   "common_corrections": [
+    "odhady příliš vysoko ('webový přehled 2-3 MD je moc ... 0,5 MD max')",
+    "nic, co nenabízíme ('this is no go, which we dont offer' - hosting)",
+    "jazyk úkolu ('why its czech? everything is english on the task')"
+   ],
+   "evidence_tune": [
+    "c18c61d2 (odhad až po /project-init)",
+    "Process Map: Presales"
+   ],
+   "why": "Žádost o odhad a projekt už existuje"
+  },
+  {
+   "id": "V8",
+   "when": {
+    "source_any": [
+     "leexi"
+    ]
+   },
+   "step": {
+    "kind": "meeting",
+    "label": "meeting follow-up",
+    "prompt": "Find in the transcript of {meeting} where {topic} was discussed, quote those lines with timestamps, then list the agreed next steps and my tasks. Keep the direction agreed in the meeting; timing facts become dates.",
+    "minutes_hint": 30,
+    "note": "v mapě nemá příkaz; Leexi"
+   },
+   "alt": {
+    "kind": "design",
+    "label": "/co-design",
+    "prompt": "/co-design the next steps from {meeting}",
+    "minutes_hint": null
+   },
+   "follow_up": [
+    "/co-design nebo /be-ambitious",
+    "koncept (zpráva, úkoly)",
+    "\"double check\"",
+    "/post",
+    "/finish"
+   ],
+   "expected_output": "Citace s časy, seznam dohodnutých kroků a mých úkolů, pak koncept.",
+   "common_corrections": [
+    "'wrong this is not the topic, lookup when azure was mentioned'",
+    "'Simplify the approach' (místo zprávy analýza)",
+    "'ffs why say otherwise this is so missleading' (rada proti dohodě)",
+    "'why did you drop all the actionable steps'"
+   ],
+   "evidence_tune": [
+    "537634f3 (Deeplexus 21. 10.)",
+    "01cad4d0 (27. 10.)"
+   ],
+   "why": "Po schůzce: úkol nebo závěr z Leexi"
+  },
+  {
+   "id": "V9",
+   "when": {
+    "text_any_keywords": [
+     "sync",
+     "meeting",
+     "schuzk",
+     "call",
+     "porada"
+    ]
+   },
+   "step": {
+    "kind": "prep",
+    "label": "/client-brief",
+    "prompt": "Prepare me for the meeting with {who}: if it is a client, run /client-brief {client}. Otherwise give me 5 talking points, what changed since we last spoke, and the open questions, in the language of the meeting.",
+    "minutes_hint": 15,
+    "note": "u interní schůzky příprava bez příkazu"
+   },
+   "alt": {
+    "kind": "reply",
+    "label": "/post",
+    "prompt": "/post {url} - draft a short reply to {who} in their language. Send nothing.",
+    "minutes_hint": null
+   },
+   "follow_up": [
+    "zjednodušit pro šéfa",
+    "případně aktualizovat stránku nebo podklad, který se bude ukazovat"
+   ],
+   "expected_output": "Jedna stránka bodů k hovoru, jazykem schůzky.",
+   "common_corrections": [
+    "'zkus to zjednodušit - tak aby CEO to jednoduše pochopil'",
+    "'Make prep in czech language'"
+   ],
+   "evidence_tune": [
+    "ed3fc954 (/client-brief)",
+    "1ade462d (sync s Valerim)",
+    "01cad4d0 (26. 10.)"
+   ],
+   "why": "Blíží se schůzka nebo sync"
+  },
+  {
+   "id": "V10",
+   "when": {
+    "text_any_keywords": [
+     "use case",
+     "napad",
+     "idea",
+     "dalsi faze",
+     "next phase",
+     "jak by slo"
+    ]
+   },
+   "step": {
+    "kind": "design",
+    "label": "/grill-me",
+    "prompt": "/grill-me on {who}'s idea in {item}: give me the context for every question, one question at a time, until we agree on the goal and the first small step.",
+    "minutes_hint": 30
+   },
+   "alt": {
+    "kind": "design",
+    "label": "/co-design",
+    "prompt": "/co-design {item}",
+    "minutes_hint": null
+   },
+   "follow_up": [
+    "\"double check\"",
+    "/checkpoint-doc nebo /finish"
+   ],
+   "expected_output": "Odsouhlasený cíl, první malý krok, otevřené otázky.",
+   "common_corrections": [
+    "'For every question I will need a context'"
+   ],
+   "evidence_tune": [
+    "8c46363c (Robův use case)",
+    "85890f40 (DZ: další fáze)"
+   ],
+   "why": "Nápad nebo návrh dalšího postupu od kolegy"
+  },
+  {
+   "id": "V11",
+   "when": {
+    "source_any": [
+     "easy8",
+     "reminder"
+    ],
+    "assignee_me": true,
+    "has_project_folder": true
+   },
+   "step": {
+    "kind": "research",
+    "label": "průzkum",
+    "prompt": "Check {url}: what changed since my last comment, is it solved, and is anything waiting on me? Answer in 3 lines. Draft a comment only if one is owed.",
+    "minutes_hint": 15,
+    "note": "v mapě nemá příkaz"
+   },
+   "alt": {
+    "kind": "reply",
+    "label": "/post",
+    "prompt": "/post {url} - draft the comment. Show me the exact text first.",
+    "minutes_hint": null
+   },
+   "follow_up": [
+    "komentář přes /post, když je potřeba",
+    "u termínu: pracovat, posunout, nebo zavřít s komentářem",
+    "/finish"
+   ],
+   "expected_output": "Tři řádky stavu, případně koncept komentáře.",
+   "common_corrections": [
+    "'post but dont add anything'"
+   ],
+   "evidence_tune": [
+    "8a485a65",
+    "2af6c64b",
+    "914505e6",
+    "9ff2be44"
+   ],
+   "why": "Změna na mém úkolu bez prosby (stav, MR, rutina, termín)"
+  },
+  {
+   "id": "V12",
+   "when": {
+    "source_any": [
+     "teams",
+     "easy8",
+     "mail"
+    ]
+   },
+   "step": {
+    "kind": "research",
+    "label": "průzkum",
+    "prompt": "Look into what {who} wrote: {text}. Find the facts it depends on and propose what I should do. If a reply is enough, draft it in {who}'s language. Send nothing.",
+    "minutes_hint": 15,
+    "note": "v mapě nemá příkaz"
+   },
+   "alt": {
+    "kind": "reply",
+    "label": "/post",
+    "prompt": "/post {url} - draft a reply to {who} in their language. Send nothing.",
+    "minutes_hint": null
+   },
+   "follow_up": [
+    "podle toho, co průzkum najde"
+   ],
+   "expected_output": "Co se po mně chce, fakta, návrh kroku; případně koncept odpovědi.",
+   "common_corrections": [
+    "'I am gettting lost in this situation. Why do you keep giving me options'"
+   ],
+   "evidence_tune": [
+    "V ladicím období začalo 21 z 38 položek tím, že se Marek nejdřív díval, co se děje; přímo odpovídal jen u 1 (9ff658f8)"
+   ],
+   "why": "Zpráva nebo zmínka, na kterou nesedlo nic výš"
+  }
+ ]
 }

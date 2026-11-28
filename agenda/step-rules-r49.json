@@ -1,0 +1,309 @@
+{
+ "name": "Drip Agenda - pravidla dalšího kroku (R49: názvy a příkazy z Marek's Process Map, prompty anglicky R50)",
+ "based_on": "Drip v2 - testy/step-rules-0d.json (frozen 2026-11-27T19:23:21Z; obsah pravidel beze změny, jen názvy kroků, příkazy a jazyk promptů)",
+ "process_map": "https://claude.ai/artifact/Pm52UPTVX8KkqAHgY78mdS (last refresh 2026-11-27)",
+ "match": "Pravidla se zkoušejí shora dolů, platí první, které sedí. Všechny podmínky v 'when' musí platit; chybějící podmínka = nehraje roli. Text = text karty (zprávy v chatu za den / komentáře v úkolu za den + název úkolu + tracker + projekt), malá písmena, bez diakritiky, hledá se podřetězec; klíčová slova do 3 písmen jen jako celé slovo.",
+ "has_client_folder": "Ve Work/Consulting/Clients nebo Clients/Presales (i Archive) je složka, jejíž název je v textu, názvu úkolu, projektu nebo účtu karty, a vznikla dřív než karta.",
+ "placeholders": "{url} {title} {who} {text} = obsah karty",
+ "rules": [
+  {
+   "id": "R3",
+   "why": "Kolega posílá podklad ke kontrole (starý test: Robova a Valeriho kontrola)",
+   "when": {
+    "text_any_keywords": [
+     "kontrol",
+     "zkontroluj",
+     "check",
+     "review",
+     "nazor",
+     "feedback",
+     "mrkni",
+     "mrknout",
+     "projdi",
+     "koukni",
+     "kouknout",
+     "schval"
+    ]
+   },
+   "step": {
+    "label": "double check",
+    "prompt": "/second-opinion {url}",
+    "minutes_hint": null
+   },
+   "alt": {
+    "label": "/quick-estimate",
+    "prompt": "/quick-estimate {url}",
+    "minutes_hint": null
+   }
+  },
+  {
+   "id": "R4",
+   "why": "Žádost o odhad nebo nabídku",
+   "when": {
+    "text_any_keywords": [
+     "odhad",
+     "estimate",
+     "md",
+     "nacen",
+     "naceni",
+     "hodin",
+     "kolik by",
+     "quote",
+     "nabidk",
+     "rozpocet",
+     "varian"
+    ]
+   },
+   "step": {
+    "label": "/quick-estimate",
+    "prompt": "/quick-estimate {url}",
+    "minutes_hint": null
+   },
+   "alt": {
+    "label": "double check",
+    "prompt": "/second-opinion {url}",
+    "minutes_hint": null
+   }
+  },
+  {
+   "id": "R1p",
+   "why": "Nový presales úkol bez složky: proveditelnost (mapa: Feasibility → /feasibility-project-init)",
+   "when": {
+    "source": "easy8",
+    "assignee_me": true,
+    "has_client_folder": false,
+    "tracker_contains": [
+     "presales",
+     "pre-sales",
+     "opportunity"
+    ]
+   },
+   "step": {
+    "label": "/feasibility-project-init",
+    "prompt": "/feasibility-project-init {url}",
+    "minutes_hint": null
+   },
+   "alt": {
+    "label": "průzkum",
+    "prompt": "Go through {url}: what it is about, what is asked of me, what is missing.",
+    "minutes_hint": null,
+    "note": "v mapě nemá příkaz"
+   }
+  },
+  {
+   "id": "R1",
+   "why": "Nový klientský úkol bez složky (Actum #701433; ve starém testu 7 ze 7 nových projektů)",
+   "when": {
+    "source": "easy8",
+    "assignee_me": true,
+    "has_client_folder": false,
+    "tracker_contains": [
+     "support ticket",
+     "delivery"
+    ]
+   },
+   "step": {
+    "label": "/project-init",
+    "prompt": "/project-init {url}",
+    "minutes_hint": null
+   },
+   "alt": {
+    "label": "průzkum",
+    "prompt": "Go through {url}: what it is about, what is asked of me, what is missing.",
+    "minutes_hint": null,
+    "note": "v mapě nemá příkaz"
+   }
+  },
+  {
+   "id": "R2",
+   "why": "Úkol ve skill store (starý test: skill-share nad SKILL úkoly)",
+   "when": {
+    "tracker_contains": [
+     "ai asset"
+    ],
+    "text_any_keywords": [
+     "skill]",
+     "[skill",
+     "skill store"
+    ]
+   },
+   "step": {
+    "label": "/skill-share",
+    "prompt": "/skill-share {url}",
+    "minutes_hint": null
+   },
+   "alt": {
+    "label": "/workflow-repair",
+    "prompt": "/workflow-repair Fix what {who} reports in {url}.",
+    "minutes_hint": null
+   }
+  },
+  {
+   "id": "R5",
+   "why": "Něco nefunguje (David: rozpadlá tabulka)",
+   "when": {
+    "text_any_keywords": [
+     "rozpadl",
+     "nefunguj",
+     "chyba",
+     "chybi",
+     "error",
+     "fail",
+     "nespust",
+     "nejde",
+     "bug",
+     "broken",
+     "spadl",
+     "nesedi",
+     "problem",
+     "oprav",
+     "fix",
+     "skoncilo",
+     "mrtv"
+    ]
+   },
+   "step": {
+    "label": "/workflow-repair",
+    "prompt": "/workflow-repair Find the cause and fix it: {text}",
+    "minutes_hint": null
+   },
+   "alt": {
+    "label": "průzkum",
+    "prompt": "Find out what happened: {text}",
+    "minutes_hint": null,
+    "note": "v mapě nemá příkaz"
+   }
+  },
+  {
+   "id": "R6",
+   "why": "Prosba o změnu něčeho hotového (Jan Kroupar: aktualizace článku)",
+   "when": {
+    "text_any_keywords": [
+     "aktualiz",
+     "update",
+     "uprav",
+     "zmen",
+     "dopln",
+     "pridej",
+     "prepis"
+    ]
+   },
+   "step": {
+    "label": "/workflow-repair",
+    "prompt": "/workflow-repair Change it as {who} asks: {text}",
+    "minutes_hint": null
+   },
+   "alt": {
+    "label": "/post",
+    "prompt": "/post {url} - draft the reply to {who}",
+    "minutes_hint": null
+   }
+  },
+  {
+   "id": "R7",
+   "why": "Můj klientský úkol, složka už je",
+   "when": {
+    "source": "easy8",
+    "assignee_me": true,
+    "has_client_folder": true
+   },
+   "step": {
+    "label": "průzkum",
+    "prompt": "Go through {url} and the new comments: what is asked of me.",
+    "minutes_hint": null,
+    "note": "v mapě nemá příkaz"
+   },
+   "alt": {
+    "label": "/workflow-repair",
+    "prompt": "/workflow-repair Do what {who} asks in {url}.",
+    "minutes_hint": null
+   }
+  },
+  {
+   "id": "R8",
+   "why": "Otázka v Teams (po testu 0d: hlavní krok průzkum, odpověď jako druhá možnost)",
+   "when": {
+    "source": "teams",
+    "text_any_keywords": [
+     "?"
+    ]
+   },
+   "step": {
+    "label": "průzkum",
+    "prompt": "Gather the background for the question from {who}: {text}",
+    "minutes_hint": null,
+    "note": "v mapě nemá příkaz"
+   },
+   "alt": {
+    "label": "/post",
+    "prompt": "/post - draft a reply for {who} to: {text}",
+    "minutes_hint": null
+   }
+  },
+  {
+   "id": "R9",
+   "why": "Zmínka v Easy8",
+   "when": {
+    "source": "easy8",
+    "mentioned": true
+   },
+   "step": {
+    "label": "/post",
+    "prompt": "/post {url} - reply to {who}",
+    "minutes_hint": null
+   },
+   "alt": {
+    "label": "průzkum",
+    "prompt": "Go through {url}: what is asked of me.",
+    "minutes_hint": null,
+    "note": "v mapě nemá příkaz"
+   }
+  },
+  {
+   "id": "M1",
+   "why": "Mail od člověka (R46): odpověď, Schválit z ní udělá koncept v Outlooku (mapa: After care → /inbox)",
+   "when": {
+    "source": "mail"
+   },
+   "step": {
+    "label": "/inbox",
+    "prompt": "/inbox {who} - draft the reply to the mail \"{title}\": {text}",
+    "minutes_hint": null
+   },
+   "alt": {
+    "label": "průzkum",
+    "prompt": "Gather the background for the mail from {who}: {text}",
+    "minutes_hint": null,
+    "note": "v mapě nemá příkaz"
+   }
+  }
+ ],
+ "step_kinds": {
+  "double check": [
+   "second-opinion"
+  ],
+  "/quick-estimate": [
+   "quick-estimate"
+  ],
+  "/project-init": [
+   "project-init"
+  ],
+  "/feasibility-project-init": [
+   "feasibility-project-init"
+  ],
+  "/workflow-repair": [
+   "workflow-repair"
+  ],
+  "/post": [
+   "post"
+  ],
+  "/skill-share": [
+   "skill-share"
+  ],
+  "/inbox": [
+   "inbox"
+  ],
+  "průzkum": []
+ },
+ "changes": "2026-11-28: R49 kroky přejmenované na originální názvy z mapy a prompt příkaz opravdu spouští (rychlý odhad → /quick-estimate …); R1 rozdělené na presales (/feasibility-project-init) a ostatní (/project-init); M1 = dřívější pevný krok pro mail přesunutý z kódu sem. R50 prompty anglicky. Obsah podmínek beze změny; nová sada pravidel (v2) tento soubor později nahradí."
+}
