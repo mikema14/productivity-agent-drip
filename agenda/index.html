@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Drip · Teď</title>
+<style>
+:root {
+  --bg: #f5f4ef; --surface: #ffffff; --surface-2: #f0efe9; --text: #1f1e1c; --text-2: #6b6964; --text-3: #9a978f;
+  --line: rgba(31,30,28,.08); --accent: #c96442; --accent-text: #ffffff; --accent-soft: rgba(201,100,66,.10);
+  --green: #2f8f5b; --green-soft: rgba(47,143,91,.12); --amber: #b7791f; --amber-soft: rgba(183,121,31,.13);
+  --red: #c43d3d; --red-soft: rgba(196,61,61,.10); --blue: #3b6fd8; --blue-soft: rgba(59,111,216,.11);
+  --shadow: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.05);
+  --shadow-hover: 0 2px 4px rgba(0,0,0,.05), 0 10px 28px rgba(0,0,0,.08);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #262624; --surface: #30302e; --surface-2: #3a3a37; --text: #f2f0ea; --text-2: #b1aea6; --text-3: #85827b;
+    --line: rgba(255,255,255,.07); --accent: #d97757; --accent-soft: rgba(217,119,87,.16);
+    --green: #5cc28a; --green-soft: rgba(92,194,138,.15); --amber: #e0a84a; --amber-soft: rgba(224,168,74,.15);
+    --red: #ef7b7b; --red-soft: rgba(239,123,123,.14); --blue: #7aa2f7; --blue-soft: rgba(122,162,247,.15);
+    --shadow: 0 1px 2px rgba(0,0,0,.25), 0 4px 16px rgba(0,0,0,.18);
+    --shadow-hover: 0 2px 4px rgba(0,0,0,.3), 0 10px 28px rgba(0,0,0,.28);
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body { font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 28px 20px 80px; }
+header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+h1 { font: 700 30px/1.1 -apple-system, "SF Pro Display", system-ui, sans-serif; letter-spacing: -.02em; margin: 0; }
+.sub { color: var(--text-2); margin-top: 6px; font-size: 13px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.sub .dot { width: 3px; height: 3px; border-radius: 50%; background: var(--text-3); }
+.count { color: var(--accent); font-weight: 600; }
+section { margin-top: 26px; }
+section > h2 { font-size: 13px; font-weight: 600; color: var(--text-2); margin: 0 0 10px 4px; display: flex; gap: 8px; align-items: center; }
+section > h2 .n { background: var(--surface-2); color: var(--text-2); border-radius: 999px; padding: 0 8px; font-size: 12px; font-weight: 600; }
+.cards { display: flex; flex-direction: column; gap: 12px; }
+.card { background: var(--surface); border-radius: 14px; box-shadow: var(--shadow); padding: 16px 18px; border: 1px solid var(--line);
+  transition: box-shadow .18s ease, transform .18s ease; }
+.card:hover { box-shadow: var(--shadow-hover); }
+.card.flash { box-shadow: 0 0 0 3px var(--accent), var(--shadow-hover); }
+.card.test { border: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent); }
+.meta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-3); flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 2px 9px; font-size: 11.5px; font-weight: 600; }
+.chip.src-easy8 { background: var(--blue-soft); color: var(--blue); }
+.chip.src-teams { background: rgba(98,100,167,.14); color: #7b7fd4; }
+.chip.client { background: var(--accent-soft); color: var(--accent); }
+.chip.st-running { background: var(--blue-soft); color: var(--blue); }
+.chip.st-waiting, .chip.st-new { background: var(--amber-soft); color: var(--amber); }
+.chip.st-stuck, .chip.st-approve_failed { background: var(--red-soft); color: var(--red); }
+.chip.st-approved, .chip.st-done, .chip.st-answered { background: var(--green-soft); color: var(--green); }
+.chip.st-approving { background: var(--blue-soft); color: var(--blue); }
+.title, .who, .snippet, .draft, .reason, .question, .step { overflow-wrap: anywhere; }
+.title { font-size: 16.5px; font-weight: 600; letter-spacing: -.01em; margin: 8px 0 2px; line-height: 1.3; }
+.title a { color: inherit; text-decoration: none; }
+.title a:hover { text-decoration: underline; text-decoration-color: var(--text-3); }
+.who { color: var(--text-2); font-size: 13px; }
+.snippet { color: var(--text-2); font-size: 13.5px; margin-top: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.step { margin-top: 12px; background: var(--surface-2); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+.step b { font-weight: 600; }
+.step .lbl { color: var(--text-3); font-size: 11.5px; font-weight: 600; display: block; margin-bottom: 2px; }
+.live { margin-top: 12px; display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--text-2); }
+.spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--blue-soft); border-top-color: var(--blue); animation: spin .9s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.draft { margin-top: 12px; border-left: 3px solid var(--accent); background: var(--surface-2); border-radius: 0 10px 10px 0; padding: 10px 14px; font-size: 13.5px; white-space: pre-wrap; }
+.draft-meta { font-size: 12px; color: var(--text-2); margin-top: 6px; }
+.reason { margin-top: 12px; background: var(--red-soft); color: var(--red); border-radius: 10px; padding: 9px 12px; font-size: 13px; }
+.question { margin-top: 12px; background: var(--amber-soft); color: var(--text); border-radius: 10px; padding: 9px 12px; font-size: 13px; }
+.actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; align-items: center; }
+button { font: inherit; font-size: 13px; font-weight: 600; border: 0; border-radius: 9px; padding: 7px 14px; cursor: pointer;
+  background: var(--surface-2); color: var(--text); transition: transform .12s ease, filter .15s ease, background .15s ease; white-space: nowrap; }
+button:hover { filter: brightness(.97); }
+@media (prefers-color-scheme: dark) { button:hover { filter: brightness(1.12); } }
+button:active { transform: scale(.97); }
+button.primary { background: var(--accent); color: var(--accent-text); }
+button.green { background: var(--green); color: #fff; }
+button.ghost { background: transparent; color: var(--text-2); padding: 7px 10px; }
+button.ghost:hover { background: var(--surface-2); filter: none; }
+button:disabled { opacity: .5; cursor: default; transform: none; }
+.spacer { flex: 1; }
+.inline { display: flex; gap: 8px; margin-top: 10px; }
+input[type=text], input[type=number], textarea { font: inherit; font-size: 13.5px; color: var(--text); background: var(--surface-2); border: 1px solid transparent;
+  border-radius: 9px; padding: 7px 11px; outline: none; flex: 1; min-width: 0; }
+textarea { width: 100%; min-height: 90px; resize: vertical; margin-top: 12px; display: block; }
+input:focus, textarea:focus { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: var(--surface); }
+input.min { flex: 0 0 90px; }
+.timeq { font-size: 13px; color: var(--text-2); margin-top: 12px; }
+.seg { display: inline-flex; background: var(--surface-2); border-radius: 10px; padding: 3px; gap: 2px; }
+.seg button { background: transparent; padding: 6px 13px; border-radius: 8px; }
+.seg button:hover { background: var(--surface); filter: none; }
+.empty { text-align: center; color: var(--text-3); padding: 34px 10px; background: var(--surface); border-radius: 14px; border: 1px dashed var(--line); }
+.empty .big { font-size: 15px; color: var(--text-2); font-weight: 600; margin-bottom: 4px; }
+details.info { background: var(--surface); border-radius: 14px; border: 1px solid var(--line); box-shadow: var(--shadow); }
+details.info summary { list-style: none; cursor: pointer; padding: 13px 18px; font-size: 13px; color: var(--text-2); font-weight: 600; display: flex; justify-content: space-between; }
+details.info summary::-webkit-details-marker { display: none; }
+details.info summary::after { content: "›"; transition: transform .15s; font-size: 16px; line-height: 1; }
+details.info[open] summary::after { transform: rotate(90deg); }
+.irow { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; padding: 9px 18px; border-top: 1px solid var(--line); font-size: 13px; }
+.irow .t { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.irow .w { color: var(--text-3); font-size: 12px; white-space: nowrap; }
+.irow button { padding: 3px 9px; font-size: 12px; }
+.toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 20px); opacity: 0; background: var(--text); color: var(--bg);
+  padding: 10px 16px; border-radius: 12px; font-size: 13px; font-weight: 500; box-shadow: var(--shadow-hover); transition: all .22s ease; max-width: 90vw; pointer-events: none; }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+.toast.err { background: var(--red); color: #fff; }
+.refresh { display: inline-flex; gap: 7px; align-items: center; }
+.refresh .spin { width: 12px; height: 12px; }
+.errline { color: var(--red); font-size: 12px; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Teď</h1>
+      <div class="sub" id="sub">Načítám…</div>
+      <div class="errline" id="errline"></div>
+    </div>
+    <div style="display:flex; gap:8px"><button class="ghost" onclick="toggle(0, 'fb')">Zpětná vazba</button>
+    <button id="refresh" class="refresh" onclick="collect()">Načíst</button></div>
+  </header>
+  <div id="fbtop"></div>
+  <div id="root"></div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+const ui = { open: {}, busy: {}, infoOpen: false, vals: {}, inflight: {} };
+document.addEventListener('input', e => { if (e.target.id) ui.vals[e.target.id] = e.target.value; });   // per-card editors and busy flags
+let data = null, lastJson = '';
+
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function ago(iso) {
+  if (!iso) return 'zatím nenačteno';
+  const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (min < 1) return 'teď'; if (min < 60) return `před ${min} min`;
+  const h = Math.round(min / 60); return h < 24 ? `před ${h} h` : `před ${Math.round(h / 24)} d`;
+}
+function toast(msg, err) {
+  const t = document.getElementById('toast'); t.textContent = msg; t.className = 'toast on' + (err ? ' err' : '');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.className = 'toast' + (err ? ' err' : ''), err ? 6000 : 3200);
+}
+async function api(path, body) {
+  if (body === undefined) { const r = await fetch(path); return r.json(); }
+  try {
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Drip': '1' }, body: JSON.stringify(body) });
+    return await r.json();
+  } catch (e) { return { ok: false, error: 'Server neodpověděl. Zkus to za chvíli znovu.' }; }
+}
+
+const STATE = { new: 'nová', running: 'běží', waiting: 'čeká na tebe', approving: 'vkládá se', approve_failed: 'nevložilo se',
+  stuck: 'zaseklo se', approved: 'vloženo do Easy8', done: 'hotovo', answered: 'odpověděl jsi' };
+const SRC = { easy8: 'Easy8', teams: 'Teams' };
+
+function cardHtml(c, kind) {
+  const id = c.id, o = ui.open[id] || {}, busy = ui.busy[id];
+  const step = c.suggested_step, src = SRC[c.source] || c.source;
+  let h = `<div class="card${c.is_test ? ' test' : ''}" data-id="${id}">
+    <div class="meta"><span class="chip src-${esc(c.source)}">${esc(src)}${c.task_id ? ' ' + esc(c.task_id) : ''}</span>
+      ${c.client ? '<span class="chip client">Klient</span>' : ''}
+      <span class="chip st-${esc(c.state)}">${esc(STATE[c.state] || c.state)}</span>
+      ${c.folder_label ? `<span>${esc(c.folder_label)}</span>` : ''}<span class="spacer"></span><span>${ago(c.created_at)}</span></div>
+    <div class="title">${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.title)}</a>` : esc(c.title)}</div>
+    ${c.who ? `<div class="who">${esc(c.who)}</div>` : ''}
+    ${c.snippet && c.state !== 'waiting' ? `<div class="snippet">${esc(c.snippet)}</div>` : ''}`;
+  if (c.last_time && kind !== 'log') h += `<div class="who" style="margin-top:6px">Minule na tomto úkolu: ${esc(c.last_time)}</div>`;
+
+  if (c.state === 'new') {
+    h += step ? `<div class="step"><span class="lbl">Navržený krok</span><b>${esc(step.label)}</b></div>`
+              : `<div class="step"><span class="lbl">Navržený krok</span>Žádný jistý krok. Napiš vlastní.</div>`;
+    if (o.custom) h += `<div class="inline"><input type="text" id="custom-${id}" placeholder="Co má session udělat… (Enter spustí)" onkeydown="if(event.key==='Enter')startCard(${id}, true)"><button class="primary" onclick="startCard(${id}, true)">Spustit</button></div>`;
+    h += `<div class="actions">
+      ${step ? `<button class="primary" ${busy ? 'disabled' : ''} onclick="startCard(${id})">${busy ? 'Spouštím…' : 'Spustit krok'}</button>` : ''}
+      <button onclick="toggle(${id}, 'custom')">Jiný krok</button>
+      <span class="spacer"></span>
+      <button class="ghost" onclick="act(${id}, 'snooze', 'Odloženo na zítra')">Odložit</button>
+      <button class="ghost" onclick="act(${id}, 'dismiss', 'Skryto. Napiš zpětnou vazbu, ať se filtr doladí.')">Není pro mě</button></div>`;
+  } else if (c.state === 'running' || c.state === 'approving') {
+    const s = c.session;
+    h += `<div class="live"><div class="spin"></div><div>${c.state === 'approving' ? 'Vkládám do Easy8…' : `Session ${s ? esc(s.label) : 'startuje'}${s ? ' · ' + esc(s.name || '') : ''}`}</div></div>
+      <div class="actions"><button disabled title="Chat půjde otevřít, až session předá výsledek">Otevřít chat</button></div>`;
+  } else if (c.state === 'waiting' || c.state === 'approve_failed') {
+    if (c.draft) {
+      const d = c.draft;
+      if (o.edit) h += `<textarea id="edit-${id}">${esc(d.text)}</textarea>`;
+      else h += `<div class="draft">${esc(d.text)}</div>`;
+      const extra = [d.assignee_name && `řešitel → ${d.assignee_name}`, d.status_name && `stav → ${d.status_name}`].filter(Boolean);
+      h += `<div class="draft-meta">Komentář do Easy8${c.task_id ? ' ' + esc(c.task_id) : ''}${extra.length ? ' · ' + esc(extra.join(' · ')) : ' · řešitel a stav se nemění'}</div>`;
+      if (c.state === 'approve_failed' && c.reason) h += `<div class="reason">Vložení se nepovedlo: ${esc(c.reason)}</div>`;
+      if (o.redo) h += `<div class="inline"><input type="text" id="redo-${id}" placeholder="Co má session změnit… (Enter pošle)" onkeydown="if(event.key==='Enter')redo(${id})"><button onclick="redo(${id})">Přepracovat</button></div>`;
+      h += `<div class="actions">
+        ${o.edit ? `<button class="primary" onclick="saveEdit(${id})">Uložit úpravu</button><button class="ghost" onclick="toggle(${id}, 'edit')">Zrušit</button>`
+                 : `<button class="green" ${busy ? 'disabled' : ''} onclick="approve(${id}, '${d.hash}')">${busy ? 'Vkládám…' : 'Schválit a vložit do Easy8'}</button>
+                    <button onclick="toggle(${id}, 'edit')">Upravit</button>
+                    <button onclick="toggle(${id}, 'redo')">Odpovědět vlastními slovy</button>`}
+        <span class="spacer"></span>
+        ${c.session_id ? `<button class="ghost" onclick="openChat(${id})">Otevřít chat</button>` : ''}
+        <button class="ghost" onclick="act(${id}, 'dismiss', 'Skryto')">Ignorovat</button></div>`;
+    } else {
+      h += `<div class="question"><b>Session potřebuje tvoje rozhodnutí:</b> ${esc(c.reason || '')}</div>
+        <div class="inline"><input type="text" id="redo-${id}" placeholder="Tvoje odpověď… (Enter pošle)" onkeydown="if(event.key==='Enter')redo(${id})"><button class="primary" onclick="redo(${id})">Odpovědět</button></div>
+        <div class="actions">${c.session_id ? `<button onclick="openChat(${id})">Otevřít chat</button>` : ''}<span class="spacer"></span><button class="ghost" onclick="act(${id}, 'dismiss', 'Skryto')">Ignorovat</button></div>`;
+    }
+  } else if (c.state === 'stuck') {
+    h += `<div class="reason">${esc(c.reason || 'Zaseklo se.')}</div>
+      <div class="actions"><button class="primary" ${busy ? 'disabled' : ''} onclick="startCard(${id})">${busy ? 'Spouštím…' : 'Zkusit znovu'}</button>${c.session_id ? `<button onclick="openChat(${id})">Otevřít chat</button>` : ''}
+      <span class="spacer"></span><button class="ghost" onclick="act(${id}, 'dismiss', 'Skryto')">Ignorovat</button></div>`;
+  }
+  if (kind === 'log') {
+    h += `<div class="timeq">${c.state === 'approved' ? 'Vloženo do Easy8. ' : ''}Kolik času to stálo? Jde do Review v Dripu, do Easy8 nic.</div>
+      <div class="actions"><div class="seg">
+        <button ${busy ? 'disabled' : ''} onclick="logTime(${id}, 30)">30 min</button>
+        <button ${busy ? 'disabled' : ''} onclick="logTime(${id}, 45)">45 min</button>
+        <button ${busy ? 'disabled' : ''} onclick="logTime(${id}, 60)">1 h</button></div>
+        <input type="number" class="min" id="min-${id}" min="1" max="600" placeholder="min" onkeydown="if(event.key==='Enter')logTime(${id})">
+        <button onclick="logTime(${id})">Zapsat</button><span class="spacer"></span>
+        ${c.session_id ? `<button class="ghost" onclick="openChat(${id})">Otevřít chat</button>` : ''}
+        <button class="ghost" onclick="act(${id}, 'notime', 'Bez času')">Bez času</button></div>`;
+  }
+  h += fbField(id);
+  return h + '</div>';
+}
+function fbField(id) {
+  if (!(ui.open[id] || {}).fb) return id ? `<div class="actions" style="margin-top:6px"><button class="ghost" style="font-size:12px;padding:3px 8px" onclick="toggle(${id}, 'fb')">Zpětná vazba ke kartě</button></div>` : '';
+  return `<div class="inline"><input type="text" id="fb-${id}" placeholder="${id ? 'Co na kartě nesedí… (Enter uloží)' : 'Co ti na Drip v2 vadí nebo chybí… (Enter uloží)'}" onkeydown="if(event.key==='Enter')sendFb(${id})"><button onclick="sendFb(${id})">Uložit</button></div>`;
+}
+async function sendFb(id) {
+  const el = document.getElementById(`fb-${id}`); const text = el?.value?.trim(); if (!text) return;
+  document.activeElement?.blur();
+  await once('fb' + id, async () => { const r = await api('/api/feedback', id ? { id, text } : { text });
+    if (r.error) return toast(r.error, true); ui.open[id] = {}; delete ui.vals[`fb-${id}`]; toast('Zpětná vazba uložena.'); lastJson = ''; await load(true); });
+}
+
+function render() {
+  if (!data) return;
+  const a = document.activeElement;
+  if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && a.id) return false; // never redraw under the cursor
+  const cards = data.cards || [], info = data.info || [], log = data.to_log || [];
+  const waitingStates = ['new', 'waiting', 'stuck', 'approve_failed'];
+  const wait = cards.filter(c => waitingStates.includes(c.state)), run = cards.filter(c => !waitingStates.includes(c.state));
+  const n = wait.length, s = data.sources || {}, srv = data.server || {};
+  document.getElementById('sub').innerHTML = `<span class="count">${n} ${n === 1 ? 'čeká' : n >= 2 && n <= 4 ? 'čekají' : 'čeká'} na tebe</span>
+    ${run.length ? `<span class="dot"></span><span>${run.length} běží</span>` : ''}
+    <span class="dot"></span><span>Easy8 ${ago(s.easy8 && s.easy8.fetched_at)}</span><span class="dot"></span><span>Teams ${ago(s.teams && s.teams.fetched_at)}</span>`;
+  document.getElementById('errline').textContent = (srv.last_errors || []).length ? 'Načítání: ' + srv.last_errors.join(' · ') : (srv.notice || '');
+  const rb = document.getElementById('refresh');
+  rb.innerHTML = srv.collecting ? '<span class="spin"></span>Načítám…' : 'Načíst'; rb.disabled = !!srv.collecting;
+  let h = '';
+  h += `<section><h2>Čeká na tebe <span class="n">${wait.length}</span></h2><div class="cards">${wait.length ? wait.map(c => cardHtml(c)).join('') :
+    '<div class="empty"><div class="big">Nic nečeká</div>Nové věci z Easy8 a Teams se načtou každých 15 minut.</div>'}</div></section>`;
+  if (run.length) h += `<section><h2>Běží <span class="n">${run.length}</span></h2><div class="cards">${run.map(c => cardHtml(c)).join('')}</div></section>`;
+  if (log.length) h += `<section><h2>Zapsat čas <span class="n">${log.length}</span></h2><div class="cards">${log.map(c => cardHtml(c, 'log')).join('')}</div></section>`;
+  if (info.length) h += `<section><details class="info" ${ui.infoOpen ? 'open' : ''} ontoggle="ui.infoOpen=this.open"><summary>Pro info · ${info.length}</summary>
+    ${info.map(c => `<div class="irow" data-id="${c.id}"><span class="chip src-${esc(c.source)}">${esc(SRC[c.source] || c.source)}</span><span class="t" title="${esc(c.snippet)}">${esc(c.title)}</span>
+      <span class="w">${esc(c.who || '')} · ${ago(c.created_at)}</span><button onclick="act(${c.id}, 'promote', 'Přesunuto mezi karty')">Na kartu</button></div>`).join('')}</details></section>`;
+  document.getElementById('fbtop').innerHTML = fbField(0);
+  document.getElementById('root').innerHTML = h;
+  for (const [k, v] of Object.entries(ui.vals)) { const el = document.getElementById(k); if (el) el.value = v; }
+  return true;
+}
+
+async function load(force) {
+  try {
+    const d = await api('/api/now');
+    const v = (d.server || {}).version; if (load.v && v && v !== load.v) { location.reload(); return; } load.v = v || load.v;
+    const j = JSON.stringify(d);
+    if (force || j !== lastJson) { data = d; lastJson = render() === false ? '' : j; }
+  } catch (e) { document.getElementById('errline').textContent = 'Server Agendy neodpovídá. Karty níže můžou být staré; Drip ho po restartu spustí znovu.'; }
+  const active = data && ((data.cards || []).some(c => ['running', 'approving'].includes(c.state)) || (data.server || {}).collecting);
+  clearTimeout(load.t); load.t = setTimeout(load, active ? 2500 : 10000);
+}
+function toggle(id, key) { ui.open[id] = { ...(ui.open[id] || {}), [key]: !(ui.open[id] || {})[key] }; lastJson = ''; document.activeElement?.blur(); render();
+  const el = document.getElementById(`${key}-${id}`); if (el) { el.focus(); if (el.setSelectionRange) el.setSelectionRange(el.value.length, el.value.length); } }
+async function busyDo(id, fn) { if (ui.busy[id]) return; ui.busy[id] = true; render(); try { await fn(); } finally { delete ui.busy[id]; await load(true); showMoved(); } }
+function showMoved() { const id = ui.focus; if (!id) return; delete ui.focus; const el = document.querySelector(`.card[data-id="${id}"]`); if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2200); }
+async function startCard(id, custom) {
+  const prompt = custom ? (document.getElementById(`custom-${id}`) || {}).value : undefined;
+  if (custom && !prompt?.trim()) return toast('Napiš, co má session udělat.', true);
+  document.activeElement?.blur();
+  await busyDo(id, async () => { const r = await api('/api/start', { id, prompt });
+    if (r.ok) { ui.open[id] = {}; delete ui.vals[`custom-${id}`]; toast('Session běží na pozadí. Karta se sama přepne, až bude hotovo.'); } else toast(r.error || 'Nespustilo se.', true); });
+}
+async function once(key, fn) { if (ui.inflight[key]) return; ui.inflight[key] = true; try { await fn(); } finally { delete ui.inflight[key]; } }
+async function act(id, action, msg) { return once('act' + id, async () => { const r = await api('/api/act', { id, action }); r.error ? toast(r.message || r.error, true) : toast(msg); await load(true); }); }
+async function approve(id, hash) {
+  await busyDo(id, async () => { const r = await api('/api/approve', { id, hash });
+    if (r.ok) { toast('Vloženo do Easy8. Karta je teď dole v „Zapsat čas“.'); ui.focus = id; } else toast('Neschváleno: ' + (r.reason || r.error), true); });
+}
+async function saveEdit(id) {
+  if (ui.inflight['edit' + id]) return; ui.inflight['edit' + id] = true;
+  const text = document.getElementById(`edit-${id}`).value; document.activeElement?.blur();
+  const r = await api('/api/draft', { id, text }); delete ui.inflight['edit' + id]; if (r.error) return toast(r.error, true);
+  ui.open[id] = {}; delete ui.vals[`edit-${id}`]; toast('Úprava uložena, schval ji.'); await load(true);
+}
+async function redo(id) {
+  const el = document.getElementById(`redo-${id}`); const text = el?.value?.trim(); if (!text) return;
+  const c = (data.cards || []).find(x => x.id === id);
+  const prev = c?.draft ? `\n\nPředchozí koncept:\n${c.draft.text}` : (c?.reason ? `\n\nTvoje otázka byla: ${c.reason}` : '');
+  if (ui.busy[id]) return;
+  document.activeElement?.blur();
+  await busyDo(id, async () => { const r = await api('/api/start', { id, reply: true, prompt: `${(c?.suggested_step || {}).prompt || ''}\n\nMarkův pokyn: ${text}${prev}` });
+    r.ok ? (ui.open[id] = {}, delete ui.vals[`redo-${id}`], toast('Posláno, session přepracovává.')) : toast(r.error, true); });
+}
+async function logTime(id, minutes) {
+  if (minutes === undefined) minutes = parseInt((document.getElementById(`min-${id}`) || {}).value, 10);
+  if (!(minutes >= 1 && minutes <= 600)) return toast('Zadej délku v minutách, 1 až 600.', true);
+  document.activeElement?.blur();
+  await busyDo(id, async () => { const r = await api('/api/time', { id, minutes });
+    r.ok ? toast(`Zapsáno do Review v Dripu: ${minutes} min. Do Easy8 nic neodešlo.`) : toast(r.error, true); });
+}
+async function openChat(id) { return once('open' + id, async () => { const r = await api('/api/open', { id }); r.ok ? toast('Chat se otevírá v Claude aplikaci.') : toast(r.error, true); }); }
+async function collect() { if (ui.inflight.collect) return; ui.inflight.collect = true; setTimeout(() => delete ui.inflight.collect, 3000); const r = await api('/api/collect', {}); r.ok ? toast('Načítám Easy8 a Teams…') : toast(r.error, true); setTimeout(load, 800); }
+// Every click is written with its time (R37 „používáš to“): card clicks carry the card id, the rest none.
+document.addEventListener('click', e => {
+  const t = e.target.closest && e.target.closest('button, a, summary'); if (!t) return;
+  const holder = t.closest('[data-id]'); const id = holder ? parseInt(holder.dataset.id, 10) : null;
+  api('/api/click', { id, what: (t.textContent || t.getAttribute('aria-label') || t.tagName).trim().slice(0, 60) });
+}, true);
+api('/api/click', { id: null, what: new URLSearchParams(location.search).get('from') === 'drip' ? 'open:drip' : 'open' });
+load(true);
+</script>
+</body>
+</html>

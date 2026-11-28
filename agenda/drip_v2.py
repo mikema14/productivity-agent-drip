@@ -1,0 +1,1224 @@
+#!/usr/bin/env python3
+"""Drip Agenda (Drip v2, R38): data and logic for the Agenda page. The page only draws and calls this CLI.
+Copied from drip-v2-web/drip_v2.py (MVP v2); tables renamed agenda_* so the parked micro MVP's drip_v2_* stay apart.
+
+Every command takes --db (default: env DRIP_V2_DB, else Drip's real DB) and prints exactly one JSON object.
+Errors print {"ok": false, "error": "..."} and exit non-zero.
+
+  init                                   create agenda_items / agenda_events / agenda_meta if missing
+  ingest [--dry-run] < payload.json      filter Easy8 + Teams, create or update items
+  now                                    cards, info rows, counts, source freshness
+  act --item ID --action dismiss|snooze|start|running|done|notime|promote|stuck|retry|waiting|feedback
+      [--session-id S] [--text T] [--check]   (--check: only say whether it is allowed now)        (feedback without --item = panel-level note)
+  draft --item ID --text-file F [--assignee-id N --assignee-name S] [--status-id N --status-name S]
+  approve --item ID --draft-hash H       post the draft to Easy8 exactly once (marker + read-back)
+  time --item ID --minutes N --comment T [--task ID] [--billable 0|1]   via drip-plan/drip_log.py apply
+  lock --owner X [--release]             collector lock, stale after 20 min
+
+Only the three agenda_* tables are written. Existing Drip tables are read only; time goes in only
+through drip_log.py. Nothing is ever posted to Easy8 except by `approve`.
+"""
+import argparse
+import hashlib
+import html
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import uuid
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+# Drip's Agenda: data (config, drafts, server key, items-db pin) lives outside the app bundle
+DATA = Path(os.environ.get("DRIP_AGENDA_DATA") or HERE / "data")
+DB_PATH = Path.home() / "Library/Application Support/drip/productivity.db"
+WORK_ROOT = Path("/Users/marekmikesz/Documents/Claude workplace/Work")
+FEEDBACK_FILE = WORK_ROOT / "Drip/Drip v2 - zpětná vazba.md"
+DRIP_LOG = WORK_ROOT / "Drip/productivity-agent-drip/drip-plan/drip_log.py"
+EASY8_URL = "https://es.easy8.com/issues/"
+STEP_RULES = WORK_ROOT / "Drip/Drip v2 - testy/step-rules-0d.json"
+
+MAREK_ID = 28668
+MAREK_NAME = "Marek Mikesz"
+MAREK_LOGIN = "marek.mikesz"
+LOCK_STALE_MIN = 20
+APPROVE_STALE_MIN = 2
+FOLDER_CACHE_MIN = 60
+
+OPEN_STATES = ("new", "info", "running", "waiting", "snoozed", "approve_failed", "stuck")
+CARD_STATES = ("new", "running", "waiting", "approving", "approve_failed", "stuck")
+WAITING_STATES = ("new", "waiting")  # the header count: cards that wait on Marek
+TIME_STATES = ("approved", "answered", "done")  # finished cards that still ask "how long did it take?"
+ALL_STATES = ("new", "info", "running", "waiting", "approving", "approved", "approve_failed",
+              "answered", "dismissed", "snoozed", "done", "stuck")
+
+SCHEMA = {
+    "agenda_items": """CREATE TABLE agenda_items (
+        id INTEGER PRIMARY KEY,
+        key TEXT NOT NULL UNIQUE,
+        source TEXT NOT NULL,
+        thread_key TEXT,
+        state TEXT NOT NULL,
+        title TEXT, who TEXT, snippet TEXT, url TEXT,
+        issue_id INTEGER, parent_id INTEGER, project_id INTEGER, chat_id TEXT,
+        folder TEXT, client INTEGER NOT NULL DEFAULT 0, urgency INTEGER NOT NULL DEFAULT 0,
+        trigger TEXT, suggested_step TEXT, alt_step TEXT,
+        session_id TEXT, draft_text TEXT, draft_hash TEXT,
+        draft_assignee_id INTEGER, draft_assignee_name TEXT, draft_status_id INTEGER, draft_status_name TEXT,
+        approve_marker TEXT, reason TEXT, snooze_until TEXT,
+        merged_keys TEXT NOT NULL DEFAULT '[]',
+        event_at TEXT, last_event_at TEXT,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""",
+    "agenda_events": """CREATE TABLE agenda_events (
+        id INTEGER PRIMARY KEY,
+        item_id INTEGER,
+        kind TEXT NOT NULL DEFAULT 'state',
+        from_state TEXT, to_state TEXT,
+        at TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '{}')""",
+    "agenda_meta": """CREATE TABLE agenda_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT,
+        updated_at TEXT NOT NULL)""",
+}
+INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_agenda_items_thread ON agenda_items(thread_key, state)",
+    "CREATE INDEX IF NOT EXISTS idx_agenda_events_item ON agenda_events(item_id)",
+]
+
+
+class Fail(Exception):
+    def __init__(self, msg: str, code: int = 2, **extra):
+        super().__init__(msg)
+        self.code = code
+        self.extra = extra
+
+
+# ---------- time, config, db ----------
+
+def now_utc() -> datetime:
+    fake = os.environ.get("DRIP_V2_NOW")
+    if fake:
+        return parse_time(fake)
+    return datetime.now(timezone.utc)
+
+
+def iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_time(text) -> datetime | None:
+    """Easy8 MCP '2026-11-27 13:57:59 UTC', CLI '2026-11-23T14:03:26Z', Teams '...000Z'."""
+    if not text:
+        return None
+    t = str(text).strip().replace(" UTC", "Z")
+    if " " in t and "T" not in t:
+        t = t.replace(" ", "T", 1)
+    t = t.replace("Z", "+00:00")
+    try:
+        dt = datetime.fromisoformat(t)
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def local_today() -> date:
+    return now_utc().astimezone().date()
+
+
+def load_config() -> dict:
+    path = Path(os.environ.get("DRIP_V2_CONFIG", DATA / "config.json"))
+    cfg = {"approve_issue_ids": [], "max_age_days": 3, "info_days": 3, "thread_days": 30,
+           "easy8_bot_user_ids": [], "teams_bot_names": ["n8n chatbot", "Workflows"],
+           "internal_project_ids": [], "routines": []}
+    if path.exists():
+        cfg.update(json.loads(path.read_text(encoding="utf-8")))
+    return cfg
+
+
+def work_root() -> Path:
+    return Path(os.environ.get("DRIP_V2_WORK_ROOT", WORK_ROOT))
+
+
+def connect(db: Path) -> sqlite3.Connection:
+    if not Path(db).exists():
+        raise Fail(f"database not found: {db}")
+    conn = sqlite3.connect(str(db), timeout=5.0, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def existing_tables(conn) -> set[str]:
+    return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+
+def ensure_schema(conn) -> list[str]:
+    have = existing_tables(conn)
+    created = []
+    for name, ddl in SCHEMA.items():
+        if name not in have:
+            conn.execute(ddl)
+            created.append(name)
+    for ddl in INDEXES:
+        conn.execute(ddl)
+    return created
+
+
+def meta_get(conn, key, default=None):
+    row = conn.execute("SELECT value FROM agenda_meta WHERE key = ?", (key,)).fetchone()
+    return json.loads(row["value"]) if row and row["value"] is not None else default
+
+
+def meta_set(conn, key, value):
+    conn.execute("INSERT INTO agenda_meta(key, value, updated_at) VALUES (?, ?, ?) "
+                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                 (key, json.dumps(value, ensure_ascii=False), iso(now_utc())))
+
+
+def add_event(conn, item_id, from_state, to_state, detail=None, kind="state"):
+    conn.execute("INSERT INTO agenda_events(item_id, kind, from_state, to_state, at, detail) VALUES (?,?,?,?,?,?)",
+                 (item_id, kind, from_state, to_state, iso(now_utc()), json.dumps(detail or {}, ensure_ascii=False)))
+
+
+def set_state(conn, item, to_state, detail=None, **fields):
+    fields["state"] = to_state
+    fields["updated_at"] = iso(now_utc())
+    cols = ", ".join(f"{k} = ?" for k in fields)
+    conn.execute(f"UPDATE agenda_items SET {cols} WHERE id = ?", (*fields.values(), item["id"]))
+    add_event(conn, item["id"], item["state"], to_state, detail)
+
+
+def get_item(conn, item_id) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM agenda_items WHERE id = ?", (item_id,)).fetchone()
+    if not row:
+        raise Fail(f"no item {item_id}")
+    return row
+
+
+# ---------- text helpers ----------
+
+def strip_html(text: str | None) -> str:
+    text = re.sub(r"<!--.*?-->", " ", text or "", flags=re.S)
+    text = re.sub(r"<[^>]+>", " ", text)
+    return re.sub(r"\s+", " ", html.unescape(text)).strip()
+
+
+def snippet(text: str, n: int = 200) -> str:
+    return text if len(text) <= n else text[: n - 1].rstrip() + "…"
+
+
+ASK_RE = re.compile(
+    r"\?|\bpros[ií]m|\bpls\b|\bplease\b|\bcould you\b|\bcan you\b|\bwould you\b|\bm[ůu][žz]e[šs]\b|"
+    r"\bmohl[a]? bys|\bpot[řr]ebuj|\bneed\b|\bdej(te)? v[ěe]d[ěe]t|\blet me know|\bpřevezmi|\bprevezmi|"
+    r"\bvezmi\b|\bzkontroluj|\bpod[ií]vej|\bcheck\b|\breview\b|\bodhad|\bestimat", re.I)
+URGENT_RE = re.compile(r"\burgent|\basap\b|\bhned\b|\bdnes\b|\btoday\b|\brychl|\bquick|\bdeadline|\bterm[ií]n", re.I)
+PROBLEM_RE = re.compile(
+    r"needs a look|still open|\bHIGH\b|\bCRITICAL\b|\bFAIL(ED)?\b|\bnot green\b|"
+    r"\b[1-9]\d* (new )?(blockers?|problems?|problem\(s\)|findings?|errors?)\b", re.I)
+REVIEW_RE = re.compile(r"kontrol|\bcheck|review|odhad|estimat|nab[ií]dk|\boffer|posoud|feedback", re.I)
+SKILL_RE = re.compile(r"\bSKILL\b")
+OTHER_MAREKS = ("lochman", "rubik")
+
+
+def asks(text: str) -> bool:
+    return bool(ASK_RE.search(text or ""))
+
+
+def names_marek(text: str, mentions=()) -> bool:
+    """True only for Marek Mikesz, never Marek Lochman / Marek Rubik."""
+    for m in mentions or ():
+        name = (m if isinstance(m, str) else (m.get("name") or m.get("displayName") or "")).lower()
+        if "mikesz" in name:
+            return True
+    low = (text or "").lower()
+    return "mikesz" in low or f"@{MAREK_LOGIN}" in low
+
+
+# ---------- the filter (one place, unit-tested) ----------
+
+def classify(ev: dict, cfg: dict) -> tuple[str | None, str]:
+    """Decide card / info / None for one normalised event from someone other than Marek
+    (or a routine report Marek's own automation posts). Rules: test filtru part 1 + part 7
+    adjustments; things that ask Marek nothing go to info (blind-test decision)."""
+    text = ev.get("text") or ""
+    if ev["source"] == "easy8":
+        if ev.get("routine"):
+            return ("card", "routine report flags a problem") if PROBLEM_RE.search(text) \
+                else ("info", "routine report, green")
+        if ev.get("bot"):
+            return None, "bot"
+        if ev.get("mentions_marek"):
+            return "card", "mention"
+        if ev.get("assigned_to_marek"):
+            return ("card", "assigned to you with a note") if (text or ev.get("sibling_note")) \
+                else ("info", "assigned to you")
+        if ev.get("issue_is_marek"):
+            if text:
+                return ("card", "question or request on your task") if asks(text) \
+                    else ("info", "comment on your task")
+            return "info", "change on your task"
+        if ev.get("marek_in_thread") and text:
+            return ("card", "question in a thread you wrote in") if asks(text) \
+                else ("info", "comment in a thread you wrote in")
+        return None, "not for Marek"
+    # teams
+    if not text:
+        return None, "empty"
+    if ev.get("bot"):
+        return ("info", "bot in 1:1") if ev.get("chat_type") == "oneOnOne" else (None, "bot")
+    if ev.get("chat_type") == "oneOnOne":
+        return ("card", "question or request in 1:1") if asks(text) else ("info", "1:1 message")
+    if ev.get("mentions_marek"):
+        return "card", "mention"
+    return None, "group without your name"
+
+
+def urgency_of(ev: dict, kind: str) -> int:
+    if URGENT_RE.search(ev.get("text") or ""):
+        return 2
+    due = ev.get("due_date")
+    if due and due <= local_today().isoformat():
+        return 2
+    return 1 if kind == "card" else 0
+
+
+def load_step_rules() -> list | None:
+    path = Path(os.environ.get("DRIP_V2_STEP_RULES", STEP_RULES))
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return data.get("rules", data) if isinstance(data, dict) else data
+
+
+def rule_matches(when: dict, ev: dict, folder: str | None) -> bool:
+    """All present conditions must hold; missing keys = don't care."""
+    hay = f"{ev.get('title') or ''} {ev.get('text') or ''}".lower()
+    checks = {
+        "source": lambda v: ev["source"] == v,
+        "assignee_me": lambda v: bool(ev.get("issue_is_marek")) == bool(v),
+        "mentioned": lambda v: bool(ev.get("mentions_marek")) == bool(v),
+        "tracker_contains": lambda v: str(v).lower() in (ev.get("tracker") or "").lower(),
+        "project_contains": lambda v: str(v).lower() in (ev.get("project_name") or "").lower(),
+        "text_any_keywords": lambda v: any(str(k).lower() in hay for k in (v or [])),
+        "has_client_folder": lambda v: is_client_folder(folder) == bool(v),
+    }
+    return all(checks[k](v) for k, v in (when or {}).items() if k in checks)
+
+
+def fill(step: dict | None, ev: dict) -> dict | None:
+    if not step:
+        return None
+    out = dict(step)
+    for k in ("label", "prompt"):
+        if isinstance(out.get(k), str):
+            for ph in ("url", "title", "who"):
+                out[k] = out[k].replace("{" + ph + "}", str(ev.get(ph) or ""))
+            out[k] = out[k].replace("{snippet}", snippet(ev.get("text") or "", 600))
+    out.setdefault("minutes_hint", None)
+    return out
+
+
+def suggest_step(ev: dict, folder: str | None, cfg: dict) -> tuple[dict | None, dict]:
+    """Suggested step by trigger type (test-odhadu-kroku-delky, method B). No rule fits -> None.
+    If the step-rules file exists, its first matching rule wins instead of the built-in rules."""
+    url, title = ev.get("url") or "", ev.get("title") or ""
+    context = f"{title}\n{url}\n{ev.get('who') or ''}: {snippet(ev.get('text') or '', 600)}".strip()
+    alt = {"label": "Jen otevřít session", "prompt": context, "minutes_hint": None}
+    rules = load_step_rules()
+    if rules is not None:
+        for r in rules:
+            if rule_matches(r.get("when") or {}, ev, folder):
+                return fill(r.get("step"), ev), fill(r.get("alt"), ev) or alt
+        return None, alt
+    step = None
+    if ev.get("routine_skill"):
+        s = ev["routine_skill"]
+        step = {"label": f"Spustit {s}", "prompt": f"{s} {url}".strip()}
+    elif ev["source"] == "easy8" and not folder:
+        step = {"label": "Založit projekt (/project-init)", "prompt": f"/project-init {title}\n{url}"}
+    elif ev["source"] == "easy8" and SKILL_RE.search(title):
+        step = {"label": "Skill do store (skill-share)", "prompt": f"/skill-share {url}"}
+    elif REVIEW_RE.search(ev.get("text") or ""):
+        step = {"label": "Druhý názor (/second-opinion)", "prompt": f"/second-opinion {url}\n{context}"}
+    if step:
+        step["minutes_hint"] = None  # length is not suggested (Marek, 27 Nov)
+    return step, alt
+
+
+# ---------- folders (Connections blocks) ----------
+
+SKIP_DIRS = {"Archive", "node_modules", ".git", "dist", "dist-electron", "release", "build", "repo"}
+
+
+def parse_connections(text: str) -> dict:
+    m = re.search(r"^## Connections\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
+    if not m:
+        return {}
+    block = m.group(1)
+    out = {"issue_ids": [], "project_ids": [], "billable": None}
+    for key, val in re.findall(r"^\s*(issue_id|issue_ids|project_id|billable)\s*:\s*([^#\n]+)", block, re.M):
+        val = val.strip()
+        if key == "billable":
+            out["billable"] = val.lower().startswith("true") or val == "1"
+        else:
+            nums = [int(n) for n in re.findall(r"\d{3,}", val)]
+            out["project_ids" if key == "project_id" else "issue_ids"].extend(nums)
+    return out
+
+
+def scan_folders(root: Path) -> dict:
+    issues, projects, billable = {}, {}, {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith("."))
+        if "CLAUDE.md" not in filenames:
+            continue
+        try:
+            conn_block = parse_connections((Path(dirpath) / "CLAUDE.md").read_text(encoding="utf-8"))
+        except OSError:
+            continue
+        if not conn_block:
+            continue
+        for i in conn_block["issue_ids"]:
+            issues.setdefault(str(i), dirpath)
+        for p in conn_block["project_ids"]:
+            projects.setdefault(str(p), dirpath)
+        if conn_block["billable"] is not None:
+            billable[dirpath] = conn_block["billable"]
+    return {"root": str(root), "scanned_at": iso(now_utc()), "issues": issues, "projects": projects,
+            "billable": billable}
+
+
+def folder_map(conn, force: bool = False) -> dict:
+    root = work_root()
+    cached = meta_get(conn, "folders")
+    if cached and not force and cached.get("root") == str(root):
+        age = now_utc() - parse_time(cached["scanned_at"])
+        if age < timedelta(minutes=FOLDER_CACHE_MIN):
+            return cached
+    fresh = scan_folders(root)
+    meta_set(conn, "folders", fresh)
+    return fresh
+
+
+def resolve_folder(fmap: dict, ev: dict, cfg: dict) -> str | None:
+    for i in (ev.get("issue_id"), ev.get("parent_id"), *ev.get("linked_issue_ids", [])):
+        if i and str(i) in fmap["issues"]:
+            return fmap["issues"][str(i)]
+    pid = ev.get("project_id")
+    if pid and str(pid) in fmap["projects"]:
+        return fmap["projects"][str(pid)]
+    if ev["source"] == "internal" or (pid and pid in cfg.get("internal_project_ids", [])):
+        return str(Path(fmap["root"]) / "Drip")
+    return None
+
+
+def is_client_folder(folder: str | None) -> bool:
+    return bool(folder) and "/Consulting/Clients/" in folder + "/"
+
+
+# ---------- normalising raw connector shapes ----------
+
+def unwrap_issue(raw: dict) -> tuple[dict, list]:
+    """Accepts easy8_issues_get output {issue, journals}, the CLI envelope {ok, data:{issue}},
+    or a flat issue with journals inside."""
+    if "data" in raw and isinstance(raw["data"], dict):
+        raw = raw["data"]
+    issue = raw.get("issue", raw)
+    journals = raw.get("journals") or issue.get("journals") or []
+    return issue, journals
+
+
+def journal_author(j: dict, names: dict) -> tuple[int | None, str | None]:
+    u = j.get("user") or j.get("author") or {}
+    uid = u.get("id", j.get("author_id"))
+    uid = int(uid) if uid is not None else None
+    return uid, u.get("name") or names.get(uid) or (f"user {uid}" if uid else None)
+
+
+def known_names(issue: dict, journals: list) -> dict:
+    names = {}
+    for k in ("author", "assigned_to"):
+        u = issue.get(k) or {}
+        if u.get("id"):
+            names[int(u["id"])] = u.get("name")
+    for j in journals:
+        for d in j.get("details") or []:
+            if d.get("name") == "assigned_to_id":
+                for raw_k, name_k in (("old_value_raw", "old_value"), ("new_value_raw", "new_value")):
+                    if d.get(raw_k) and str(d[raw_k]).isdigit():
+                        names[int(d[raw_k])] = d.get(name_k)
+        u = j.get("user") or {}
+        if u.get("id"):
+            names[int(u["id"])] = u.get("name")
+    return names
+
+
+def routine_match(text: str, cfg: dict) -> dict | None:
+    for r in cfg.get("routines", []):
+        if re.search(r["match"], text, re.I):
+            return r
+    return None
+
+
+def easy8_events(raw: dict, cfg: dict, users: dict | None = None) -> list[dict]:
+    """users: id -> name learned on earlier runs (MCP journals carry only author_id); updated in place."""
+    issue, journals = unwrap_issue(raw)
+    iid = int(issue["id"])
+    names = known_names(issue, journals)
+    if users is not None:
+        users.update({str(k): v for k, v in names.items() if v})
+        names = {**{int(k): v for k, v in users.items()}, **names}
+    assignee = (issue.get("assigned_to") or {}).get("id")
+    parent = issue.get("parent_id") or (issue.get("parent") or {}).get("id")
+    project = issue.get("project") or {}
+    url = issue.get("html_url") or issue.get("url") or f"{EASY8_URL}{iid}"
+    base = {"source": "easy8", "issue_id": iid, "parent_id": parent, "project_id": project.get("id"),
+            "title": f"#{iid} {issue.get('subject', '')}".strip(), "thread_key": f"easy8:{iid}",
+            "tracker": (issue.get("tracker") or {}).get("name"), "project_name": project.get("name"),
+            "issue_is_marek": assignee == MAREK_ID, "due_date": issue.get("due_date")}
+    marek_times = [parse_time(j.get("created_on")) for j in journals
+                   if journal_author(j, names)[0] == MAREK_ID]
+    events = []
+    for j in journals:
+        uid, who = journal_author(j, names)
+        notes = j.get("notes") or ""
+        text = strip_html(notes)
+        at = parse_time(j.get("created_on"))
+        details = j.get("details") or []
+        assigned = any(d.get("name") == "assigned_to_id" and str(d.get("new_value_raw")) == str(MAREK_ID)
+                       for d in details)
+        routine = routine_match(text, cfg) if uid == MAREK_ID else None
+        ev = dict(base, key=f"easy8:{iid}:{j['id']}", at=at, who=who, text=text,
+                  url=f"{url}#change-{j['id']}", from_marek=(uid == MAREK_ID and not routine),
+                  drip_marker=bool(re.search(r"(<|&lt;)!--\s*drip:", notes)),
+                  routine=bool(routine), routine_skill=(routine or {}).get("skill"),
+                  bot=uid in cfg.get("easy8_bot_user_ids", []),
+                  mentions_marek=f"@{MAREK_LOGIN}" in notes.lower(),
+                  assigned_to_marek=assigned)
+        if assigned and not text:
+            ev["sibling_note"] = any(
+                journal_author(o, names)[0] == uid and strip_html(o.get("notes")) and at and
+                parse_time(o.get("created_on")) and abs((parse_time(o.get("created_on")) - at).total_seconds()) <= 120
+                for o in journals if o is not j)
+        window = timedelta(days=cfg.get("thread_days", 30))
+        ev["marek_in_thread"] = any(t and at and t < at and at - t <= window for t in marek_times)
+        events.append(ev)
+    if not journals and assignee == MAREK_ID and (issue.get("author") or {}).get("id") != MAREK_ID:
+        at = parse_time(issue.get("created_on")) or now_utc()
+        text = strip_html(issue.get("description"))
+        events.append(dict(base, key=f"easy8:{iid}:assigned:{at.date().isoformat()}", at=at,
+                           who=(issue.get("author") or {}).get("name"), text=text, url=url,
+                           from_marek=False, routine=False, bot=False,
+                           mentions_marek=f"@{MAREK_LOGIN}" in (issue.get("description") or "").lower(),
+                           assigned_to_marek=True, sibling_note=bool(text)))
+    return events
+
+
+def chat_type_of(chat_id: str, chats: dict) -> str:
+    if chat_id in chats and chats[chat_id].get("chatType"):
+        return chats[chat_id]["chatType"]
+    if chat_id.endswith("@unq.gbl.spaces"):
+        return "oneOnOne"
+    if chat_id.startswith("19:meeting_"):
+        return "meeting"
+    if chat_id.endswith("@thread.tacv2"):
+        return "channel"
+    return "group"
+
+
+def teams_event(m: dict, chats: dict, cfg: dict) -> dict | None:
+    if not m.get("id") or not m.get("chatId"):
+        return None
+    chat_id = m["chatId"]
+    frm = m.get("from") or {}
+    who = frm.get("displayName") or frm.get("name") or ""
+    email = (frm.get("email") or "").lower()
+    body = m.get("text") or (m.get("body") or {}).get("content") or m.get("summary") or ""
+    text = strip_html(body)
+    ctype = m.get("chatType") or chat_type_of(chat_id, chats)
+    topic = (chats.get(chat_id) or {}).get("topic") or m.get("topic")
+    title = f"Teams · {topic}" if topic else (f"Teams: {who}" if ctype == "oneOnOne" else f"Teams: {who} ({ctype})")
+    linked = [int(x) for x in re.findall(r"(?:issues/|#)(\d{6})\b", text)]
+    return {"source": "teams", "key": f"teams:{chat_id}:{m['id']}", "thread_key": f"teams:{chat_id}",
+            "chat_id": chat_id, "chat_type": ctype, "at": parse_time(m.get("createdDateTime")),
+            "who": who, "text": text, "url": m.get("webUrl") or m.get("uri"), "title": title,
+            "from_marek": who == MAREK_NAME or email.startswith(f"{MAREK_LOGIN}@"),
+            "bot": who in cfg.get("teams_bot_names", []),
+            "mentions_marek": names_marek(text, m.get("mentions")), "linked_issue_ids": linked,
+            "drip_marker": False}
+
+
+def normalise(payload: dict, cfg: dict, users: dict | None = None) -> list[dict]:
+    chats = {c["id"]: c for c in payload.get("teams_chats") or [] if isinstance(c, dict) and c.get("id")}
+    for u in payload.get("easy8_users") or []:
+        if users is not None and u.get("id") and u.get("name"):
+            users[str(u["id"])] = u["name"]
+    raws = payload.get("easy8_issues") or payload.get("easy8") or []
+    if users is not None:  # learn every name in the payload before naming anyone
+        for raw in raws:
+            users.update({str(k): v for k, v in known_names(*unwrap_issue(raw)).items() if v})
+    events = []
+    for raw in raws:
+        events.extend(easy8_events(raw, cfg, users))
+    for m in payload.get("teams_messages") or payload.get("teams") or []:
+        ev = teams_event(m, chats, cfg) if isinstance(m, dict) else None
+        if ev:
+            events.append(ev)
+    far_past = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    events.sort(key=lambda e: e["at"] or far_past)
+    return events
+
+
+# ---------- ingest ----------
+
+def item_out(row) -> dict:
+    return {"id": row["id"], "key": row["key"], "source": row["source"], "state": row["state"],
+            "title": row["title"], "who": row["who"], "snippet": row["snippet"]}
+
+
+def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
+    fetched = parse_time(payload.get("fetched_at")) or now_utc()
+    cutoff = fetched - timedelta(days=cfg.get("max_age_days", 3))
+    fmap = folder_map(conn, force=rescan)
+    seen = set()
+    for r in conn.execute("SELECT key, merged_keys FROM agenda_items"):
+        seen.add(r["key"])
+        seen.update(json.loads(r["merged_keys"] or "[]"))
+    res = {"added": [], "updated": [], "answered": [], "info": [], "skipped": 0}
+    stamp = iso(now_utc())
+    users = meta_get(conn, "users", {})
+    events = normalise(payload, cfg, users)
+    meta_set(conn, "users", users)
+    for ev in events:
+        if ev["key"] in seen or ev.get("drip_marker") or (ev["at"] and ev["at"] < cutoff):
+            res["skipped"] += 1
+            continue
+        open_item = conn.execute(
+            f"SELECT * FROM agenda_items WHERE thread_key = ? AND state IN ({','.join('?' * len(OPEN_STATES))}) "
+            "ORDER BY id DESC LIMIT 1", (ev["thread_key"], *OPEN_STATES)).fetchone()
+        at_s = iso(ev["at"]) if ev["at"] else stamp
+        if ev["from_marek"]:
+            if open_item and (open_item["last_event_at"] or "") < at_s:
+                set_state(conn, open_item, "answered", {"by": "marek", "key": ev["key"]})
+                res["answered"].append(open_item["id"])
+            seen.add(ev["key"])
+            continue
+        kind, why = classify(ev, cfg)
+        if not kind:
+            res["skipped"] += 1
+            continue
+        seen.add(ev["key"])
+        urg = urgency_of(ev, kind)
+        if open_item:
+            merged = json.loads(open_item["merged_keys"] or "[]") + [ev["key"]]
+            fields = {"who": ev["who"], "snippet": snippet(ev["text"]), "url": ev["url"],
+                      "urgency": max(urg, open_item["urgency"]), "merged_keys": json.dumps(merged),
+                      "last_event_at": at_s, "updated_at": stamp}
+            to_state = open_item["state"]
+            if kind == "card" and open_item["state"] in ("info", "snoozed"):
+                to_state = "new"
+                fields["trigger"] = why
+            set_state(conn, open_item, to_state, {"merged": ev["key"], "reason": why}, **fields)
+            res["updated"].append(open_item["id"])
+            continue
+        folder = resolve_folder(fmap, ev, cfg)
+        step, alt = suggest_step(ev, folder, cfg)
+        state = "new" if kind == "card" else "info"
+        cur = conn.execute(
+            """INSERT INTO agenda_items (key, source, thread_key, state, title, who, snippet, url,
+               issue_id, parent_id, project_id, chat_id, folder, client, urgency, trigger,
+               suggested_step, alt_step, event_at, last_event_at, created_at, updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (ev["key"], ev["source"], ev["thread_key"], state, ev["title"], ev["who"], snippet(ev["text"]),
+             ev["url"], ev.get("issue_id"), ev.get("parent_id"), ev.get("project_id"), ev.get("chat_id"),
+             folder, int(is_client_folder(folder)), urg, why, json.dumps(step, ensure_ascii=False) if step else None,
+             json.dumps(alt, ensure_ascii=False), at_s, at_s, stamp, stamp))
+        add_event(conn, cur.lastrowid, None, state, {"key": ev["key"], "reason": why})
+        res["added" if state == "new" else "info"].append(cur.lastrowid)
+    ok = payload.get("sources_ok")
+    sources = meta_get(conn, "sources", {})
+    for src, present in (("easy8", "easy8_issues" in payload or "easy8" in payload),
+                         ("teams", "teams_messages" in payload or "teams" in payload)):
+        flag = ok.get(src) if isinstance(ok, dict) else present
+        if flag:
+            sources[src] = {"fetched_at": iso(fetched)}
+    meta_set(conn, "sources", sources)
+    if payload.get("cursor"):
+        meta_set(conn, "cursor", payload["cursor"])
+    add_event(conn, None, None, None, {"fetched_at": iso(fetched),
+                                       "counts": {k: (len(v) if isinstance(v, list) else v) for k, v in res.items()},
+                                       "sources_ok": ok}, kind="collect")
+    return res
+
+
+# ---------- now ----------
+
+def fmt_minutes(m: int) -> str:
+    h, mm = divmod(int(m), 60)
+    return " ".join(p for p in (f"{h} h" if h else "", f"{mm} min" if mm or not h else "") if p)
+
+
+def last_time(conn, task_id) -> str | None:
+    """Time already in Drip on this Easy8 task (sessions + entries), e.g. '2 h 15 min, naposledy 25. 11.'"""
+    real = os.environ.get("DRIP_V2_LOG_DB")  # MVP v2: read Drip's real DB (read-only), not the stale copy
+    if real and Path(real).exists():
+        conn = sqlite3.connect(f"file:{real}?mode=ro", uri=True, timeout=5.0)
+        conn.row_factory = sqlite3.Row
+    if not task_id or not {"pomodoro_sessions", "adhoc_entries"} <= existing_tables(conn):
+        return None
+    t = str(task_id)
+    row = conn.execute(
+        """SELECT SUM(m) AS total, MAX(d) AS last FROM (
+             SELECT duration_minutes AS m, date(start_at, 'localtime') AS d FROM pomodoro_sessions
+               WHERE task_id = ? AND COALESCE(source, 'pomodoro') != 'break'
+             UNION ALL
+             SELECT duration_minutes, date FROM adhoc_entries WHERE task_id = ? AND COALESCE(is_todo, 0) = 0)""",
+        (t, t)).fetchone()
+    if not row or not row["total"]:
+        return None
+    d = date.fromisoformat(row["last"][:10])
+    return f"{fmt_minutes(row['total'])}, naposledy {d.day}. {d.month}."
+
+
+def card_out(conn, r) -> dict:
+    folder = r["folder"]
+    out = {"id": r["id"], "source": r["source"], "title": r["title"], "who": r["who"], "snippet": r["snippet"],
+           "url": r["url"], "folder": folder, "folder_label": Path(folder).name if folder else None,
+           "client": bool(r["client"]), "urgency": r["urgency"], "trigger": r["trigger"],
+           "suggested_step": json.loads(r["suggested_step"]) if r["suggested_step"] else None,
+           "alt_step": json.loads(r["alt_step"]) if r["alt_step"] else None,
+           "state": r["state"], "session_id": r["session_id"], "task_id": r["issue_id"],
+           "reason": r["reason"], "draft": None, "created_at": r["event_at"] or r["created_at"],
+           "last_time": last_time(conn, r["issue_id"])}
+    if r["draft_text"] is not None and r["state"] in ("waiting", "approving", "approve_failed"):
+        out["draft"] = {"text": r["draft_text"], "hash": r["draft_hash"],
+                        "assignee_id": r["draft_assignee_id"], "assignee_name": r["draft_assignee_name"],
+                        "status_id": r["draft_status_id"], "status_name": r["draft_status_name"]}
+    return out
+
+
+def wake_snoozed(conn):
+    today = local_today().isoformat()
+    for r in conn.execute("SELECT * FROM agenda_items WHERE state = 'snoozed' AND snooze_until <= ?",
+                          (today,)).fetchall():
+        back = "waiting" if r["draft_text"] is not None else "new"
+        set_state(conn, r, back, {"woke": today})
+
+
+def now_view(conn, cfg: dict) -> dict:
+    wake_snoozed(conn)
+    q = ",".join("?" * len(CARD_STATES))
+    cards = [card_out(conn, r) for r in conn.execute(
+        f"SELECT * FROM agenda_items WHERE state IN ({q})", CARD_STATES).fetchall()]
+    cards.sort(key=lambda c: (not c["client"], -c["urgency"], c["created_at"] or ""))
+    since = iso(now_utc() - timedelta(days=cfg.get("info_days", 3)))
+    info = [card_out(conn, r) for r in conn.execute(
+        "SELECT * FROM agenda_items WHERE state = 'info' AND last_event_at >= ? ORDER BY last_event_at DESC",
+        (since,)).fetchall()]
+    # Finished cards (approved, answered by Marek, Hotovo) wait for a time entry or "Bez času" for info_days.
+    # An item answered while it was only "pro info" was never a card and asks nothing.
+    t = ",".join("?" * len(TIME_STATES))
+    to_log = [card_out(conn, r) for r in conn.execute(
+        f"""SELECT * FROM agenda_items i WHERE state IN ({t}) AND updated_at >= ?
+            AND NOT EXISTS (SELECT 1 FROM agenda_events e WHERE e.item_id = i.id AND e.kind IN ('time', 'notime'))
+            AND NOT EXISTS (SELECT 1 FROM agenda_events e WHERE e.item_id = i.id AND e.to_state = 'answered'
+                            AND e.from_state = 'info')
+            ORDER BY updated_at DESC""", (*TIME_STATES, since)).fetchall()]
+    sources = meta_get(conn, "sources", {})
+    return {"cards": cards, "info": info, "to_log": to_log,
+            "counts": {"waiting": sum(c["state"] in WAITING_STATES for c in cards), "cards": len(cards),
+                       "info": len(info), "to_log": len(to_log)},
+            "sources": {"easy8": sources.get("easy8", {"fetched_at": None}),
+                        "teams": sources.get("teams", {"fetched_at": None})},
+            "cursor": meta_get(conn, "cursor")}
+
+
+# ---------- act / draft ----------
+
+def feedback_file() -> Path:
+    return Path(os.environ.get("DRIP_V2_FEEDBACK_FILE", FEEDBACK_FILE))
+
+
+def append_feedback(text: str, item=None):
+    path = feedback_file()
+    if not path.exists():
+        path.write_text("# Drip v2 – zpětná vazba\n\nJedna řádka = jedna poznámka z panelu (datum, položka, text).\n\n",
+                        encoding="utf-8")
+    stamp = now_utc().astimezone().strftime("%Y-%m-%d %H:%M")
+    where = f"položka {item['id']} ({item['title']})" if item else "panel"
+    with path.open("a", encoding="utf-8") as f:
+        f.write(f"- {stamp} · {where}: {text.strip()}\n")
+
+
+ACT_FROM = {
+    "dismiss": set(ALL_STATES) - {"approving", "approved", "dismissed"},
+    "snooze": set(OPEN_STATES),
+    "start": {"new", "info", "snoozed", "approve_failed", "waiting"},  # never "running": no second session
+    "running": {"new", "info", "snoozed", "running", "waiting", "approve_failed"},
+    "done": set(ALL_STATES) - {"approving", "done"},
+    "notime": set(TIME_STATES),
+    "promote": {"info", "snoozed"},
+    "stuck": {"new", "running", "waiting", "approve_failed", "stuck"},
+    "retry": {"stuck", "approve_failed"},
+    "waiting": {"new", "info", "snoozed", "running", "waiting", "stuck", "approve_failed"},
+}
+ACT_TO = {"dismiss": "dismissed", "snooze": "snoozed", "start": "running", "running": "running",
+          "done": "done", "notime": "done", "promote": "new", "stuck": "stuck", "retry": "running", "waiting": "waiting"}
+
+
+STATE_CS = {"new": "nová", "info": "pro info", "running": "už běží", "waiting": "čeká na tebe",
+            "approving": "vkládá se", "approved": "vložená", "approve_failed": "nevložená",
+            "answered": "zodpovězená", "dismissed": "není pro tebe", "snoozed": "odložená", "done": "hotová",
+            "stuck": "zaseklá"}
+
+
+def act(conn, item_id, action, session_id=None, text=None, check=False) -> dict:
+    if action == "feedback":
+        if not (text or "").strip():
+            raise Fail("feedback needs --text")
+        item = get_item(conn, item_id) if item_id is not None else None
+        append_feedback(text, item)
+        if item:
+            add_event(conn, item["id"], item["state"], item["state"], {"feedback": text})
+        return {"ok": True, "action": "feedback", "item": item_id}
+    if item_id is None:
+        raise Fail(f"{action} needs --item")
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        item = get_item(conn, item_id)
+        if item["state"] not in ACT_FROM[action]:
+            raise Fail(f"cannot {action} an item in state {item['state']}", 1, state=item["state"],
+                       message=f"Karta je ve stavu „{STATE_CS.get(item['state'], item['state'])}“, tohle s ní teď nejde.")
+        if check:  # the panel asks before it launches anything; nothing is written
+            conn.execute("ROLLBACK")
+            return {"ok": True, "item": item_id, "state": item["state"], "allowed": action}
+        fields = {}
+        to_state = ACT_TO[action]
+        if action in ("stuck", "waiting"):
+            if not (text or "").strip():
+                raise Fail(f"{action} needs --text")
+            fields["reason"] = text.strip()
+        if action == "waiting":  # session needs Marek, no draft
+            fields.update(draft_text=None, draft_hash=None, approve_marker=None)
+        if action == "retry":
+            to_state = "waiting" if item["state"] == "approve_failed" else "running"
+            fields["reason"] = None
+        if action == "snooze":
+            fields["snooze_until"] = (local_today() + timedelta(days=1)).isoformat()
+        if action in ("start", "running") and session_id is not None:
+            fields["session_id"] = session_id
+        if action == "notime":  # "Bez času": finished without a time entry
+            if item["state"] != "done":
+                set_state(conn, item, "done", {"action": action})
+            add_event(conn, item["id"], item["state"], "done", {"action": action}, kind="notime")
+        else:
+            set_state(conn, item, to_state, {"action": action, "session_id": session_id, "text": text}, **fields)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return {"ok": True, "item": item_id, "state": to_state, "from": item["state"]}
+
+
+def draft_hash(text: str, assignee_id=None, status_id=None) -> str:
+    """sha256 over the text plus the proposed assignee and status, so changing any of them is a new draft."""
+    blob = f"{text}\x00assignee:{assignee_id or ''}\x00status:{status_id or ''}"
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def save_draft(conn, item_id, text_file: Path, assignee_id=None, assignee_name=None,
+               status_id=None, status_name=None) -> dict:
+    drafts = (DATA / "drafts").resolve()  # a draft file only from the drafts folder
+    if drafts not in Path(text_file).resolve().parents:
+        raise Fail(f"draft file must be in {drafts}")
+    text = Path(text_file).read_text(encoding="utf-8")
+    if not text.strip():
+        raise Fail("draft is empty")
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        item = get_item(conn, item_id)
+        if item["state"] in ("approving", "approved"):
+            raise Fail(f"cannot change the draft of an item in state {item['state']}", 1)
+        h = draft_hash(text, assignee_id, status_id)
+        set_state(conn, item, "waiting", {"draft_hash": h, "assignee_id": assignee_id, "status_id": status_id},
+                  draft_text=text, draft_hash=h, approve_marker=None, reason=None,
+                  draft_assignee_id=assignee_id, draft_assignee_name=assignee_name,
+                  draft_status_id=status_id, draft_status_name=status_name)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return {"ok": True, "item": item_id, "state": "waiting", "hash": h}
+
+
+# ---------- approve ----------
+
+def easy8_bin() -> str:
+    return os.environ.get("DRIP_V2_EASY8_BIN", "easy8")
+
+
+def easy8_call(args: list[str]) -> tuple[int, dict | None, str]:
+    try:
+        p = subprocess.run([easy8_bin(), *args], capture_output=True, text=True, timeout=90)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 99, None, str(e)
+    try:
+        data = json.loads(p.stdout) if p.stdout.strip() else None
+    except json.JSONDecodeError:
+        data = None
+    return p.returncode, data, (p.stderr or "").strip()
+
+
+def _plain(html: str) -> str:
+    text = re.sub(r"<[^>]+>", " ", html or "")
+    for a, b in (("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", '"'), ("&#39;", "'"), ("&amp;", "&")):
+        text = text.replace(a, b)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def approve_started(conn, item_id) -> str | None:
+    """When the first approval of the current draft started (a retry must still find the earlier post)."""
+    item = get_item(conn, item_id)
+    rows = conn.execute("SELECT at, detail FROM agenda_events WHERE item_id = ? AND to_state = 'approving' "
+                        "ORDER BY at", (item_id,)).fetchall()
+    for r in rows:
+        try:
+            if json.loads(r["detail"] or "{}").get("draft_hash") == item["draft_hash"]:
+                return r["at"]
+        except ValueError:
+            continue
+    return rows[-1]["at"] if rows else None
+
+
+def read_back(issue_id: int, marker: str, draft_text: str | None = None, since: str | None = None) -> tuple[int, dict]:
+    """How many journals carry this approval, plus the issue's current assignee and status ids.
+
+    Easy8 strips HTML comments from notes, so the hidden marker does not survive posting. A journal also
+    counts when its text equals the draft and it was written after the approval started (2 min clock slack).
+    """
+    code, data, err = easy8_call(["issue", "show", "-id", str(issue_id), "-include", "journals", "-json"])
+    if code != 0 or data is None or data.get("ok") is False:
+        raise Fail(f"read-back failed: {err or data}", 3)
+    issue, journals = unwrap_issue(data)
+    want = _plain(draft_text) if draft_text else None
+    start = parse_time(since) if since else None
+    floor = start - timedelta(minutes=2) if start else None
+
+    def ours(j) -> bool:
+        notes = j.get("notes") or ""
+        if f"drip:{marker}" in notes:
+            return True
+        if not want or floor is None or not j.get("created_on"):
+            return False
+        made = parse_time(j["created_on"])
+        return made is not None and _plain(notes) == want and made >= floor
+
+    n = sum(1 for j in journals if ours(j))
+    return n, {"assignee_id": (issue.get("assigned_to") or {}).get("id"),
+               "status_id": (issue.get("status") or {}).get("id")}
+
+
+def fields_mismatch(item, now_fields: dict) -> str | None:
+    bad = []
+    if item["draft_assignee_id"] and now_fields["assignee_id"] != item["draft_assignee_id"]:
+        bad.append(f"assignee is {now_fields['assignee_id']}, expected {item['draft_assignee_id']}")
+    if item["draft_status_id"] and now_fields["status_id"] != item["draft_status_id"]:
+        bad.append(f"status is {now_fields['status_id']}, expected {item['draft_status_id']}")
+    return "; ".join(bad) or None
+
+
+def allowed(issue_id, cfg) -> bool:
+    ids = cfg.get("approve_issue_ids", [])
+    return ids == "all" or (isinstance(ids, list) and int(issue_id) in [int(i) for i in ids])
+
+
+def finish_approve(conn, item_id, n: int, posted: bool, recovered: bool, now_fields=None) -> dict:
+    conn.execute("BEGIN IMMEDIATE")
+    item = get_item(conn, item_id)
+    if item["state"] == "approved":
+        conn.execute("COMMIT")
+        return {"ok": True, "item": item_id, "state": "approved", "posted": False, "recovered": False,
+                "reason": None, "already": True}
+    mismatch = fields_mismatch(item, now_fields) if n == 1 and now_fields else None
+    if n == 1 and not mismatch:
+        if item["state"] != "approved":
+            set_state(conn, item, "approved", {"posted": posted, "recovered": recovered}, reason=None)
+        state, reason = "approved", None
+    else:
+        reason = mismatch or (f"marker found {n} times" if n > 1 else
+                              "comment not found after posting" if posted else "marker not found")
+        if item["state"] in ("approving",):
+            set_state(conn, item, "approve_failed", {"posted": posted, "reason": reason}, reason=reason)
+        state = get_item(conn, item_id)["state"]
+    conn.execute("COMMIT")
+    return {"ok": state == "approved", "item": item_id, "state": state, "posted": posted,
+            "recovered": recovered, "reason": reason}
+
+
+def approve(conn, item_id, given_hash, cfg) -> dict:
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        item = get_item(conn, item_id)
+        if item["state"] in ("approving", "approved"):
+            conn.execute("COMMIT")
+            n, cur = read_back(item["issue_id"], item["approve_marker"], item["draft_text"],
+                               approve_started(conn, item_id))
+            if n == 1 or item["state"] == "approved":
+                return finish_approve(conn, item_id, n, posted=False, recovered=item["state"] == "approving",
+                                      now_fields=cur)
+            # approving, marker not there: another call may be posting right now
+            started = conn.execute("SELECT MAX(at) AS at FROM agenda_events WHERE item_id = ? AND to_state = "
+                                   "'approving'", (item_id,)).fetchone()["at"]
+            if started and now_utc() - parse_time(started) < timedelta(minutes=APPROVE_STALE_MIN):
+                return {"ok": False, "item": item_id, "state": "approving", "posted": False,
+                        "error": "approval in progress"}
+            return finish_approve(conn, item_id, n, posted=False, recovered=False, now_fields=cur)
+        if item["state"] not in ("waiting", "approve_failed") or item["draft_text"] is None:
+            raise Fail(f"nothing to approve (state {item['state']})", 1)
+        if given_hash != item["draft_hash"] or draft_hash(
+                item["draft_text"], item["draft_assignee_id"], item["draft_status_id"]) != given_hash:
+            raise Fail("draft changed", 1)
+        if item["source"] != "easy8" or not item["issue_id"]:
+            raise Fail("only Easy8 items can be approved", 1)
+        if not allowed(item["issue_id"], cfg):
+            raise Fail(f"issue {item['issue_id']} is not in approve_issue_ids", 1)
+        marker = item["approve_marker"] or uuid.uuid4().hex
+        set_state(conn, item, "approving", {"intent": "post", "marker": marker, "issue_id": item["issue_id"],
+                                             "draft_hash": given_hash}, approve_marker=marker)
+        conn.execute("COMMIT")
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    since = approve_started(conn, item_id)
+    n, cur = read_back(item["issue_id"], marker, item["draft_text"], since)
+    if n >= 1:
+        return finish_approve(conn, item_id, n, posted=False, recovered=True, now_fields=cur)
+    text = f"{item['draft_text']}\n\n<!-- drip:{marker} -->"
+    args = ["issue", "update", "-id", str(item["issue_id"]), "-notes", text]
+    if item["draft_assignee_id"]:
+        args += ["-assigned-to-id", str(item["draft_assignee_id"])]
+    if item["draft_status_id"]:
+        args += ["-status-id", str(item["draft_status_id"])]
+    code, data, err = easy8_call(args + ["-json"])
+    n, cur = read_back(item["issue_id"], marker, item["draft_text"], since)
+    res = finish_approve(conn, item_id, n, posted=True, recovered=False, now_fields=cur)
+    if code != 0 and res["state"] != "approved":
+        res["reason"] = f"post failed: {err or data}"
+        conn.execute("UPDATE agenda_items SET reason = ? WHERE id = ?", (res["reason"], item_id))
+    return res
+
+
+# ---------- time ----------
+
+def billable_for(conn, folder: str | None, task: str, fmap: dict) -> int:
+    """/log order: Connections billable -> client folder = 1 -> Drip list item / list -> 0."""
+    if folder:
+        f = Path(folder)
+        for p in (f, *f.parents):
+            if str(p) in fmap.get("billable", {}):
+                return int(fmap["billable"][str(p)])
+        if is_client_folder(folder):
+            return 1
+    have = existing_tables(conn)
+    if "list_items" in have:
+        r = conn.execute("SELECT billable FROM list_items WHERE task_id = ? AND COALESCE(archived,0) = 0 "
+                         "LIMIT 1", (task,)).fetchone()
+        if r:
+            return int(r["billable"])
+    if "lists" in have:
+        r = conn.execute("SELECT billable FROM lists WHERE task_id = ? LIMIT 1", (task,)).fetchone()
+        if r:
+            return int(r["billable"])
+    return 0
+
+
+def log_time(conn, db: Path, item_id, minutes: int, comment: str, task=None, billable=None) -> dict:
+    item = get_item(conn, item_id)
+    fmap = folder_map(conn)
+    if not task:
+        task = item["issue_id"]
+        if not task and item["folder"]:
+            for k, v in fmap["issues"].items():
+                if v == item["folder"]:
+                    task = k
+                    break
+    if not task or not str(task).isdigit():
+        raise Fail("no Easy8 task for this item; pass --task")
+    if not comment.strip():
+        raise Fail("--comment must not be empty")
+    task = str(task)
+    if billable is None:
+        billable = billable_for(conn, item["folder"], task, fmap)
+    # MVP v2: items live on a copy of Drip's DB, the time entry goes to the DB named by DRIP_V2_LOG_DB
+    # (Drip's real one), exactly as /log writes it. Without the variable it stays on --db.
+    db = Path(os.environ.get("DRIP_V2_LOG_DB") or db)
+    plan = subprocess.run([sys.executable, str(DRIP_LOG), "plan", "--task", task, "--minutes", str(minutes),
+                           "--db", str(db)], capture_output=True, text=True, timeout=60)
+    if plan.returncode != 0:
+        raise Fail(f"drip_log plan: {plan.stderr.strip()}")
+    chunks = len(json.loads(plan.stdout)["chunks"])
+    args = [sys.executable, str(DRIP_LOG), "apply", "--task", task, "--minutes", str(minutes),
+            "--billable", str(billable), "--db", str(db)]
+    for _ in range(chunks):
+        args += ["--comment", comment]
+    p = subprocess.run(args, capture_output=True, text=True, timeout=60)
+    if p.returncode != 0:
+        raise Fail(f"drip_log apply: {p.stderr.strip()}")
+    lines = [ln for ln in p.stdout.splitlines() if ln.strip()]
+    conn.execute("BEGIN IMMEDIATE")
+    item = get_item(conn, item_id)
+    detail = {"time": {"task": task, "minutes": minutes, "billable": billable, "comment": comment, "out": lines}}
+    if item["state"] != "done":
+        set_state(conn, item, "done", detail)
+    add_event(conn, item_id, "done", "done", detail, kind="time")
+    conn.execute("COMMIT")
+    return {"ok": True, "item": item_id, "task": task, "minutes": minutes, "billable": billable,
+            "comment": comment, "state": "done", "drip_log": lines}
+
+
+# ---------- lock ----------
+
+def lock(conn, owner: str, release: bool = False) -> dict:
+    conn.execute("BEGIN IMMEDIATE")
+    cur = meta_get(conn, "lock")
+    now = now_utc()
+    if release:
+        if cur and cur.get("owner") == owner:
+            conn.execute("DELETE FROM agenda_meta WHERE key = 'lock'")
+        conn.execute("COMMIT")
+        return {"ok": True, "held": False, "released": bool(cur and cur.get("owner") == owner)}
+    stale = not cur or now - parse_time(cur["heartbeat_at"]) > timedelta(minutes=LOCK_STALE_MIN)
+    if not cur or cur["owner"] == owner or stale:
+        taken = bool(cur) and cur["owner"] != owner
+        since = cur["since"] if cur and cur["owner"] == owner else iso(now)
+        meta_set(conn, "lock", {"owner": owner, "since": since, "heartbeat_at": iso(now)})
+        conn.execute("COMMIT")
+        return {"ok": True, "held": True, "owner": owner, "since": since, "taken_over": taken,
+                "previous_owner": cur["owner"] if taken else None}
+    conn.execute("COMMIT")
+    return {"ok": True, "held": False, "owner": cur["owner"], "heartbeat_at": cur["heartbeat_at"]}
+
+
+# ---------- CLI ----------
+
+def main(argv=None) -> int:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--db", type=Path, default=Path(os.environ.get("DRIP_V2_DB") or DB_PATH))
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("init", parents=[common])
+    s = sub.add_parser("ingest", parents=[common])
+    s.add_argument("--dry-run", action="store_true")
+    s.add_argument("--rescan-folders", action="store_true")
+    s.add_argument("--input", type=Path, help="read the payload from a file instead of stdin")
+    sub.add_parser("now", parents=[common])
+    s = sub.add_parser("act", parents=[common])
+    s.add_argument("--item", type=int)
+    s.add_argument("--action", required=True, choices=list(ACT_TO) + ["feedback"])
+    s.add_argument("--session-id")
+    s.add_argument("--text")
+    s.add_argument("--check", action="store_true", help="only say whether the action is allowed now; write nothing")
+    s = sub.add_parser("draft", parents=[common])
+    s.add_argument("--item", type=int, required=True)
+    s.add_argument("--text-file", type=Path, required=True)
+    s.add_argument("--assignee-id", type=int)
+    s.add_argument("--assignee-name")
+    s.add_argument("--status-id", type=int)
+    s.add_argument("--status-name")
+    s = sub.add_parser("approve", parents=[common])
+    s.add_argument("--item", type=int, required=True)
+    s.add_argument("--draft-hash", required=True)
+    s = sub.add_parser("time", parents=[common])
+    s.add_argument("--item", type=int, required=True)
+    s.add_argument("--minutes", type=int, required=True)
+    s.add_argument("--comment", required=True)
+    s.add_argument("--task")
+    s.add_argument("--billable", type=int, choices=[0, 1])
+    s = sub.add_parser("lock", parents=[common])
+    s.add_argument("--owner", required=True)
+    s.add_argument("--release", action="store_true")
+
+    try:
+        a = p.parse_args(argv)
+    except SystemExit as e:
+        if e.code:
+            print(json.dumps({"ok": False, "error": "bad arguments"}))
+        return int(e.code or 0)
+    try:
+        cfg = load_config()
+        if a.cmd in ("draft", "act"):
+            # Cards and drafts go only into the database the Agenda server runs on (DATA/items-db) = Drip's
+            # real DB in the installed app (R38), its agenda_* tables only. Any other --db is refused.
+            pinned = DATA / "items-db"
+            target = Path(pinned.read_text().strip()) if pinned.exists() else None
+            if target is None or Path(a.db).resolve() != target.resolve():
+                raise Fail("draft/act run only on the database of the Drip v2 page's server", 1)
+        if a.cmd in ("approve", "time"):  # only the Agenda server (Marek's click) may approve or log time
+            key_file = DATA / ".server-key"
+            given = os.environ.get("DRIP_V2_SERVER_KEY", "")
+            if not given or not key_file.exists() or given != key_file.read_text().strip():
+                raise Fail(f"{a.cmd} runs only from the Drip v2 page (Marek's click)", 1)
+        conn = connect(a.db)
+        if a.cmd == "init":
+            have = existing_tables(conn)
+            created = ensure_schema(conn)
+            out = {"ok": True, "created": created, "existing": sorted(set(SCHEMA) & have)}
+        else:
+            if a.cmd == "ingest" and a.dry_run:
+                conn.execute("BEGIN IMMEDIATE")
+            if set(SCHEMA) - existing_tables(conn):
+                ensure_schema(conn)
+            if a.cmd == "ingest":
+                raw = a.input.read_text(encoding="utf-8") if a.input else sys.stdin.read()
+                payload = json.loads(raw)
+                if not a.dry_run:
+                    conn.execute("BEGIN IMMEDIATE")
+                try:
+                    res = ingest(conn, payload, cfg, rescan=a.rescan_folders)
+                    if a.dry_run:
+                        ids = sorted(set(res["added"] + res["info"] + res["updated"] + res["answered"]))
+                        rows = [conn.execute("SELECT * FROM agenda_items WHERE id = ?", (i,)).fetchone() for i in ids]
+                        view = now_view(conn, cfg)
+                        res["would"] = {"cards": view["cards"], "info": view["info"], "counts": view["counts"],
+                                        "touched": [card_out(conn, r) for r in rows]}
+                        conn.execute("ROLLBACK")
+                    else:
+                        conn.execute("COMMIT")
+                except Exception:
+                    if conn.in_transaction:
+                        conn.execute("ROLLBACK")
+                    raise
+                out = {"ok": True, "dry_run": a.dry_run,
+                       **{k: (len(v) if isinstance(v, list) and k != "would" else v) for k, v in res.items()},
+                       "ids": {k: res[k] for k in ("added", "updated", "answered", "info")}}
+            elif a.cmd == "now":
+                conn.execute("BEGIN IMMEDIATE")
+                out = {"ok": True, **now_view(conn, cfg)}
+                conn.execute("COMMIT")
+            elif a.cmd == "act":
+                out = act(conn, a.item, a.action, a.session_id, a.text, a.check)
+            elif a.cmd == "draft":
+                out = save_draft(conn, a.item, a.text_file, a.assignee_id, a.assignee_name,
+                                 a.status_id, a.status_name)
+            elif a.cmd == "approve":
+                out = approve(conn, a.item, a.draft_hash, cfg)
+            elif a.cmd == "time":
+                out = log_time(conn, a.db, a.item, a.minutes, a.comment, a.task, a.billable)
+            else:
+                out = lock(conn, a.owner, a.release)
+        print(json.dumps(out, ensure_ascii=False))
+        return 0 if out.get("ok", True) else 1
+    except Fail as e:
+        print(json.dumps({"ok": False, "error": str(e), **e.extra}, ensure_ascii=False))
+        return e.code
+    except (json.JSONDecodeError, sqlite3.Error, OSError, KeyError, ValueError, TypeError) as e:
+        print(json.dumps({"ok": False, "error": f"{type(e).__name__}: {e}"}, ensure_ascii=False))
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
