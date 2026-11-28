@@ -26,8 +26,9 @@ HOST, PORT = "127.0.0.1", int(os.environ.get("DRIP_AGENDA_PORT", "8766"))
 WORK = Path("/Users/marekmikesz/Documents/Claude workplace/Work")
 REAL_DB = Path.home() / "Library/Application Support/drip/productivity.db"
 ITEMS_DB = Path(os.environ.get("DRIP_AGENDA_DB") or REAL_DB)  # a test may point it at a scratch copy
-DATA = Path(os.environ.get("DRIP_AGENDA_DATA") or HERE / "data")  # outside the app bundle in Drip
-DRAFTS = DATA / "drafts"
+DATA = Path(os.environ.get("DRIP_AGENDA_DATA") or Path.home() / "Library/Application Support/drip/agenda")
+# Drafts sit under Work/ because a session may only be given (--add-dir) a folder Marek trusts.
+DRAFTS = Path(os.environ.get("DRIP_AGENDA_DRAFTS") or WORK / "Drip/productivity-agent-drip/agenda/data/drafts")
 CAPTURES = DATA / "captures"
 ITEMS_DB_FILE = DATA / "items-db"  # drip_v2.py lets draft/act write only to the DB named here
 STATE_FILE = DATA / "server-state.json"
@@ -76,7 +77,8 @@ def save_state(st: dict):
 
 def env(**extra) -> dict:
     e = {**os.environ, "PATH": PATH, "DRIP_V2_DB": str(ITEMS_DB), "DRIP_V2_EASY8_BIN": EASY8,
-         "DRIP_V2_LOG_DB": str(ITEMS_DB), "DRIP_AGENDA_DATA": str(DATA), "DRIP_V2_CONFIG": str(CONFIG)}
+         "DRIP_V2_LOG_DB": str(ITEMS_DB), "DRIP_AGENDA_DATA": str(DATA), "DRIP_AGENDA_DRAFTS": str(DRAFTS),
+         "DRIP_V2_CONFIG": str(CONFIG)}
     e.pop("DRIP_V2_SERVER_KEY", None)
     e.update({k: str(v) for k, v in extra.items()})
     return e

@@ -32,10 +32,13 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-# Drip's Agenda: data (config, drafts, server key, items-db pin) lives outside the app bundle
-DATA = Path(os.environ.get("DRIP_AGENDA_DATA") or HERE / "data")
 DB_PATH = Path.home() / "Library/Application Support/drip/productivity.db"
 WORK_ROOT = Path("/Users/marekmikesz/Documents/Claude workplace/Work")
+# Drip's Agenda: data (config, server key, items-db pin) lives in Drip's userData, outside the app bundle. The
+# defaults matter: a background session runs this script without the server's environment.
+DATA = Path(os.environ.get("DRIP_AGENDA_DATA") or Path.home() / "Library/Application Support/drip/agenda")
+# Drafts sit under Work/ because a session may only be given (--add-dir) a folder Marek trusts.
+DRAFTS = Path(os.environ.get("DRIP_AGENDA_DRAFTS") or WORK_ROOT / "Drip/productivity-agent-drip/agenda/data/drafts")
 FEEDBACK_FILE = WORK_ROOT / "Drip/Drip v2 - zpětná vazba.md"
 DRIP_LOG = WORK_ROOT / "Drip/productivity-agent-drip/drip-plan/drip_log.py"
 EASY8_URL = "https://es.easy8.com/issues/"
@@ -841,7 +844,7 @@ def draft_hash(text: str, assignee_id=None, status_id=None) -> str:
 
 def save_draft(conn, item_id, text_file: Path, assignee_id=None, assignee_name=None,
                status_id=None, status_name=None) -> dict:
-    drafts = (DATA / "drafts").resolve()  # a draft file only from the drafts folder
+    drafts = DRAFTS.resolve()  # a draft file only from the drafts folder
     if drafts not in Path(text_file).resolve().parents:
         raise Fail(f"draft file must be in {drafts}")
     text = Path(text_file).read_text(encoding="utf-8")
