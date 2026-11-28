@@ -8,7 +8,7 @@ import type { AgendaNow, LaunchPreview } from './agendaApi';
 
 type Post = { path: string; body: Record<string, unknown> };
 
-/** A stateful stand-in for the Agenda server: dismiss / seen / snooze hide a card, restore brings it back. Records every POST. */
+/** A stateful stand-in for the Agenda server: dismiss / seen / later hide a card, restore and unlater bring it back. Records every POST. */
 function fakeServer(opts: { folder?: string | null } = {}) {
   const base = fixtureNow();
   const hidden = new Set<number>();
@@ -27,8 +27,8 @@ function fakeServer(opts: { folder?: string | null } = {}) {
     if (path === '/api/preview') return { status: 200, data: preview(id, !!body?.alt) };
     if (path === '/api/act') {
       const a = body?.action;
-      if (a === 'dismiss' || a === 'seen' || a === 'snooze') hidden.add(id);
-      if (a === 'restore') hidden.delete(id);
+      if (a === 'dismiss' || a === 'seen' || a === 'later') hidden.add(id);
+      if (a === 'restore' || a === 'unlater') hidden.delete(id);
     }
     return { status: 200, data: { ok: true } };
   });
@@ -37,6 +37,8 @@ function fakeServer(opts: { folder?: string | null } = {}) {
   return { posts, hidden, clicks: () => posts.filter(p => p.path === '/api/click').map(p => p.body), of: (path: string) => posts.filter(p => p.path === path).map(p => p.body), without };
 }
 
+/** Everything the desk sent except the one open line the store writes when it connects. */
+const sent = (srv: ReturnType<typeof fakeServer>) => srv.posts.filter(p => !(p.path === '/api/click' && p.body.what === 'open:drip'));
 const selectedId = () => useAgendaStore.getState().selectedId;
 const settle = () => act(async () => { await new Promise(r => setTimeout(r, 20)); });
 
@@ -134,7 +136,7 @@ describe('AgendaDesk: new card and launch panel (M3)', () => {
     const { user, srv } = await open();
     const textOf = (name: RegExp) => screen.getByRole('button', { name }).textContent;
     expect(textOf(/^Run step/)).toBe('Run step'); // the key cap is not part of the text
-    const cases: Array<[string, RegExp]> = [['h', /^Snooze/], ['e', /^Seen, nothing/], ['s', /^Other step/], ['{Enter}', /^Run step/], ['{Backspace}', /^Not for me/]];
+    const cases: Array<[string, RegExp]> = [['e', /^Seen, nothing/], ['s', /^Other step/], ['{Enter}', /^Run step/], ['{Backspace}', /^Not for me/]];
     for (const [key, name] of cases) {
       // fresh server state and selection for each key
       useAgendaStore.setState({ selectedId: 9001 });
@@ -153,12 +155,53 @@ describe('AgendaDesk: new card and launch panel (M3)', () => {
 
   it('a mouse click on a button logs the same name', async () => {
     const { user, srv } = await open();
-    await user.click(screen.getByRole('button', { name: 'Snooze' }));
+    await user.click(screen.getByRole('button', { name: 'Not for me' }));
     await settle();
-    expect(srv.clicks().slice(-1)).toEqual([{ id: 9001, what: 'Snooze' }]);
-    expect(srv.of('/api/act')).toEqual([{ id: 9001, action: 'snooze' }]);
-    // Snooze cannot be undone by the server: no Undo in its toast
-    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(srv.clicks().slice(-1)).toEqual([{ id: 9001, what: 'Not for me' }]);
+    expect(srv.of('/api/act')).toEqual([{ id: 9001, action: 'dismiss' }]);
+  });
+
+  it('Later (C3): H opens the choice and sends nothing; 2 sends one Later click and one /api/act later this_week; Undo sends unlater', async () => {
+    const { user, srv } = await open();
+    expect(screen.queryByRole('button', { name: 'Snooze' })).toBeNull();
+    await user.keyboard('h');
+    await settle();
+    expect(sent(srv)).toEqual([]);
+    const group = screen.getByRole('group', { name: /Later/ });
+    expect(within(group).getAllByRole('button').map(b => b.textContent?.replace(/(1|2|3|Esc)$/, ''))).toEqual(['Today', 'This week', 'Backlog', 'Cancel']);
+    await user.keyboard('2');
+    await settle();
+    expect(sent(srv).filter(p => p.path === '/api/click').map(p => p.body)).toEqual([{ id: 9001, what: 'Later' }]);
+    expect(srv.of('/api/act')).toEqual([{ id: 9001, action: 'later', to: 'this_week' }]);
+    await user.click(await screen.findByRole('button', { name: 'Undo' }));
+    await settle();
+    expect(srv.of('/api/act')).toEqual([{ id: 9001, action: 'later', to: 'this_week' }, { id: 9001, action: 'unlater' }]);
+    expect(srv.clicks().slice(-1)).toEqual([{ id: 9001, what: 'Undo' }]);
+  });
+
+  it('Later by mouse and Esc: the button opens the choice, Esc closes it with nothing sent, Backlog sends to backlog', async () => {
+    const { user, srv } = await open();
+    await user.click(screen.getByRole('button', { name: 'Later' }));
+    await user.keyboard('{Escape}');
+    await settle();
+    expect(screen.queryByRole('group', { name: /Later/ })).toBeNull();
+    expect(sent(srv)).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Later' }));
+    await user.click(within(screen.getByRole('group', { name: /Later/ })).getByRole('button', { name: /^Backlog/ }));
+    await settle();
+    expect(srv.of('/api/act')).toEqual([{ id: 9001, action: 'later', to: 'backlog' }]);
+    expect(sent(srv).filter(p => p.path === '/api/click').map(p => p.body)).toEqual([{ id: 9001, what: 'Later' }]);
+  });
+
+  it('H in a field sends nothing and opens nothing; 1 / 2 / 3 do nothing while the choice is closed', async () => {
+    const { user, srv } = await open();
+    await user.click(screen.getByRole('searchbox', { name: 'Search' }));
+    await user.keyboard('h123');
+    expect(screen.queryByRole('group', { name: /Later/ })).toBeNull();
+    (document.activeElement as HTMLElement).blur();
+    await user.keyboard('123');
+    await settle();
+    expect(sent(srv)).toEqual([]);
   });
 
   it('E, H, ⌫, S, F, J, K, N, Enter trigger nothing with the focus in a field, on a button, or while a dialog is open', async () => {

@@ -5,7 +5,10 @@ export interface CardKeyHandlers {
   run?: () => void;
   other?: () => void;
   seen?: () => void;
-  snooze?: () => void;
+  /** H: Later (opens the choice). */
+  later?: () => void;
+  /** 1 / 2 / 3 while the Later choice is open: Today / This week / Backlog. */
+  laterTo?: (n: 1 | 2 | 3) => void;
   dismiss?: () => void;
   feedback?: () => void;
   /** ⌘↵ on a draft (never plain Enter). */
@@ -104,11 +107,15 @@ export function useDeskKeys(handlers: DeskKeyHandlers) {
       let fn: (() => void) | undefined;
       switch (e.key) {
         case 'Enter': fn = c.run ?? c.log; break;
-        case '1': case '2': case '3': case '4': { const n = Number(e.key) as 1 | 2 | 3 | 4; fn = c.length ? () => c.length?.(n) : undefined; break; }
+        case '1': case '2': case '3': case '4': {
+          const n = Number(e.key) as 1 | 2 | 3 | 4;
+          fn = c.laterTo && n <= 3 ? () => c.laterTo?.(n as 1 | 2 | 3) : c.length ? () => c.length?.(n) : undefined;
+          break;
+        }
         case '0': fn = c.noTime; break;
         case 's': case 'S': fn = c.other; break;
         case 'e': case 'E': fn = c.seen ?? c.edit; break;
-        case 'h': case 'H': fn = c.snooze; break;
+        case 'h': case 'H': fn = c.later; break;
         case 'Backspace': fn = c.dismiss; break;
         case 'f': case 'F': fn = c.feedback; break;
         case 'r': case 'R': fn = c.reply; break;

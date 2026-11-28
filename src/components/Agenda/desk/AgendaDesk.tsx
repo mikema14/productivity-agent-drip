@@ -8,7 +8,7 @@ import CardList from './CardList';
 import CardDetail from './CardDetail';
 import LaunchPanel from './LaunchPanel';
 import Toast from './Toast';
-import { LABEL, newCardButtons } from './deskActions';
+import { LABEL, LATER_CHOICES, newCardButtons } from './deskActions';
 import { KEY_LENGTH, canLog } from './deskTime';
 import { logClick } from './agendaApi';
 import { canApprove, hasOpenDraft, isQuestion } from './deskLogic';
@@ -138,7 +138,8 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
       run: btn.run && card ? () => void actions.openLaunch(card, false) : stuck && live ? () => void actions.openLaunch(live, false, LABEL.tryAgain) : undefined,
       other: btn.other && card ? () => void actions.openLaunch(card, true) : undefined,
       seen: btn.seen && card ? () => void actions.act(card, 'seen') : undefined,
-      snooze: btn.snooze && card ? () => void actions.act(card, 'snooze') : undefined,
+      later: btn.later && card ? () => actions.toggleLater(card.id) : undefined,
+      laterTo: btn.later && card && actions.laterFor === card.id ? n => void actions.later(card, LATER_CHOICES[n - 1].to) : undefined,
       dismiss: btn.dismiss && card ? () => void actions.act(card, 'dismiss') : undefined,
       feedback: card ? () => actions.openFeedback(card.id) : undefined,
       // never while the card is in Edit, and only when its detail is on screen (narrow window on the list: it is not)
@@ -148,6 +149,7 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
       chat: chatOk && live ? () => void actions.openChat(live) : undefined,
     },
     back: () => {
+      if (actions.laterFor !== null) { actions.closeLater(); return true; }
       if (paneRef.current !== 'detail') return false;
       setPane('list');
       return true;
@@ -189,6 +191,10 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
             onRun: c => void actions.openLaunch(c, false),
             onOther: c => void actions.openLaunch(c, true),
             onAct: (c, kind) => void actions.act(c, kind),
+            laterOpenFor: actions.laterFor,
+            onLaterOpen: c => actions.toggleLater(c.id),
+            onLater: (c, to) => void actions.later(c, to),
+            onLaterClose: actions.closeLater,
             onFeedback: c => actions.openFeedback(c.id),
             onFocus: c => void actions.focus(c),
             feedbackOpenFor: actions.feedback?.id ?? null,
@@ -225,7 +231,7 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
         />
       ) : null}
       {rulesOpen && rules ? <StepRulesPanel rules={rules} onClose={() => setRulesOpen(false)} /> : null}
-      <Toast toast={actions.toast} onUndo={id => void actions.undo(id)} onReview={() => openReview(null)} />
+      <Toast toast={actions.toast} onUndo={(id, a) => void actions.undo(id, a)} onReview={() => openReview(null)} />
     </div>
   );
 }

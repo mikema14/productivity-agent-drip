@@ -1,4 +1,4 @@
-import type { AgendaCard, AgendaNow } from './agendaApi';
+import type { AgendaCard, AgendaNow, PlanColumn } from './agendaApi';
 import { SOURCE_LABEL, VIEW_LABEL, cardStatus, folderTail, titleOf, type DeskItem } from './deskLogic';
 import type { ActKind } from './deskActions';
 import FeedbackField from './FeedbackField';
@@ -15,6 +15,11 @@ export interface DetailActions {
   onRun: (c: AgendaCard) => void;
   onOther: (c: AgendaCard) => void;
   onAct: (c: AgendaCard, kind: ActKind) => void;
+  /** Later: card id whose choice (Today / This week / Backlog) is open, the button that opens it, the choice, and closing it. */
+  laterOpenFor: number | null;
+  onLaterOpen: (c: AgendaCard) => void;
+  onLater: (c: AgendaCard, to: PlanColumn) => void;
+  onLaterClose: () => void;
   onFeedback: (c: AgendaCard) => void;
   /** Focus: start the timer on the card's task (the server never hears of it until the session is saved). */
   onFocus: (c: AgendaCard) => void;

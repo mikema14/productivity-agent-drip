@@ -66,6 +66,20 @@ export interface AgendaCard {
   session?: { id: string; state: string | null; label: string | null; name?: string | null } | null;
   /** Made-up card (fixture or test task). */
   is_test?: boolean;
+  /** Later (C3): the open plan item this card is joined to, else null. */
+  plan?: AgendaPlan | null;
+  /** A card Later put in the plan sleeps with an empty date; a plain snooze has one. */
+  snooze_until?: string | null;
+}
+
+export type PlanColumn = 'today' | 'this_week' | 'backlog';
+
+export interface AgendaPlan {
+  item_id: string;
+  column: PlanColumn;
+  title: string;
+  list?: string;
+  task_id: number | null;
 }
 
 export interface AgendaLogged {

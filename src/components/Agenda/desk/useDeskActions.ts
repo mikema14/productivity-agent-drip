@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { agendaPost, logClick, type AgendaCard, type LaunchPreview } from './agendaApi';
+import { agendaPost, logClick, type AgendaCard, type LaunchPreview, type PlanColumn } from './agendaApi';
 import { useAgendaStore } from './agendaStore';
-import { ACT, LABEL, type ActKind } from './deskActions';
+import { ACT, LABEL, LATER_CHOICES, type ActKind } from './deskActions';
 import { replyPrompt } from './deskLogic';
 import type { ToastState } from './Toast';
 import { useDeskTime } from './useDeskTime';
@@ -56,9 +56,9 @@ export function useDeskActions(onUndone: (id: number) => void) {
 
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
-  const say = useCallback((message: string, opts: { error?: boolean; undoId?: number; review?: boolean } = {}) => {
+  const say = useCallback((message: string, opts: { error?: boolean; undoId?: number; undoAction?: 'restore' | 'unlater'; review?: boolean } = {}) => {
     const key = ++serial.current;
-    setToast({ key, message, error: opts.error, undoId: opts.undoId, review: opts.review });
+    setToast({ key, message, error: opts.error, undoId: opts.undoId, undoAction: opts.undoAction, review: opts.review });
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(
       () => setToast(t => (t && t.key === key ? null : t)),
@@ -79,7 +79,7 @@ export function useDeskActions(onUndone: (id: number) => void) {
   const reload = () => useAgendaStore.getState().refresh();
   const { timeOf, setTime, logTime } = useDeskTime({ once, say, reload });
 
-  /** Seen, nothing / Snooze / Not for me. */
+  /** Seen, nothing / Not for me and the other one-click actions. */
   const act = useCallback((card: AgendaCard, kind: ActKind) => once(`act${card.id}`, card.id, async () => {
     const a = ACT[kind];
     await logClick(card.id, a.label);
@@ -91,10 +91,23 @@ export function useDeskActions(onUndone: (id: number) => void) {
     if (!err && kind === 'promote') onUndone(card.id);
   }), [once, say, onUndone]);
 
-  /** Undo in the toast: only a card that was hidden (Not for me, Seen, nothing) comes back. */
-  const undo = useCallback((id: number) => once(`undo${id}`, id, async () => {
+  /** Later (H, then 1 / 2 / 3): one `/api/click` named Later, one `/api/act {id, action: 'later', to}`; Undo sends `unlater`. */
+  const [laterFor, setLaterFor] = useState<number | null>(null);
+  const toggleLater = useCallback((id: number) => setLaterFor(x => (x === id ? null : id)), []);
+  const closeLater = useCallback(() => setLaterFor(null), []);
+  const later = useCallback((card: AgendaCard, to: PlanColumn) => once(`act${card.id}`, card.id, async () => {
+    setLaterFor(null);
+    await logClick(card.id, LABEL.later);
+    const err = problem(await agendaPost<Reply>('/api/act', { id: card.id, action: 'later', to }), 'That did not work.');
+    if (err) say(err, { error: true });
+    else say(`Later: it is in ${LATER_CHOICES.find(c => c.to === to)?.label ?? 'Plan'} in Plan now.`, { undoId: card.id, undoAction: 'unlater' });
+    await reload();
+  }), [once, say]);
+
+  /** Undo in the toast: a hidden card (Not for me, Seen, nothing) comes back with `restore`; a card Later put in the plan with `unlater`. */
+  const undo = useCallback((id: number, action: 'restore' | 'unlater' = 'restore') => once(`undo${id}`, id, async () => {
     await logClick(id, LABEL.undo);
-    const err = problem(await agendaPost<Reply>('/api/act', { id, action: 'restore' }), 'The card could not be brought back.');
+    const err = problem(await agendaPost<Reply>('/api/act', { id, action }), 'The card could not be brought back.');
     if (err) { say(err, { error: true }); return; }
     say('The card is back.');
     await reload();
@@ -289,6 +302,7 @@ export function useDeskActions(onUndone: (id: number) => void) {
 
   return {
     toast, launch, feedback, busyIds, mode, texts, notices, setMode, setText,
+    laterFor, toggleLater, closeLater, later,
     act, undo, focus, openLaunch, startRun, closeLaunch, addIdea, collect, openFeedback, closeFeedback, sendFeedback,
     approve, saveDraft, cancelEdit, reply, openChat, copy, timeOf, setTime, logTime,
   };

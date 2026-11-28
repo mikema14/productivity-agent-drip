@@ -179,7 +179,7 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 | A1 | Karty čekající na Marka z Easy8, Teams a mailu, klient první | stěhuje se: pohled `Waiting on you` do panelu (C5) | `deskLogic.test › sorts the Waiting view into Client, Other, Running`; `AgendaDesk.test › shows the views with counts, the three groups` |
 | A2 | Navržený krok jménem z Process Map a `Other step` | zůstává | `AgendaDesk.actions.test › Esc closes the panel; S opens the other step (alt: true)` |
 | A3 | `Seen, nothing` | zůstává | `AgendaDesk.actions.test › every key action adds exactly one /api/click`; `⌫ then Undo …` |
-| A4 | `Snooze` a `Not for me` | `Not for me` zůstává; `Snooze` se stěhuje do Later (C3, C10) | `AgendaDesk.actions.test › ⌫ then Undo sends act dismiss and act restore`; `every key action adds exactly one /api/click` (H = Snooze) |
+| A4 | `Snooze` a `Not for me` | `Not for me` zůstává; `Snooze` nahradil `Later` (C3, klávesa H, pak 1 Today · 2 This week · 3 Backlog; Undo = `unlater`); pohled Later přijde v C10 | `AgendaDesk.actions.test › ⌫ then Undo sends act dismiss and act restore`; `Later (C3): H opens the choice…`; `test_later.py` (13) |
 | A5 | Náhled spuštění: celé zadání, složka, nástroje | zůstává | `AgendaDesk.actions.test › Enter opens the panel; after editing the prompt, Enter sends exactly one /api/start`; `without a folder the Run button is disabled` |
 | A6 | Stav „běží“ s živým časem | zůstává | `AgendaDesk.draft.test › a running card shows the live time; a posting card shows its state` |
 | A7 | Stav „session se ptá“, krátká odpověď | zůstává | `AgendaDesk.draft.test › Reply sends /api/start with the exact text of today's page; the question answers the same way`; `deskLogic.test › replyPrompt` |

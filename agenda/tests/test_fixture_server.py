@@ -139,6 +139,17 @@ class FixtureServer(unittest.TestCase):
         self.assertEqual(code, 400)
         fs.PROMOTED.clear()
 
+    def test_c3_later_and_unlater(self):
+        code, _ = self.post("/api/act", {"id": 9001, "action": "later"})                  # a column is needed
+        self.assertEqual(code, 400)
+        code, r = self.post("/api/act", {"id": 9001, "action": "later", "to": "this_week"})
+        self.assertEqual((code, r["ok"]), (200, True))
+        self.assertNotIn(9001, [c["id"] for c in self.get("/api/now")["cards"]])
+        code, r = self.post("/api/act", {"id": 9001, "action": "unlater"})
+        self.assertEqual((code, r["ok"]), (200, True))
+        self.assertIn(9001, [c["id"] for c in self.get("/api/now")["cards"]])
+        self.assertFalse(self.post("/api/act", {"id": 9001, "action": "unlater"})[1]["ok"])  # nothing to take back
+
     def test_c0_later_focus_and_history_additions(self):
         d = self.get("/api/now")
         later = d["later"]                                                  # 2 deferred cards, each with a plan item

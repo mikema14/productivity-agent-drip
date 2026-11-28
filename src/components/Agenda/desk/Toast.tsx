@@ -6,13 +6,15 @@ export interface ToastState {
   error?: boolean;
   /** Card id to bring back with "Undo". */
   undoId?: number;
+  /** What Undo asks the server: `restore` (default) takes back a hidden card, `unlater` a card Later put in the plan. */
+  undoAction?: 'restore' | 'unlater';
   /** Time was logged: offer "Open Review". */
   review?: boolean;
 }
 
 interface Props {
   toast: ToastState | null;
-  onUndo: (id: number) => void;
+  onUndo: (id: number, action?: 'restore' | 'unlater') => void;
   onReview?: () => void;
 }
 
@@ -23,7 +25,7 @@ export default function Toast({ toast, onUndo, onReview }: Props) {
     <div className={`ad-toast${toast.error ? ' err' : ''}`} role={toast.error ? 'alert' : 'status'}>
       <span className="t">{toast.message}</span>
       {toast.undoId !== undefined ? (
-        <button type="button" className="ad-btn" onClick={() => onUndo(toast.undoId as number)}>{LABEL.undo}</button>
+        <button type="button" className="ad-btn" onClick={() => onUndo(toast.undoId as number, toast.undoAction)}>{LABEL.undo}</button>
       ) : null}
       {toast.review && onReview ? (
         <button type="button" className="ad-btn" data-key="G R" onClick={onReview}>{LABEL.openReview}</button>

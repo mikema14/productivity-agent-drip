@@ -35,12 +35,13 @@ PORT = int(os.environ.get("DRIP_AGENDA_FIXTURE_PORT", "8799"))
 REAL_PORT = 8766
 DATA_FILE = Path(os.environ.get("DRIP_FIXTURE_DATA", HERE / "fixtures" / "fixture_agenda.json"))
 POSTS_LOG = Path(os.environ.get("DRIP_FIXTURE_POSTS_LOG", HERE / "posts.log"))
-ACT_ACTIONS = ("dismiss", "snooze", "retry", "notime", "done", "promote", "seen", "restore")
+ACT_ACTIONS = ("dismiss", "snooze", "retry", "notime", "done", "promote", "seen", "restore", "later", "unlater")
+PLAN_COLUMNS = ("today", "this_week", "backlog")
 log_lock = threading.Lock()
 # Stateful answers (M3): act/start change what /api/now returns until the server restarts, so Undo can be tried.
 # card id -> new state ("dismissed" / "snoozed" hide the card, "running" shows it under Running).
 OVERRIDES = {}
-OVERRIDE_FOR = {"dismiss": "dismissed", "seen": "dismissed", "snooze": "snoozed"}
+OVERRIDE_FOR = {"dismiss": "dismissed", "seen": "dismissed", "snooze": "snoozed", "later": "snoozed"}
 # M4: Edit and Save (/api/draft) changes the draft text until the server restarts; the hash follows the text.
 DRAFT_EDITS = {}
 # M6: "To card" (/api/act promote) moves an info item into the cards as a new card, until restart.
@@ -329,9 +330,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": False, "error": "unknown action"}, 400)
         if path == "/api/act":
             action = body["action"]
+            if action == "later" and body.get("to") not in PLAN_COLUMNS:  # C3: like the real server, a column is needed
+                return self._json({"ok": False, "error": "Later needs a column: today, this_week or backlog."}, 400)
+            if action == "unlater" and OVERRIDES.get(item) != "snoozed":
+                return self._json({"ok": False, "error": "the card was not put in the plan by Later"})
             if action in OVERRIDE_FOR:
                 OVERRIDES[item] = OVERRIDE_FOR[action]
-            elif action == "restore":
+            elif action in ("restore", "unlater"):
                 OVERRIDES.pop(item, None)
             elif action == "promote":
                 if item not in {c["id"] for c in load()["info"]}:

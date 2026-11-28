@@ -18,6 +18,8 @@ const WAITING_STATES = ['new', 'waiting', 'stuck', 'approve_failed'];
 
 export const VIEW_LABEL: Record<DeskView, string> = { waiting: 'Waiting on you', running: 'Running', log: 'Log time', info: 'For info' };
 
+const PLAN_WORD: Record<string, string> = { today: 'Today', this_week: 'This week', backlog: 'Backlog' };
+
 export const SOURCE_LABEL: Record<AgendaCard['source'], string> = { easy8: 'Easy8', teams: 'Teams', mail: 'Mail', idea: 'Idea' };
 export const SOURCE_LETTER: Record<AgendaCard['source'], string> = { easy8: 'E', teams: 'T', mail: 'M', idea: 'I' };
 
@@ -150,7 +152,9 @@ export function cardStatus(c: AgendaCard): CardStatus {
     case 'done': return { dot: 'done', label: c.source === 'teams' ? 'Sent in Teams' : 'Done', tone: 'gr' };
     case 'answered': return { dot: 'done', label: 'You answered', tone: 'plain' };
     case 'dismissed': return { dot: 'info', label: 'Not for me', tone: 'plain' };
-    case 'snoozed': return { dot: 'info', label: 'Snoozed until tomorrow', tone: 'plain' };
+    case 'snoozed': return c.plan
+      ? { dot: 'info', label: `Later, in ${PLAN_WORD[c.plan.column] ?? 'Plan'}`, tone: 'plain' }
+      : { dot: 'info', label: 'Snoozed until tomorrow', tone: 'plain' };
     default: return { dot: 'done', label: String(c.state).replace(/_/g, ' ').replace(/^./, ch => ch.toUpperCase()), tone: 'plain' };
   }
 }

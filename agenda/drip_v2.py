@@ -11,6 +11,8 @@ Errors print {"ok": false, "error": "..."} and exit non-zero.
   act --item ID --action dismiss|snooze|start|running|done|notime|promote|stuck|retry|waiting|seen|feedback
       [--session-id S] [--text T] [--check]   (--check: only say whether it is allowed now)        (feedback without --item = panel-level note)
   link --item ID --kind plan_item|focus_session|time_entry --ref R [--detail JSON]   one row in agenda_links, never twice
+  act --action later --to today|this_week|backlog [--list-id L]   Whole Drip C3: the card becomes a plan item (via drip_plan.py)
+  act --action unlater                   Undo of the latest Later: the card is back, the item it made is removed / moved back
   draft --item ID --text-file F [--assignee-id N --assignee-name S] [--status-id N --status-name S]
   approve --item ID --draft-hash H       post the draft to Easy8 exactly once (marker + read-back)
   time --item ID --minutes N --comment T [--task ID] [--billable 0|1]   via drip-plan/drip_log.py apply
@@ -45,6 +47,9 @@ DATA = Path(os.environ.get("DRIP_AGENDA_DATA") or Path.home() / "Library/Applica
 DRAFTS = Path(os.environ.get("DRIP_AGENDA_DRAFTS") or WORK_ROOT / "Drip/productivity-agent-drip/agenda/data/drafts")
 FEEDBACK_FILE = WORK_ROOT / "Drip/Drip v2 - zpětná vazba.md"
 DRIP_LOG = WORK_ROOT / "Drip/productivity-agent-drip/drip-plan/drip_log.py"
+# Whole Drip C3: Later writes to Drip's plan only through drip_plan.py (like the idea of R57); Drip.app ships only agenda/
+DRIP_PLAN = WORK_ROOT / "Drip/productivity-agent-drip/drip-plan/drip_plan.py"
+PLAN_COLUMNS = ("today", "this_week", "backlog")
 EASY8_URL = "https://es.easy8.com/issues/"
 # The step rules (R49: names and commands from Marek's Process Map, English prompts R50), versioned in the repo.
 # Drip packages only *.py from agenda/, so the installed app reads the repo copy. One file, swappable.
@@ -1568,6 +1573,7 @@ def card_out(conn, r) -> dict:
            "last_time": last_time(conn, r["issue_id"]),
            "state_since": state_since(conn, r)}
     out["focus_minutes_today"], out["focus_sessions_today"] = focus_today(conn, r["id"])
+    out["plan"] = plan_of(conn, r["id"])
     if r["draft_text"] is not None and r["state"] in ("waiting", "approving", "approve_failed"):
         out["draft"] = {"text": r["draft_text"], "hash": r["draft_hash"],
                         "assignee_id": r["draft_assignee_id"], "assignee_name": r["draft_assignee_name"],
@@ -1580,14 +1586,15 @@ def card_out(conn, r) -> dict:
 
 def wake_snoozed(conn):
     today = local_today().isoformat()
-    for r in conn.execute("SELECT * FROM agenda_items WHERE state = 'snoozed' AND snooze_until <= ?",
-                          (today,)).fetchall():
+    for r in conn.execute("SELECT * FROM agenda_items WHERE state = 'snoozed' AND COALESCE(snooze_until, '') != '' "
+                          "AND snooze_until <= ?", (today,)).fetchall():
         back = "waiting" if r["draft_text"] is not None else "new"
         set_state(conn, r, back, {"woke": today})
 
 
 def now_view(conn, cfg: dict) -> dict:
     wake_snoozed(conn)
+    sync_plan(conn)
     q = ",".join("?" * len(CARD_STATES))
     cards = [card_out(conn, r) for r in conn.execute(
         f"SELECT * FROM agenda_items WHERE state IN ({q})", CARD_STATES).fetchall()]
@@ -1643,6 +1650,194 @@ def add_link(conn, item_id, kind, ref, detail=None) -> dict:
     return {"ok": True, "item": item_id, "kind": kind, "ref": ref, "added": cur.rowcount == 1}
 
 
+# ---------- plan (Whole Drip C3) ----------
+
+PLAN_SQL = """SELECT i.id, i.title, i.task_id AS item_task, i."column" AS col, COALESCE(i.completed, 0) AS completed,
+              COALESCE(i.archived, 0) AS archived, l.id AS list_id, l.name AS list_name, l.task_id AS list_task,
+              COALESCE(l.archived, 0) AS list_archived
+              FROM list_items i JOIN lists l ON l.id = i.list_id"""
+
+
+def plan_script() -> Path:
+    return Path(os.environ.get("DRIP_AGENDA_PLAN") or DRIP_PLAN)
+
+
+def plan_state(conn, item_id):
+    """Where the card's plan item stands, newest link first: ("open", row) | ("done", row) | None (every linked item is gone:
+    deleted, removed, or in an archived list). Reads Drip's list tables, never writes them."""
+    for l in conn.execute("SELECT ref FROM agenda_links WHERE item_id = ? AND kind = 'plan_item' ORDER BY id DESC",
+                          (item_id,)).fetchall():
+        row = conn.execute(PLAN_SQL + " WHERE i.id = ?", (l["ref"],)).fetchone()
+        if not row:
+            continue
+        if row["completed"]:
+            return "done", row
+        if not row["archived"] and not row["list_archived"]:
+            return "open", row
+    return None
+
+
+def plan_of(conn, item_id) -> dict | None:
+    """The card's open plan item for /api/now: {item_id, column, title, task_id, list}, else None."""
+    try:
+        st = plan_state(conn, item_id)
+    except sqlite3.OperationalError:  # a scratch DB without Drip's list tables, or before the first init
+        return None
+    if not st or st[0] != "open":
+        return None
+    r = st[1]
+    return {"item_id": r["id"], "column": r["col"], "title": r["title"], "list": r["list_name"],
+            "task_id": int(t) if (t := r["list_task"] or r["item_task"]) and str(t).isdigit() else None}
+
+
+def sync_plan(conn):
+    """Every /api/now: a card Later put in the plan follows its item. Done in the plan -> the card is done (event "done in
+    plan", it asks for time like any done card); item deleted or removed -> the card is back (new, or waiting with a draft),
+    so nothing deferred is ever lost."""
+    try:
+        cards = conn.execute("SELECT * FROM agenda_items WHERE state = 'snoozed' AND COALESCE(snooze_until, '') = ''").fetchall()
+        for r in cards:
+            st = plan_state(conn, r["id"])
+            if st and st[0] == "open":
+                continue
+            if st:
+                set_state(conn, r, "done", {"note": "done in plan", "plan_item": st[1]["id"]}, snooze_until=None)
+            else:
+                set_state(conn, r, "waiting" if r["draft_text"] is not None else "new",
+                          {"note": "plan item gone", "woke": "plan"}, snooze_until=None)
+    except sqlite3.OperationalError:
+        return
+
+
+def plan_run(conn, args: list[str]) -> str:
+    db = conn.execute("PRAGMA database_list").fetchone()["file"]
+    try:
+        p = subprocess.run([sys.executable, str(plan_script()), "--db", db, *args], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise Fail(f"Plan was not changed: drip_plan.py did not run ({e})", 1)
+    if p.returncode != 0:
+        raise Fail("Plan was not changed: " + (p.stderr or p.stdout).strip()[-300:], 1)
+    return p.stdout
+
+
+def plan_target_list(conn, task, list_id) -> sqlite3.Row:
+    """The list a new item goes in: the one bound to the task; else Plan's default list (the one last added to, else the
+    first) when it is not bound to another task (drip_plan.py add refuses that); else the first free list."""
+    lists = conn.execute('SELECT id, name, task_id FROM lists WHERE COALESCE(archived, 0) = 0 '
+                         'ORDER BY "order" ASC, created_at ASC').fetchall()
+    if not lists:
+        raise Fail("Plan was not changed: Drip has no active list", 1)
+    if task is not None:
+        bound = [l for l in lists if l["task_id"] == str(task)]
+        if bound:
+            return bound[0]
+    free = [l for l in lists if not l["task_id"]]
+    first = next((l for l in free if l["id"] == list_id), None)
+    if first or free:
+        return first or free[0]
+    if task is None:  # an idea has no task: add-idea puts it in any list
+        return next((l for l in lists if l["id"] == list_id), lists[0])
+    raise Fail("Plan was not changed: every list logs to another task; make a list without a task first", 1)
+
+
+def later_check(item, action):
+    if item["state"] not in ACT_FROM[action]:
+        raise Fail(f"cannot {action} an item in state {item['state']}", 1, state=item["state"],
+                   message=f"The card is '{STATE_CS.get(item['state'], item['state'])}'; that is not possible with it now.")
+
+
+def plan_put(conn, item, to, list_id) -> dict:
+    """Make sure the card has exactly one open plan item in column `to`; returns {item, created, moved_from, list}."""
+    st = plan_state(conn, item["id"])
+    row = st[1] if st and st[0] == "open" else None
+    task = item["issue_id"]
+    if row is None and task is not None:  # an open item of the same task already is the card's item (risk 1)
+        rows = conn.execute(PLAN_SQL + " WHERE COALESCE(i.completed, 0) = 0 AND COALESCE(i.archived, 0) = 0 "
+                            "AND COALESCE(l.archived, 0) = 0 ORDER BY CASE i.\"column\" WHEN 'today' THEN 0 "
+                            "WHEN 'this_week' THEN 1 ELSE 2 END, i.\"order\"").fetchall()
+        row = next((r for r in rows if (r["list_task"] or r["item_task"]) == str(task)), None)
+    if row is not None:
+        moved = None
+        if row["col"] != to:
+            plan_run(conn, ["move", row["id"], to])
+            moved = row["col"]
+        return {"item": row["id"], "created": False, "moved_from": moved, "list": row["list_name"]}
+    title = " ".join((item["title"] or "").split())[:2000]
+    if task is not None:  # Plan shows the task id as its own pill: "#704221 Export fails" becomes "Export fails"
+        title = re.sub(rf"^#?{task}\s*[:\-–—]?\s*", "", title) or title
+    title = title or (f"Task {task}" if task else "Card")
+    lst = plan_target_list(conn, task, list_id)
+    if task is not None:
+        out = plan_run(conn, ["add", str(task), "--list", lst["name"], "--column", to, "--title", title])
+    else:
+        out = plan_run(conn, ["add-idea", "--title", title, "--list-id", lst["id"], "--column", to])
+    m = re.search(r"ADDED (\S+) ", out)
+    made = conn.execute("SELECT id FROM list_items WHERE list_id = ? AND id LIKE ? ORDER BY created_at DESC",
+                        (lst["id"], (m.group(1) if m else "") + "%")).fetchone()
+    if not m or not made:
+        raise Fail("Plan was not changed: the new item was not found after drip_plan.py added it", 1)
+    return {"item": made["id"], "created": True, "moved_from": None, "list": lst["name"]}
+
+
+def later_act(conn, item_id, action, to=None, list_id=None, check=False) -> dict:
+    """Later (Today / This week / Backlog): the plan item is made or moved through drip_plan.py FIRST (it writes the same
+    file, so no card transaction may be open), then the card sleeps without a date and is joined to the item in one
+    transaction. unlater is Undo of the latest Later."""
+    item = get_item(conn, item_id)
+    later_check(item, action)
+    if action == "later" and to not in PLAN_COLUMNS:
+        raise Fail("later needs --to today|this_week|backlog")
+    if check:
+        return {"ok": True, "item": item_id, "state": item["state"], "allowed": action}
+    if action == "unlater":
+        ev = conn.execute("SELECT * FROM agenda_events WHERE item_id = ? AND kind = 'state' AND to_state = 'snoozed' "
+                          "ORDER BY id DESC LIMIT 1", (item_id,)).fetchone()
+        d = json.loads(ev["detail"] or "{}") if ev else {}
+        if d.get("action") != "later":
+            raise Fail("the card was not put in the plan by Later", 1)
+        ref = d.get("plan_item")
+        if ref and conn.execute(PLAN_SQL + " WHERE i.id = ? AND COALESCE(i.completed, 0) = 0 AND COALESCE(i.archived, 0) = 0",
+                                (ref,)).fetchone():
+            if d.get("created"):
+                plan_run(conn, ["remove", ref])  # archived, never deleted (drip_plan.py reopen brings it back)
+            elif d.get("moved_from"):
+                plan_run(conn, ["move", ref, d["moved_from"]])
+        back = ev["from_state"]
+        if back == "snoozed":
+            back = "waiting" if item["draft_text"] is not None else "new"
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            if d.get("created") and ref:
+                conn.execute("DELETE FROM agenda_links WHERE item_id = ? AND kind = 'plan_item' AND ref = ?", (item_id, ref))
+            set_state(conn, get_item(conn, item_id), back, {"action": "unlater", "plan_item": ref}, snooze_until=None)
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+        return {"ok": True, "item": item_id, "state": back, "from": "snoozed"}
+    put = plan_put(conn, item, to, list_id)
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        fresh = get_item(conn, item_id)
+        later_check(fresh, action)
+        conn.execute("INSERT OR IGNORE INTO agenda_links(item_id, kind, ref, detail, at) VALUES (?,?,?,?,?)",
+                     (item_id, "plan_item", put["item"],
+                      json.dumps({"column": to, "list": put["list"]}, ensure_ascii=False), iso(now_utc())))
+        set_state(conn, fresh, "snoozed", {"action": "later", "to": to, "plan_item": put["item"],
+                                           "created": put["created"], "moved_from": put["moved_from"]}, snooze_until=None)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        if put["created"]:  # the card did not take it: leave no orphan item in the plan
+            try:
+                plan_run(conn, ["remove", put["item"]])
+            except Fail:
+                pass
+        raise
+    return {"ok": True, "item": item_id, "state": "snoozed", "from": item["state"], "to": to, "plan_item": put["item"],
+            "created": put["created"]}
+
+
 # ---------- act / draft ----------
 
 def feedback_file() -> Path:
@@ -1675,10 +1870,13 @@ ACT_FROM = {
     "seen": {"new", "info", "snoozed", "waiting", "stuck", "approve_failed"},
     # Undo of "not for me" / "seen, nothing": only a dismissed card comes back
     "restore": {"dismissed"},
+    # Whole Drip C3: Later puts the card in the plan; unlater (Undo) only takes back a card that Later put there
+    "later": set(OPEN_STATES),
+    "unlater": {"snoozed"},
 }
 ACT_TO = {"dismiss": "dismissed", "snooze": "snoozed", "start": "running", "running": "running",
           "done": "done", "notime": "done", "promote": "new", "stuck": "stuck", "retry": "running", "waiting": "waiting",
-          "seen": "dismissed", "restore": "new"}
+          "seen": "dismissed", "restore": "new", "later": "snoozed", "unlater": "new"}
 
 
 STATE_CS = {"new": "new", "info": "for info", "running": "running", "waiting": "waiting on you",
@@ -1687,7 +1885,7 @@ STATE_CS = {"new": "new", "info": "for info", "running": "running", "waiting": "
             "stuck": "stuck"}
 
 
-def act(conn, item_id, action, session_id=None, text=None, check=False) -> dict:
+def act(conn, item_id, action, session_id=None, text=None, check=False, to=None, list_id=None) -> dict:
     if action == "feedback":
         if not (text or "").strip():
             raise Fail("feedback needs --text")
@@ -1698,6 +1896,8 @@ def act(conn, item_id, action, session_id=None, text=None, check=False) -> dict:
         return {"ok": True, "action": "feedback", "item": item_id}
     if item_id is None:
         raise Fail(f"{action} needs --item")
+    if action in ("later", "unlater"):
+        return later_act(conn, item_id, action, to, list_id, check)
     conn.execute("BEGIN IMMEDIATE")
     try:
         item = get_item(conn, item_id)
@@ -2274,6 +2474,8 @@ def main(argv=None) -> int:
     s.add_argument("--session-id")
     s.add_argument("--text")
     s.add_argument("--check", action="store_true", help="only say whether the action is allowed now; write nothing")
+    s.add_argument("--to", choices=list(PLAN_COLUMNS), help="later: the plan column")
+    s.add_argument("--list-id", help="later: Plan's default list (the one last added to)")
     s = sub.add_parser("link", parents=[common])
     s.add_argument("--item", type=int, required=True)
     s.add_argument("--kind", required=True)
@@ -2367,7 +2569,7 @@ def main(argv=None) -> int:
                 out = {"ok": True, **now_view(conn, cfg)}
                 conn.execute("COMMIT")
             elif a.cmd == "act":
-                out = act(conn, a.item, a.action, a.session_id, a.text, a.check)
+                out = act(conn, a.item, a.action, a.session_id, a.text, a.check, a.to, a.list_id)
             elif a.cmd == "link":
                 out = add_link(conn, a.item, a.kind, a.ref, json.loads(a.detail))
             elif a.cmd == "draft":

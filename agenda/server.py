@@ -1094,8 +1094,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(open_chat(item))
         if p == "/api/act":
             action = body.get("action")
-            if action not in ("dismiss", "snooze", "retry", "notime", "done", "promote", "seen", "restore"):
+            if action not in ("dismiss", "snooze", "retry", "notime", "done", "promote", "seen", "restore", "later", "unlater"):
                 return self._json({"ok": False, "error": "unknown action"}, 400)
+            if action == "later":  # Whole Drip C3: the card becomes a plan item (drip_plan.py, never a direct write)
+                to = body.get("to")
+                if to not in ("today", "this_week", "backlog"):
+                    return self._json({"ok": False, "error": "Later needs a column: today, this_week or backlog."}, 400)
+                args = ["act", "--item", str(item), "--action", "later", "--to", to]
+                lid = stored_add_list()
+                if lid:
+                    args += ["--list-id", lid]
+                return self._json(drip(args, DRIP_AGENDA_PLAN=DRIP_PLAN))
             if action == "retry":  # "Zkusit znovu": a stuck card gets a fresh session (also from an old page)
                 card = find_card(item)
                 if card and card["state"] == "stuck":

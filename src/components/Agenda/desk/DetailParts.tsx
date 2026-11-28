@@ -1,6 +1,6 @@
 import type { AgendaCard, AgendaLogged } from './agendaApi';
 import { SOURCE_LABEL, SOURCE_LETTER, agoText, lastTimeText, messageText } from './deskLogic';
-import { ACT, LABEL, newCardButtons } from './deskActions';
+import { ACT, LABEL, LATER_CHOICES, newCardButtons } from './deskActions';
 import type { DetailActions } from './CardDetail';
 import { clockText, useFocusLook, useRemainingSeconds, useTimerPaused } from './focusLink';
 
@@ -83,9 +83,18 @@ export function DetailNew({ card, actions }: { card: AgendaCard; actions: Detail
       </div>
       <div className="ad-acts sec">
         {b.seen && !b.seenIsMain ? seenBtn(false) : null}
-        {b.snooze ? <button type="button" className="ad-btn ghost" data-key="H" disabled={off} onClick={() => actions.onAct(card, 'snooze')}>{ACT.snooze.label}</button> : null}
+        {b.later ? <button type="button" className="ad-btn ghost" data-key="H" disabled={off} aria-expanded={actions.laterOpenFor === card.id} title="Put it in your plan: Today, This week or Backlog" onClick={() => actions.onLaterOpen(card)}>{LABEL.later}</button> : null}
         {b.dismiss ? <button type="button" className="ad-btn ghost" data-key="⌫" disabled={off} onClick={() => actions.onAct(card, 'dismiss')}>{ACT.dismiss.label}</button> : null}
       </div>
+      {b.later && actions.laterOpenFor === card.id ? (
+        <div className="ad-acts sec" role="group" aria-label="Later: where in your plan">
+          <span className="ad-sub">Later, in Plan:</span>
+          {LATER_CHOICES.map(c => (
+            <button key={c.to} type="button" className="ad-btn" data-key={c.key} disabled={off} onClick={() => actions.onLater(card, c.to)}>{c.label}</button>
+          ))}
+          <button type="button" className="ad-btn ghost" data-key="Esc" onClick={actions.onLaterClose}>{LABEL.cancel}</button>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -119,6 +128,7 @@ export function PropsColumn({ card, folder }: { card: AgendaCard; folder: string
       {card.client && card.folder_label ? <div><div className="k">Client</div><div className="v"><span className="ad-tag cl">{card.folder_label}</span></div></div> : null}
       {folder ? <div><div className="k">Folder</div><div className="v ad-id">{folder}</div></div> : null}
       {last ? <div><div className="k">Last time on this task</div><div className="v">{last}</div></div> : null}
+      {card.plan ? <div><div className="k">In your plan</div><div className="v">{LATER_CHOICES.find(c => c.to === card.plan?.column)?.label ?? card.plan.column}{card.plan.list ? ` · ${card.plan.list}` : ''}</div></div> : null}
       {card.focus_minutes_today ? <div><div className="k">Focus today</div><div className="v">{card.focus_minutes_today} min{card.focus_sessions_today && card.focus_sessions_today > 1 ? ` · ${card.focus_sessions_today} sessions` : ''}</div></div> : null}
       {card.url ? <div><div className="k">Link</div><div className="v"><a href={card.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--b-acc-tx)' }}>Open the source</a></div></div> : null}
     </aside>
