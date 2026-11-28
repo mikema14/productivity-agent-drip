@@ -164,8 +164,12 @@ COLLECT_PROMPT = """You are the Drip v2 collector. Only call tools, never answer
 2. {M}outlook_email_search with sender "es@easy8.com", afterDateTime "{C}", limit 25.
 3. {M}chat_message_search with query "*", afterDateTime "{C}", limit 25, offset 0. If the result has a nextOffset, call it again with that offset (at most 5 more pages).
 4. {M}teams_list_chats with limit 25.
+5. {M}outlook_email_search with recipient "{ME}", query "NOT from:es@easy8.com", afterDateTime "{H}", limit 25, offset 0. If the result has a nextOffset, call it again with that offset (at most 2 more pages).
+6. {M}outlook_email_search with folderName "Sent Items", afterDateTime "{H}", limit 25.
 For every mail from step 2 whose summary has no "/issues/<number>" link, call {M}read_resource with its uri (at most 10).
 Then reply only DONE."""
+MAIL_ME = "Marek.Mikesz@easysoftware.com"
+MAIL_HOURS = 72  # mail that waits on Marek: the last 72 h (R46)
 
 
 def collect() -> dict:
@@ -183,7 +187,8 @@ def collect() -> dict:
             {"type": "command", "command": f"python3 '{HOOK}'"}]}]}}
         tools = [f"{EASY8_MCP}easy8_issues_list", f"{M365}outlook_email_search", f"{M365}chat_message_search",
                  f"{M365}teams_list_chats", f"{M365}read_resource"]
-        prompt = COLLECT_PROMPT.format(E=EASY8_MCP, M=M365, C=cursor)
+        prompt = COLLECT_PROMPT.format(E=EASY8_MCP, M=M365, C=cursor, ME=MAIL_ME,
+                                       H=iso(utcnow() - timedelta(hours=MAIL_HOURS)))
         # A good run takes ~20 s; a run that hangs (seen 28 Nov: no tool call in 10 min) is cut after 4 min
         # and tried once more, so new cards are at most ~8 min late instead of 25.
         for attempt in (1, 2):
@@ -217,7 +222,14 @@ def collect() -> dict:
                     upd = str(i.get("updated_on") or "").replace(" UTC", "Z").replace(" ", "T")
                     if not upd or upd >= cursor[:19]:
                         issue_ids.append(int(i["id"]))
-        for c in by("outlook_email_search") + by("read_resource"):
+        searches_mail = by("outlook_email_search")
+        notif = [c for c in searches_mail if str((c.get("input") or {}).get("sender") or "").lower() == "es@easy8.com"]
+        inbox = [c for c in searches_mail if (c.get("input") or {}).get("recipient")]
+        sent = [c for c in searches_mail if str((c.get("input") or {}).get("folderName") or "").lower() == "sent items"]
+        mails = lambda cs: [o for c in cs for o in json_pieces(c.get("response"))
+                            if isinstance(o, dict) and o.get("id") and "subject" in o]
+        mail_messages, mail_sent = mails(inbox), mails(sent)
+        for c in notif + by("read_resource"):
             blob = json.dumps(c.get("response"))
             if "reaction has been added" in blob.lower():
                 continue
@@ -245,9 +257,12 @@ def collect() -> dict:
             teams_msgs += [o for o in json_pieces(c.get("response")) if isinstance(o, dict) and "chatId" in o]
         for c in by("teams_list_chats"):
             teams_chats += [o for o in json_pieces(c.get("response")) if isinstance(o, dict)]
+        if not inbox:
+            errors.append("Mail: pošta se nenačetla")
         payload = {"fetched_at": started, "cursor": cursor, "easy8_issues": easy8_issues,
                    "teams_messages": teams_msgs, "teams_chats": teams_chats,
-                   "sources_ok": {"easy8": bool(lists), "teams": bool(searches)}}
+                   "mail_messages": mail_messages, "mail_sent": mail_sent,
+                   "sources_ok": {"easy8": bool(lists), "teams": bool(searches), "mail": bool(inbox)}}
         (cap / "payload.json").write_text(json.dumps(payload))
         res = drip(["ingest"], stdin=json.dumps(payload))
         if res.get("error"):
@@ -255,7 +270,7 @@ def collect() -> dict:
         elif lists and searches:
             st["cursor"] = started
             save_state(st)
-        counts = {"easy8": len(easy8_issues), "teams": len(teams_msgs),
+        counts = {"easy8": len(easy8_issues), "teams": len(teams_msgs), "mail": len(mail_messages),
                   "new_cards": res.get("added", 0), "info": res.get("info", 0)}
         status.update(last_collect=started, last_errors=errors, last_counts=counts)
         return {"ok": not errors, "errors": errors, "counts": counts}

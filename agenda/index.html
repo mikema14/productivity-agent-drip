@@ -207,7 +207,7 @@ function cardHtml(c, kind) {
       <button class="ghost" onclick="act(${id}, 'dismiss', 'Skryto. Napiš zpětnou vazbu, ať se filtr doladí.')">Není pro mě</button></div>`;
   } else if (c.state === 'running' || c.state === 'approving') {
     const s = c.session;
-    h += `<div class="live"><div class="spin"></div><div>${c.state === 'approving' ? 'Vkládám do Easy8…' : `Session ${s ? esc(s.label) : 'startuje'}${s ? ' · ' + esc(s.name || '') : ''}`}</div></div>
+    h += `<div class="live"><div class="spin"></div><div>${c.state === 'approving' ? (c.source === 'mail' ? 'Vytvářím koncept v Outlooku…' : 'Vkládám do Easy8…') : `Session ${s ? esc(s.label) : 'startuje'}${s ? ' · ' + esc(s.name || '') : ''}`}</div></div>
       <div class="actions"><button disabled title="Chat půjde otevřít, až session předá výsledek">Otevřít chat</button></div>`;
   } else if (c.state === 'waiting' || c.state === 'approve_failed') {
     if (c.draft) {
@@ -215,12 +215,13 @@ function cardHtml(c, kind) {
       if (o.edit) h += `<textarea id="edit-${id}">${esc(d.text)}</textarea>`;
       else h += `<div class="draft">${esc(d.text)}</div>`;
       const extra = [d.assignee_name && `řešitel → ${d.assignee_name}`, d.status_name && `stav → ${d.status_name}`].filter(Boolean);
-      h += `<div class="draft-meta">Komentář do Easy8${c.task_id ? ' ' + esc(c.task_id) : ''}${extra.length ? ' · ' + esc(extra.join(' · ')) : ' · řešitel a stav se nemění'}</div>`;
+      h += c.source === 'mail' ? `<div class="draft-meta">Odpověď na mail · Schválit z ní udělá koncept v Outlooku, nic se neodešle</div>`
+        : `<div class="draft-meta">Komentář do Easy8${c.task_id ? ' ' + esc(c.task_id) : ''}${extra.length ? ' · ' + esc(extra.join(' · ')) : ' · řešitel a stav se nemění'}</div>`;
       if (c.state === 'approve_failed' && c.reason) h += `<div class="reason">Vložení se nepovedlo: ${esc(c.reason)}</div>`;
       if (o.redo) h += `<div class="inline"><input type="text" id="redo-${id}" placeholder="Co má session změnit… (Enter pošle)" onkeydown="if(event.key==='Enter')redo(${id})"><button onclick="redo(${id})">Přepracovat</button></div>`;
       h += `<div class="actions">
         ${o.edit ? `<button class="primary" onclick="saveEdit(${id})">Uložit úpravu</button><button class="ghost" onclick="toggle(${id}, 'edit')">Zrušit</button>`
-                 : `<button class="green" ${busy ? 'disabled' : ''} onclick="approve(${id}, '${d.hash}')">${busy ? 'Vkládám…' : 'Schválit a vložit do Easy8'}</button>
+                 : `<button class="green" ${busy ? 'disabled' : ''} onclick="approve(${id}, '${d.hash}')">${busy ? (c.source === 'mail' ? 'Vytvářím koncept…' : 'Vkládám…') : (c.source === 'mail' ? 'Schválit a vytvořit koncept v Outlooku' : 'Schválit a vložit do Easy8')}</button>
                     <button onclick="toggle(${id}, 'edit')">Upravit</button>
                     <button onclick="toggle(${id}, 'redo')">Odpovědět vlastními slovy</button>`}
         <span class="spacer"></span>
@@ -238,7 +239,10 @@ function cardHtml(c, kind) {
       <span class="spacer"></span><button class="ghost" onclick="act(${id}, 'dismiss', 'Skryto')">Ignorovat</button></div>`;
   }
   if (kind === 'log') {
-    h += `<div class="timeq">${c.state === 'approved' ? 'Vloženo do Easy8. ' : ''}Kolik času to stálo? Jde do Review v Dripu, do Easy8 nic.</div>
+    const done = c.state !== 'approved' ? '' : c.source === 'mail'
+      ? `Koncept je v Outlooku${c.out_link ? ` (<a href="${esc(c.out_link)}" target="_blank" rel="noopener">otevřít</a>)` : ''}, odeslání je na tobě. `
+      : 'Vloženo do Easy8. ';
+    h += `<div class="timeq">${done}Kolik času to stálo? Jde do Review v Dripu, do Easy8 nic.</div>
       <div class="actions"><div class="seg">
         <button ${busy ? 'disabled' : ''} onclick="logTime(${id}, 30)">30 min</button>
         <button ${busy ? 'disabled' : ''} onclick="logTime(${id}, 45)">45 min</button>
@@ -322,13 +326,13 @@ function render() {
   const n = wait.length, s = data.sources || {}, srv = data.server || {};
   document.getElementById('sub').innerHTML = `<span class="count">${n} ${n === 1 ? 'čeká' : n >= 2 && n <= 4 ? 'čekají' : 'čeká'} na tebe</span>
     ${run.length ? `<span class="dot"></span><span>${run.length} běží</span>` : ''}
-    <span class="dot"></span><span>Easy8 ${ago(s.easy8 && s.easy8.fetched_at)}</span><span class="dot"></span><span>Teams ${ago(s.teams && s.teams.fetched_at)}</span>`;
+    <span class="dot"></span><span>Easy8 ${ago(s.easy8 && s.easy8.fetched_at)}</span><span class="dot"></span><span>Teams ${ago(s.teams && s.teams.fetched_at)}</span><span class="dot"></span><span>Mail ${ago(s.mail && s.mail.fetched_at)}</span>`;
   document.getElementById('errline').textContent = (srv.last_errors || []).length ? 'Načítání: ' + srv.last_errors.join(' · ') : (srv.notice || '');
   const rb = document.getElementById('refresh');
   rb.innerHTML = srv.collecting ? '<span class="spin"></span>Načítám…' : 'Načíst'; rb.disabled = !!srv.collecting;
   let h = '';
   h += `<section><h2>Čeká na tebe <span class="n">${wait.length}</span></h2><div class="cards">${wait.length ? wait.map(c => cardHtml(c)).join('') :
-    '<div class="empty"><div class="big">Nic nečeká</div>Nové věci z Easy8 a Teams se načtou každých 15 minut.</div>'}</div></section>`;
+    '<div class="empty"><div class="big">Nic nečeká</div>Nové věci z Easy8, Teams a pošty se načtou každých 15 minut.</div>'}</div></section>`;
   if (run.length) h += `<section><h2>Běží <span class="n">${run.length}</span></h2><div class="cards">${run.map(c => cardHtml(c)).join('')}</div></section>`;
   const logged = data.logged || [];
   if (log.length || logged.length) h += `<section><h2>Zapsat čas <span class="n">${log.length}</span></h2><div class="cards">${log.map(c => cardHtml(c, 'log')).join('')}
@@ -363,7 +367,7 @@ async function once(key, fn) { if (ui.inflight[key]) return; ui.inflight[key] = 
 async function act(id, action, msg) { return once('act' + id, async () => { const r = await api('/api/act', { id, action }); r.error ? toast(r.message || r.error, true) : toast(msg); await load(true); }); }
 async function approve(id, hash) {
   await busyDo(id, async () => { const r = await api('/api/approve', { id, hash });
-    if (r.ok) { toast('Vloženo do Easy8. Karta je teď dole v „Zapsat čas“.'); ui.focus = id; } else toast('Neschváleno: ' + (r.reason || r.error), true); });
+    if (r.ok) { toast(r.link !== undefined ? 'Koncept je v Outlooku, nic se neodeslalo. Karta je dole v „Zapsat čas“.' : 'Vloženo do Easy8. Karta je teď dole v „Zapsat čas“.'); ui.focus = id; } else toast('Neschváleno: ' + (r.reason || r.error), true); });
 }
 async function saveEdit(id) {
   if (ui.inflight['edit' + id]) return; ui.inflight['edit' + id] = true;
@@ -391,7 +395,7 @@ async function logTime(id, minutes) {
     r.ok ? toast(`Zapsáno do Review v Dripu: ${minutes} min. Do Easy8 nic neodešlo.`) : toast(r.error, true); });
 }
 async function openChat(id) { return once('open' + id, async () => { const r = await api('/api/open', { id }); r.ok ? toast('Chat se otevírá v Claude aplikaci.') : toast(r.error, true); }); }
-async function collect() { if (ui.inflight.collect) return; ui.inflight.collect = true; setTimeout(() => delete ui.inflight.collect, 3000); const r = await api('/api/collect', {}); r.ok ? toast('Načítám Easy8 a Teams…') : toast(r.error, true); setTimeout(load, 800); }
+async function collect() { if (ui.inflight.collect) return; ui.inflight.collect = true; setTimeout(() => delete ui.inflight.collect, 3000); const r = await api('/api/collect', {}); r.ok ? toast('Načítám Easy8, Teams a poštu…') : toast(r.error, true); setTimeout(load, 800); }
 // Every click is written with its time (R37 „používáš to“): card clicks carry the card id, the rest none.
 document.addEventListener('click', e => {
   const t = e.target.closest && e.target.closest('button, a, summary'); if (!t) return;

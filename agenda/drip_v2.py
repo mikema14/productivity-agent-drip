@@ -173,6 +173,10 @@ def ensure_schema(conn) -> list[str]:
         if name not in have:
             conn.execute(ddl)
             created.append(name)
+    have_cols = {r[1] for r in conn.execute("PRAGMA table_info(agenda_items)")}
+    for col in ("mail_id", "out_link"):  # added 28 Nov for mail cards (R46); additive, agenda_items only
+        if col not in have_cols:
+            conn.execute(f"ALTER TABLE agenda_items ADD COLUMN {col} TEXT")
     for ddl in INDEXES:
         conn.execute(ddl)
     return created
@@ -273,6 +277,11 @@ def classify(ev: dict, cfg: dict) -> tuple[str | None, str]:
             return ("card", "question in a thread you wrote in") if asks(text) \
                 else ("info", "comment in a thread you wrote in")
         return None, "not for Marek"
+    if ev["source"] == "mail":
+        if ev.get("automated"):
+            return None, ev["automated"]
+        return ("card", "mail from a person that asks you") if asks(f"{ev.get('title') or ''} {text}") \
+            else ("info", "mail from a person")
     # teams
     if not text:
         return None, "empty"
@@ -595,6 +604,58 @@ def teams_event(m: dict, chats: dict, cfg: dict) -> dict | None:
             "drip_marker": False}
 
 
+MAREK_MAILS = ("marek.mikesz@easysoftware.com", "marek.mikesz@easy8.com")
+# Mail that is not from a person (R46): newsletters, automations, notifications, calendar answers. Easy8's own
+# notifications (es@easy8.com) keep serving task changes only, through the Easy8 path.
+AUTO_LOCAL = re.compile(r"^(no-?reply|do-?not-?reply|donotreply|notifications?|notify|mailer(-daemon)?|postmaster|"
+                        r"bounces?|newsletters?|news|marketing|info|hello|team|updates?|alerts?|help|support|"
+                        r"assistant|calendar|bot|digest|gitlab|github|jira|es)([._+-].*)?$", re.I)
+AUTO_DOMAIN = re.compile(r"(^|\.)(mail|email|e|em|news|newsletter|info|marketing|notify|notifications|bounce|go|"
+                         r"mailer|campaign|mc|sendgrid|mailchimp)\.|(^|\.)(leexi\.ai|github\.com|linkedin\.com|"
+                         r"atlassian\.net|google\.com|microsoft\.com|teams\.mail\.microsoft|bitwarden\.com)$", re.I)
+AUTO_NAME = re.compile(r"\bbot\b|\balert\b|\(@|no-?reply|newsletter|notification", re.I)
+AUTO_SUBJECT = re.compile(r"^(accepted|declined|tentative|canceled|cancelled|updated invitation|invitation|"
+                          r"notification|automatic reply|out of office|undeliverable|delivery status|přijato|odmítnuto|"
+                          r"automatická odpověď)\b|^\[test - would go to", re.I)
+AUTO_BODY = re.compile(r"unsubscribe|odhlásit|odhlášení|view (it )?in (your )?browser|you('|’)re receiving this|"
+                       r"manage (your )?preferences", re.I)
+REPLY_PREFIX = re.compile(r"^\s*((re|fw|fwd|aw|wg|odp|tr|sv|vs)\s*(\[\d+\])?\s*:\s*)+", re.I)
+
+
+def mail_thread(subject: str) -> str:
+    return "mail:" + " ".join(REPLY_PREFIX.sub("", subject or "").lower().split())
+
+
+def mail_event(m: dict, cfg: dict) -> dict | None:
+    """One Outlook message (outlook_email_search result) as an event. Marek's own sent mail closes the thread."""
+    if not m.get("id") or not (m.get("sender") or "").strip():
+        return None
+    sender = (m.get("sender") or "").strip().lower()
+    name = m.get("senderName") or ""
+    subject = m.get("subject") or ""
+    text = " ".join(str(m.get("summary") or "").split())
+    local, _, domain = sender.partition("@")
+    from_marek = sender in MAREK_MAILS or sender.startswith("/o=")
+    auto = None
+    if not from_marek:
+        if sender in [s.lower() for s in cfg.get("mail_ignore_senders", [])] or AUTO_LOCAL.match(local) \
+                or AUTO_DOMAIN.search(domain):
+            auto = "automated sender"
+        elif AUTO_NAME.search(name):
+            auto = "automated sender name"
+        elif AUTO_SUBJECT.search(subject):
+            auto = "calendar or automatic mail"
+        elif AUTO_BODY.search(text):
+            auto = "newsletter"
+    linked = [int(x) for x in re.findall(r"(?:issues/|#)(\d{6})\b", f"{subject} {text}")]
+    who = f"{name} <{sender}>" if name and name.lower() != sender else sender
+    return {"source": "mail", "key": f"mail:{m['id']}", "thread_key": mail_thread(subject), "mail_id": m["id"],
+            "at": parse_time(m.get("receivedDateTime") or m.get("sentDateTime")), "who": who, "text": text,
+            "title": subject or "(bez předmětu)", "url": m.get("webLink"), "from_marek": from_marek,
+            "automated": auto, "sender_domain": domain, "linked_issue_ids": linked, "drip_marker": False,
+            "mentions_marek": False}
+
+
 def normalise(payload: dict, cfg: dict, users: dict | None = None) -> list[dict]:
     chats = {c["id"]: c for c in payload.get("teams_chats") or [] if isinstance(c, dict) and c.get("id")}
     for u in payload.get("easy8_users") or []:
@@ -610,6 +671,12 @@ def normalise(payload: dict, cfg: dict, users: dict | None = None) -> list[dict]
     for m in payload.get("teams_messages") or payload.get("teams") or []:
         ev = teams_event(m, chats, cfg) if isinstance(m, dict) else None
         if ev:
+            events.append(ev)
+    seen_mail = set()
+    for m in (payload.get("mail_messages") or []) + (payload.get("mail_sent") or []):
+        ev = mail_event(m, cfg) if isinstance(m, dict) else None
+        if ev and ev["key"] not in seen_mail:
+            seen_mail.add(ev["key"])
             events.append(ev)
     far_past = datetime(1970, 1, 1, tzinfo=timezone.utc)
     events.sort(key=lambda e: e["at"] or far_past)
@@ -661,6 +728,8 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
             fields = {"who": ev["who"], "snippet": snippet(ev["text"]), "url": ev["url"],
                       "urgency": max(urg, open_item["urgency"]), "merged_keys": json.dumps(merged),
                       "last_event_at": at_s, "updated_at": stamp}
+            if ev.get("mail_id"):  # a newer mail in the thread: the reply goes to the newest one
+                fields["mail_id"] = ev["mail_id"]
             to_state = open_item["state"]
             if kind == "card" and open_item["state"] in ("info", "snoozed"):
                 to_state = "new"
@@ -674,18 +743,19 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
         cur = conn.execute(
             """INSERT INTO agenda_items (key, source, thread_key, state, title, who, snippet, url,
                issue_id, parent_id, project_id, chat_id, folder, client, urgency, trigger,
-               suggested_step, alt_step, event_at, last_event_at, created_at, updated_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               suggested_step, alt_step, event_at, last_event_at, created_at, updated_at, mail_id)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (ev["key"], ev["source"], ev["thread_key"], state, ev["title"], ev["who"], snippet(ev["text"]),
              ev["url"], ev.get("issue_id"), ev.get("parent_id"), ev.get("project_id"), ev.get("chat_id"),
              folder, int(is_client_folder(folder)), urg, why, json.dumps(step, ensure_ascii=False) if step else None,
-             json.dumps(alt, ensure_ascii=False), at_s, at_s, stamp, stamp))
+             json.dumps(alt, ensure_ascii=False), at_s, at_s, stamp, stamp, ev.get("mail_id")))
         add_event(conn, cur.lastrowid, None, state, {"key": ev["key"], "reason": why})
         res["added" if state == "new" else "info"].append(cur.lastrowid)
     ok = payload.get("sources_ok")
     sources = meta_get(conn, "sources", {})
     for src, present in (("easy8", "easy8_issues" in payload or "easy8" in payload),
-                         ("teams", "teams_messages" in payload or "teams" in payload)):
+                         ("teams", "teams_messages" in payload or "teams" in payload),
+                         ("mail", "mail_messages" in payload)):
         flag = ok.get(src) if isinstance(ok, dict) else present
         if flag:
             sources[src] = {"fetched_at": iso(fetched)}
@@ -736,6 +806,8 @@ def card_out(conn, r) -> dict:
            "alt_step": json.loads(r["alt_step"]) if r["alt_step"] else None,
            "state": r["state"], "session_id": r["session_id"], "task_id": r["issue_id"],
            "reason": r["reason"], "draft": None, "created_at": r["event_at"] or r["created_at"],
+           "mail_id": r["mail_id"] if "mail_id" in r.keys() else None,
+           "out_link": r["out_link"] if "out_link" in r.keys() else None,
            "last_time": last_time(conn, r["issue_id"])}
     if r["draft_text"] is not None and r["state"] in ("waiting", "approving", "approve_failed"):
         out["draft"] = {"text": r["draft_text"], "hash": r["draft_hash"],
@@ -786,7 +858,8 @@ def now_view(conn, cfg: dict) -> dict:
             "counts": {"waiting": sum(c["state"] in WAITING_STATES for c in cards), "cards": len(cards),
                        "info": len(info), "to_log": len(to_log)},
             "sources": {"easy8": sources.get("easy8", {"fetched_at": None}),
-                        "teams": sources.get("teams", {"fetched_at": None})},
+                        "teams": sources.get("teams", {"fetched_at": None}),
+                        "mail": sources.get("mail", {"fetched_at": None})},
             "cursor": meta_get(conn, "cursor")}
 
 
@@ -1076,8 +1149,132 @@ def finish_approve(conn, item_id, n: int, posted: bool, recovered: bool, now_fie
             "recovered": recovered, "reason": reason}
 
 
+# ---------- approve a mail card: a reply draft in Outlook, nothing sent (R46) ----------
+
+M365 = "mcp__claude_ai_Microsoft_365__"
+REPLY_TOOL = M365 + "outlook_create_reply_draft"
+
+
+def claude_bin() -> str:
+    return os.environ.get("DRIP_V2_CLAUDE_BIN") or str(Path.home() / ".local/bin/claude")
+
+
+BULLET = re.compile(r"^\s*[-*+]\s+")
+NUMBERED = re.compile(r"^\s*\d+[.)]\s+")
+
+
+def md_to_html(md: str) -> str:
+    """The approved draft (Markdown) as the HTML Outlook's reply tool accepts (p, br, strong, em, code, a, ul/ol/li)."""
+    def inline(t: str) -> str:
+        t = html.escape(t, quote=False)
+        t = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", lambda m: f'<a href="{html.escape(m.group(2))}">{m.group(1)}</a>', t)
+        t = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", t)
+        t = re.sub(r"(?<![*\w])\*(?!\s)(.+?)(?<!\s)\*(?![*\w])", r"<em>\1</em>", t)
+        return re.sub(r"`([^`]+)`", r"<code>\1</code>", t)
+    out = []
+    for block in re.split(r"\n\s*\n", (md or "").strip()):
+        lines = [ln for ln in block.splitlines() if ln.strip()]
+        if lines and all(BULLET.match(ln) for ln in lines):
+            out.append("<ul>" + "".join(f"<li>{inline(BULLET.sub('', ln))}</li>" for ln in lines) + "</ul>")
+        elif lines and all(NUMBERED.match(ln) for ln in lines):
+            out.append("<ol>" + "".join(f"<li>{inline(NUMBERED.sub('', ln))}</li>" for ln in lines) + "</ol>")
+        elif lines:
+            out.append("<p>" + "<br>".join(inline(ln) for ln in lines) + "</p>")
+    return "".join(out)
+
+
+def outlook_reply_draft(message_id: str, body_html: str) -> dict:
+    """Create ONE reply draft in Marek's Outlook through Claude's Microsoft 365 connector (the server has no Graph
+    token of its own). Only that tool is allowed; a hook records the call. Returns {ok, id, link, calls, exact}."""
+    import tempfile
+    cap = Path(tempfile.mkdtemp(prefix="reply-", dir=str(DATA)))
+    settings = {"hooks": {"PostToolUse": [{"matcher": "mcp__.*", "hooks": [
+        {"type": "command", "command": f"'{sys.executable}' '{HERE / 'capture_hook.py'}'"}]}]}}
+    prompt = (f"Call {REPLY_TOOL} exactly once with messageId \"{message_id}\", bodyType \"html\" and as body the text "
+              "between the lines BODY START and BODY END, copied character for character. Call no other tool, then "
+              f"reply DONE.\nBODY START\n{body_html}\nBODY END")
+    try:
+        p = subprocess.run([claude_bin(), "-p", prompt, "--model", "sonnet", "--settings", json.dumps(settings),
+                            "--allowedTools", REPLY_TOOL, "--tools", "", "--permission-mode", "dontAsk",
+                            "--output-format", "json", "--no-session-persistence"],
+                           capture_output=True, text=True, timeout=180, env={**os.environ, "DRIP_CAPTURE_DIR": str(cap)})
+        err = "" if p.returncode == 0 else (p.stderr or p.stdout)[-200:]
+    except (OSError, subprocess.TimeoutExpired) as e:
+        err = str(e)
+    calls = []
+    for f in sorted(cap.glob("*.json")):
+        try:
+            c = json.loads(f.read_text())
+        except ValueError:
+            continue
+        if c.get("tool") == REPLY_TOOL:
+            calls.append(c)
+    out = {"ok": False, "calls": len(calls), "error": err or None}
+    if calls:
+        blob = json.dumps(calls[0].get("response"))
+        link = re.search(r'webLink\\?"\s*:\s*\\?"(https://[^"\\]+)', blob)
+        mid = re.search(r'"id\\?"\s*:\s*\\?"([A-Za-z0-9+/=_-]{6,})', blob)
+        sent_body = (calls[0].get("input") or {}).get("body") or ""
+        out.update(ok=bool(link or mid) and "error" not in blob.lower()[:200], link=link.group(1) if link else None,
+                   id=mid.group(1) if mid else None, exact=sent_body.strip() == body_html.strip())
+    return out
+
+
+def approve_mail(conn, item_id, given_hash) -> dict:
+    """Schválit on a mail card: one reply draft in Outlook, sent by nobody. A second click (or a click while the first
+    still runs, serialised by the server's lock) finds the card approved and creates nothing."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        item = get_item(conn, item_id)
+        if item["state"] == "approved":
+            conn.execute("COMMIT")
+            return {"ok": True, "item": item_id, "state": "approved", "already": True, "link": item["out_link"]}
+        if item["state"] == "approving":
+            started = conn.execute("SELECT MAX(at) AS at FROM agenda_events WHERE item_id = ? AND to_state = 'approving'",
+                                   (item_id,)).fetchone()["at"]
+            if started and now_utc() - parse_time(started) < timedelta(minutes=APPROVE_STALE_MIN + 2):
+                conn.execute("COMMIT")
+                return {"ok": False, "item": item_id, "state": "approving", "error": "approval in progress"}
+            reason = ("Nevím jistě, jestli koncept v Outlooku vznikl. Podívej se do Konceptů v Outlooku; "
+                      "Schválit znovu vytvoří další koncept.")
+            set_state(conn, item, "approve_failed", {"reason": reason}, reason=reason)
+            conn.execute("COMMIT")
+            return {"ok": False, "item": item_id, "state": "approve_failed", "reason": reason}
+        if item["state"] not in ("waiting", "approve_failed") or item["draft_text"] is None:
+            raise Fail(f"nothing to approve (state {item['state']})", 1)
+        if given_hash != item["draft_hash"] or draft_hash(item["draft_text"], item["draft_assignee_id"],
+                                                          item["draft_status_id"]) != given_hash:
+            raise Fail("draft changed", 1)
+        if not item["mail_id"]:
+            raise Fail("the card has no mail to reply to", 1)
+        set_state(conn, item, "approving", {"intent": "outlook_reply_draft", "draft_hash": given_hash})
+        conn.execute("COMMIT")
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    res = outlook_reply_draft(item["mail_id"], md_to_html(item["draft_text"]))
+    conn.execute("BEGIN IMMEDIATE")
+    item = get_item(conn, item_id)
+    if res["ok"] and res["calls"] == 1:
+        set_state(conn, item, "approved", {"outlook": res}, reason=None, out_link=res.get("link"))
+        state, reason = "approved", None
+    else:
+        reason = ("Koncept v Outlooku nevznikl: " + (res.get("error") or "konektor nevrátil koncept")) if not res["calls"] \
+            else f"Outlook vrátil {res['calls']} pokusů o koncept; zkontroluj Koncepty v Outlooku."
+        set_state(conn, item, "approve_failed", {"outlook": res}, reason=reason, out_link=res.get("link"))
+        state = "approve_failed"
+    conn.execute("COMMIT")
+    return {"ok": state == "approved", "item": item_id, "state": state, "reason": reason, "link": res.get("link"),
+            "exact": res.get("exact")}
+
+
 def approve(conn, item_id, given_hash, cfg) -> dict:
     pre = get_item(conn, item_id)
+    if pre["source"] == "mail":
+        if pre["draft_text"] and pre["state"] in ("waiting", "approve_failed") and NOT_FOR_EASY8.search(pre["draft_text"]):
+            raise Fail("Koncept ještě obsahuje poznámky pro tebe nebo mezery [?]. Uprav ho, pak schval.", 1)
+        return approve_mail(conn, item_id, given_hash)
     if pre["draft_text"] and pre["state"] in ("waiting", "approve_failed") and NOT_FOR_EASY8.search(pre["draft_text"]):
         raise Fail("Koncept ještě obsahuje poznámky pro tebe nebo mezery [?]. Uprav ho, pak schval.", 1)
     known = known_journals(conn, item_id)
