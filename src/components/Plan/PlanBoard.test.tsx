@@ -222,18 +222,12 @@ describe('PlanBoard — all scope', () => {
     expect(screen.queryByTestId('task-detail')).toBeNull();
   });
 
-  it('subtasks badge opens the checklist; ticking a subtask writes the subtasks JSON', async () => {
-    const { user } = renderBoard();
-    await user.click(screen.getByRole('button', { name: '1/2 Subtasks' }));
-    expect(screen.getByTestId('plan-card-checklist')).toBeInTheDocument();
-    expect(screen.getByText('Sub one')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Mark subtask done: Sub one' }));
-    expect(window.listsAPI.updateListItem).toHaveBeenCalledWith('b1', {
-      subtasks: JSON.stringify([{ id: 's1', title: 'Sub one', completed: true }, { id: 's2', title: 'Sub two', completed: true }]),
-    });
-    // The optimistic store update already shows 2/2; clicking the badge again collapses the checklist
-    await user.click(screen.getByRole('button', { name: '2/2 Subtasks' }));
+  it('an item whose stored data holds subtasks shows no count and no checklist (C1; data kept)', async () => {
+    renderBoard();
+    expect(screen.getByText('Title b1')).toBeInTheDocument();
+    expect(screen.queryByText(/Subtasks/)).toBeNull();
     expect(screen.queryByTestId('plan-card-checklist')).toBeNull();
+    expect(screen.queryByText('Sub one')).toBeNull();
   });
 
   it('moves name their destination: backlog → Today / This week append; today has no Move to Today; none on done cards', async () => {

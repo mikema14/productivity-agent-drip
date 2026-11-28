@@ -24,7 +24,7 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 | N10 | `Up next` pod kartou (klik = `finishEarly` + `startFocus`), `All today →` | zůstává (C6) | `Timer.test › Timer — Up next (running)` (4); `nowLogic.test › upNextRows` |
 | N11 | Řádek `Nudges paused until HH:MM · Resume` | zůstává (C6) | `NowHeader.test` (4); `useNudgePause.test` (3) |
 | N12 | `02 Tasks`: `TaskPicker` (`/`, ↑↓ Enter, číslo úkolu + Enter, `Recent` / `Planned`) | zůstává (C6) | `TaskPicker.test` (16); `Timer.test › Planned picker` (2); `break: / focuses the task search` |
-| N13 | Řádek denního záměru (`IntentionRow`, `SetIntentionModal`) | ruší R65 (C1; tabulka `daily_intentions` zůstane) | dnes: `Timer.test › IntentionRow …`, `Set intention → type → Done`; `SetIntentionModal.test` (5); C1 je vyjmenuje |
+| N13 | Řádek denního záměru (`IntentionRow`, `SetIntentionModal`) | hotovo C1 (R65; tabulka `daily_intentions` zůstala, 18 řádků) | zrušeno C1: `Timer.test` 4 testy (IntentionRow s EDIT, skrytý řádek při běhu, Set intention → Done, přestávka s EDIT) a `SetIntentionModal.test` (5); nové: `Timer.test › ready-empty … no Set intention key` |
 | N14 | Poznámka k session (`Intent`, `intention=` v odkazu `/log`) | zůstává | `Timer.test › running: the INTENT line edits the session note`; `timerStore.test › drip://start-focus duration` |
 | N15 | Slot „Continue previous“ 44 px | zůstává (C6) | `Timer.test › shows the continue-previous CTA in the reserved slot`; `break with a previous session` |
 | N16 | Postranní den: `Timeline | Tasks`, souhrn, `+ Entry`, `Review day →` | zůstává (C6) | `NowAside.test` (3); `Timer.test › aside summary counts sessions…` |
@@ -44,7 +44,7 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 | P5 | `Add a task` (název + úkol Easy8, výběr seznamu) | stěhuje se do Later → Board (C10) | `PlanBoard.test › "Add a task" in all scope (P23)`; `AddItemInline.test` (8) |
 | P6 | Backlog podle stáří, karty z Leexi `from call · <date>` | stěhuje se do Later → Board (C10) | `PlanBoard.test › backlog groups by age`; `boardLogic.test › groupBacklog`, `provenance` |
 | P7 | Řádek kapacity `Xh Ym / 6h focus`, odpracováno na kartách | stěhuje se do Later → Board (C10) | `PlanBoard.test › capacity line counts non-break sessions only`; `boardLogic.test › capacityLine` |
-| P8 | Tažení mezi sloupci, Delete bez potvrzení, `Move to list`, hotovo, podúkoly (otázka A: zůstávají) | stěhuje se do Later → Board (C10) | `PlanBoard.test › drag end …`; `Delete removes without confirm`; `Move to list`; `subtasks badge opens the checklist` |
+| P8 | Tažení mezi sloupci, Delete bez potvrzení, `Move to list`, hotovo, podúkoly (zrušeny C1, viz S10) | stěhuje se do Later → Board (C10) | `PlanBoard.test › drag end …`; `Delete removes without confirm`; `Move to list` |
 | P9 | Datum vstupu do Today (`today_since`), `Carried n×` | zůstává | `todaySince.test` (3); `TodaysThree.test › Carried n× …` |
 | P10 | Záhlaví Plan s týdenním štítkem | stěhuje se do Later → Board (C10) | `PlanHeader.test` (2) |
 | P11 | Položka `Plan` v navigaci | ruší R65 (C10) | `Rail.test › renders Agenda, Now, Plan, Review, Insights, Settings in order` (C5 ho přepíše na `Sidebar.test`) |
@@ -67,8 +67,8 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 | R12 | Schůzky z kalendáře jako návrhy (přijmout, odmítnout) | zůstává (C7; ke čtení i v C9) | `DailyLog.test › checking a proposal that has a task accepts it`; `loads tomorrow's proposals`; `EntryRow.test › a proposal with a task` |
 | R13 | `+ Add entry` (`AddEntryModal`), správce šablon | zůstává (C7) | `DailyLog.test › empty day shows the CTA and opens AddEntryModal`; `Templates opens the manager and + Add entry opens AddEntryModal` |
 | R14 | Sloučené řádky session (badge `2 sessions`) | zůstává (C7) | `DailyLog.test › merged row shows 2 sessions`; `merged delete declined deletes nothing` |
-| R15 | Uzavření dne: `End day`, `EndDayModal`, zámek dne `Day ended`, reflexe | ruší R65 (C1; `shutdown_rituals` zůstane, dřív zamčené dny zůstanou zamčené) | dnes: `CloseDayAside.test` (9), `EndDayModal.test` (3), `DailyLog.test › End day opens the modal`, `locked day hides End day`; C1 je vyjmenuje |
-| R16 | Řádek `Tomorrow · <den>` `Starts with <id> · N meetings · Xh free` | ruší R65 spolu s uzavřením dne (patří do téhož sloupce; plán to výslovně neříká, viz „Otevřené body“) | dnes: `CloseDayAside.test › one tomorrow line`; `DailyLog.test › the aside starts tomorrow …` |
+| R15 | Uzavření dne: `End day`, `EndDayModal`, zámek dne `Day ended`, reflexe | hotovo C1 (R65; `shutdown_rituals` zůstala, 10 řádků; dřív zamčené dny ukazují `Day ended` a uloženou větu) | zrušeno C1: `EndDayModal.test` (3), `CloseDayAside.test` 6 testů, `DailyLog.test › End day opens the modal`; zůstává: `DailyLog.test › locked day hides End day …`, `CloseDayAside.test › locked earlier …` |
+| R16 | Řádek `Tomorrow · <den>` `Starts with <id> · N meetings · Xh free` | hotovo C1 (R65, patří k uzavření dne) | zrušeno C1: `DailyLog.test` 3 testy (načtení zítřka, Calendar unavailable, aside starts tomorrow); nový: `CloseDayAside.test › … no tomorrow line` |
 
 ### Insights
 
@@ -78,7 +78,7 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 | I2 | Měsíční kalendář | ruší R65 (C11) | — |
 | I3 | AI komentář (OpenRouter) | ruší R65 (C11; klíč a model v Settings zůstanou uložené) | — |
 | I4 | Reflexe v Insights | ruší R65 (C11) | — |
-| I5 | Cíle a milníky (`GoalProgressSection`, `GoalsManagement`) | ruší R65 (C1; tabulky `goals`, `milestones` zůstanou) | — (bez uživatele, bez testu) |
+| I5 | Cíle a milníky (`GoalProgressSection`, `GoalsManagement`) | hotovo C1 (R65; tabulky `goals` 1 řádek, `milestones` 3 řádky zůstaly; obrazovky i obě úložiště `goalsStore`, `milestonesStore` smazány) | — (bez testu) |
 | I6 | Položka `Insights` v navigaci | ruší R65 (C11) | `Rail.test` (viz P11) |
 | I7 | Tabulky `weekly_summaries`, `daily_summaries` a čtení Raycastem (`weekly-stats`) | zůstává | **Dluh D4** (ověří se jen `.schema`) |
 
@@ -88,12 +88,14 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 |---|---|---|---|
 | S1 | Easy Project API (adresa, klíč, test spojení) | zůstává (C8 vzhled) | **Dluh D5** (Settings nemá test; C8 bod 5 přidá porovnání klíčů) |
 | S2 | Kalendář (adresa ICS) | zůstává (C8) | Dluh D5 |
-| S3 | Pomodoro: `pomodoroFocus` se používá; krátká a dlouhá přestávka, počet session, zaokrouhlení se jen ukládají (otázka A) | zůstává | Dluh D5 |
+| S3 | Pomodoro: `pomodoroFocus` se používá (čtyři ostatní pole zrušena C1, viz S9) | zůstává | Dluh D5 |
 | S4 | Time Logging: výchozí billable, hranice pracovního dne | zůstává (C8) | `Timer.test › Boundary dialog …` (čtení hranice); uložení Dluh D5 |
 | S5 | AI Insights (klíč a model OpenRouter) | zůstává uložené, po C11 bez účinku | Dluh D5 |
 | S6 | Menu Bar (ikona v liště) | zůstává | `trayMenu.test` (menu); přepínač Dluh D5 |
 | S7 | Session End (překryvné okno), Idle Nudge, Raycast Focus (přepínače) | zůstává | `idleNudge.test › DRIP_TEST_MODE …`; `raycastFocus.test › is disabled when the setting is false`; přepínače Dluh D5 |
-| S8 | Sledování úkolů (`TaskTrackingPreferences`) | ruší R65 (C1; `task_preferences` zůstane) | — |
+| S8 | Sledování úkolů (`TaskTrackingPreferences`) | hotovo C1 (R65; `task_preferences` 2 řádky zůstaly) | — |
+| S9 | Čtyři nefunkční pole v Settings: krátká přestávka, dlouhá přestávka, počet session do dlouhé, zaokrouhlení | hotovo C1 (R66 a; klíče `pomodoroShortBreak` 5, `pomodoroLongBreak` 10, `sessionsUntilLongBreak` 3, `roundingMode` none zůstaly v tabulce `settings`, Settings je už nečte ani nezapisuje) | — (Settings nemá test, Dluh D5) |
+| S10 | Podúkoly u položek plánu (přidání, zaškrtnutí, počet `n/m Subtasks`, rozbalený seznam, v Plan i v seznamu úkolů na Now) | hotovo C1 (R66 a; sloupec `list_items.subtasks` zůstal, 7 řádků s daty) | zrušeno C1: `PlanBoard.test › subtasks badge opens the checklist`; nový: `PlanBoard.test › an item whose stored data holds subtasks shows no count and no checklist` |
 
 ### Upozornění při nečinnosti
 
@@ -138,7 +140,7 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 | X6 | … `search-tasks` | zůstává | Dluh D7 |
 | X7 | … `log-entries` | zůstává | Dluh D7 |
 | X8 | … `weekly-stats` | zůstává | Dluh D7 (a I7) |
-| X9 | … `todays-intentions` | ruší R65 (C1; Raycast zbude se 7 příkazy) | — |
+| X9 | … `todays-intentions` | hotovo C1 (R65; Raycast má 7 příkazů) | — |
 | X10 | `timer_state` v tabulce `settings` pro Raycast (zápis každých 10 ticků, `pendingBreak`) | zůstává | Dluh D7 |
 | X11 | `drip://start-focus?taskId&intention&duration` (1–180 min, jinak se ignoruje) | zůstává | `timerStore.test › drip://start-focus duration` (4 + 7 hodnot) |
 | X12 | `drip://pause`, `resume`, `stop`, `finish-early` | zůstává | **Dluh D8** (rozdělení v `main.ts` `handleDripUrl` a v `onUrlTimerAction` nemá test) |

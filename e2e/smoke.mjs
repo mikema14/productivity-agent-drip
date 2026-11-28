@@ -287,7 +287,7 @@ async function reviewWalk(page, shot) {
   await page.getByRole('heading', { name: 'Review', exact: true }).waitFor();
   await table.waitFor();
   await aside.waitFor();
-  await page.waitForTimeout(800); // day load + tomorrow sync
+  await page.waitForTimeout(800); // day load
   await shot('review-day');
 
   // 2. R1 proof + rule 6; the log key is asserted, never clicked
@@ -411,18 +411,8 @@ async function reviewWalk(page, shot) {
     await waitFor(async () => (await page.getByTestId('review-date').textContent()) === todayLabel, 10_000, 'back to today');
   }
   await filter.getByRole('button', { name: /^To log \d+$/ }).click();
-
-  // 11. End day → modal → Cancel (saveRitual only fires from the modal's End Day key, never clicked)
-  const endDay = aside.getByRole('button', { name: 'End day', exact: true });
-  if (await endDay.count()) {
-    await endDay.click();
-    await page.getByRole('heading', { name: /^End Day - \d{4}-\d{2}-\d{2}$/ }).waitFor();
-    await shot('review-end-day-modal');
-    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await page.getByRole('heading', { name: /^End Day - / }).waitFor({ state: 'hidden' });
-  } else {
-    console.log('[smoke] day is locked (Day ended); skipping review-end-day-modal');
-  }
+  // 11. (C1) End day is gone from the aside: nothing to open, nothing that writes a ritual
+  if (await aside.getByRole('button', { name: 'End day', exact: true }).count()) throw new Error('End day is still on Review');
 }
 
 async function main() {
@@ -501,11 +491,7 @@ async function main() {
         console.warn('[smoke] no recent tasks; skipping now-ready-selected');
       }
 
-      await key(/set intention/i).or(key(/^edit$/i)).first().click();
-      await page.getByText("Today's intentions").waitFor();
-      await shot('now-intention-modal');
-      await page.keyboard.press('Escape');
-      await page.getByText("Today's intentions").waitFor({ state: 'hidden' });
+      if (await key(/set intention/i).count()) throw new Error('Set intention is still on Now');
 
       if (!hasTask) {
         // Need a task to press BEGIN FOCUS; fall back to the previous-session CTA if present.

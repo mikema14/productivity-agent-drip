@@ -61,7 +61,6 @@ export default function PlanBoard({ scope, onNavigate }: PlanBoardProps) {
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const [expandedItemId, setExpandedItemId] = useState<string | null>(null);
-  const [expandedChecklistId, setExpandedChecklistId] = useState<string | null>(null);
   const [openListPickerId, setOpenListPickerId] = useState<string | null>(null);
   const [addingColumn, setAddingColumn] = useState<ListItemColumn | null>(null);
   const [taskNames, setTaskNames] = useState<Record<string, string>>({});
@@ -159,7 +158,6 @@ export default function PlanBoard({ scope, onNavigate }: PlanBoardProps) {
   const actions: TaskCardActions = {
     onToggleComplete: (item) => updateItem(item.id, { completed: item.completed ? 0 : 1 }),
     onToggleExpand: (id) => setExpandedItemId(prev => (prev === id ? null : id)),
-    onToggleChecklist: (id) => setExpandedChecklistId(prev => (prev === id ? null : id)),
     onTogglePicker: (id) => setOpenListPickerId(prev => (prev === id ? null : id)),
     onMoveColumn: (item, target) => moveItem(item.id, target, part.columns[target].open.length),
     onMoveToList: (item, listId) => {
@@ -276,7 +274,6 @@ export default function PlanBoard({ scope, onNavigate }: PlanBoardProps) {
         minutesLabel={item.completed === 1 ? null : minutesFor(item, column)}
         ageBadge={column === 'backlog' && !(scope === 'all' && groupByList) ? ageBadge(item, now) : null}
         expanded={expandedItemId === item.id}
-        checklistOpen={expandedChecklistId === item.id}
         pickerOpen={openListPickerId === item.id}
         draggable={!(item.completed === 1 && completedMode === 'inline')}
         actions={actions}

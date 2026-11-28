@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useListsStore } from '../../stores/listsStore';
 import { resolveTaskNames } from '../../hooks/useTaskName';
 import TaskIdBadge from '../shared/TaskIdBadge';
-import type { ListItemColumn, ListItem, TaskList, Subtask } from '../../types';
+import type { ListItemColumn, ListItem, TaskList } from '../../types';
 
 interface TimerTaskListProps {
   onSelectTask: (taskId: string | null, intention: string) => void;
@@ -22,16 +22,7 @@ export default function TimerTaskList({ onSelectTask }: TimerTaskListProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
 
-  const [expandedItemId, setExpandedItemId] = useState<string | null>(null);
   const [taskNames, setTaskNames] = useState<Record<string, string>>({});
-
-  const getSubtaskCount = (item: ListItem): { done: number; total: number } | null => {
-    try {
-      const subtasks: Subtask[] = JSON.parse(item.subtasks || '[]');
-      if (subtasks.length === 0) return null;
-      return { done: subtasks.filter(s => s.completed).length, total: subtasks.length };
-    } catch { return null; }
-  };
 
   useEffect(() => {
     loadLists();
@@ -200,13 +191,6 @@ export default function TimerTaskList({ onSelectTask }: TimerTaskListProps) {
               {/* Active items */}
               <div className="space-y-1.5">
                 {active.map(item => {
-                  const subtaskCount = getSubtaskCount(item);
-                  const isExpanded = expandedItemId === item.id;
-                  let subtasks: Subtask[] = [];
-                  if (isExpanded) {
-                    try { subtasks = JSON.parse(item.subtasks || '[]'); } catch { /* ignore */ }
-                  }
-
                   return (
                     <div key={item.id}>
                       <button
@@ -234,59 +218,8 @@ export default function TimerTaskList({ onSelectTask }: TimerTaskListProps) {
                           {list.task_id && (
                             <TaskIdBadge taskId={list.task_id} taskName={taskNames[list.task_id] || null} className="text-[10px] text-focus/50" />
                           )}
-                          {subtaskCount && (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setExpandedItemId(isExpanded ? null : item.id);
-                              }}
-                              className="flex items-center gap-1 text-[10px] text-txt-muted hover:text-txt-secondary transition-colors flex-shrink-0"
-                            >
-                              <span>{subtaskCount.done}/{subtaskCount.total}</span>
-                              <svg
-                                width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
-                                className={`transition-transform duration-150 ${isExpanded ? 'rotate-180' : ''}`}
-                              >
-                                <path d="M2 3.5l3 3 3-3" />
-                              </svg>
-                            </button>
-                          )}
                         </div>
                       </button>
-
-                      {/* Expanded subtask list */}
-                      {isExpanded && subtasks.length > 0 && (
-                        <div className="ml-4 mt-1 space-y-0.5">
-                          {subtasks.map(subtask => (
-                            <button
-                              key={subtask.id}
-                              onClick={() => {
-                                const taskId = list.task_id || item.task_id || null;
-                                setSelectedItemId(item.id);
-                                onSelectTask(taskId, subtask.title);
-                              }}
-                              className={`w-full text-left flex items-center gap-2 px-3 py-2 rounded-lg transition-all
-                                ${subtask.completed
-                                  ? 'opacity-40 cursor-default'
-                                  : 'hover:bg-focus/5 active:scale-[0.98]'
-                                }`}
-                            >
-                              <div className={`w-3 h-3 rounded-sm border flex-shrink-0 flex items-center justify-center ${subtask.completed ? 'border-transparent' : 'border-focus/20'}`}
-                                style={subtask.completed ? { backgroundColor: list.color } : undefined}
-                              >
-                                {subtask.completed && (
-                                  <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="white" strokeWidth="1.5" strokeLinecap="round">
-                                    <path d="M1.5 4l2 2 3-3" />
-                                  </svg>
-                                )}
-                              </div>
-                              <span className={`text-xs flex-1 truncate ${subtask.completed ? 'line-through text-txt-muted' : 'text-txt-secondary'}`}>
-                                {subtask.title}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
                     </div>
                   );
                 })}

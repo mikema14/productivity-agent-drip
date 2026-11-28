@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react';
-import TaskTrackingPreferences from './TaskTrackingPreferences';
 
 export default function Settings() {
   const [settings, setSettings] = useState({
@@ -7,11 +6,7 @@ export default function Settings() {
     apiKey: '',
     calendarUrl: '',
     pomodoroFocus: 25,
-    pomodoroShortBreak: 5,
-    pomodoroLongBreak: 10,
-    sessionsUntilLongBreak: 3,
     defaultBillable: true,
-    roundingMode: 'none' as 'none' | '5min' | '15min',
     workdayEndTime: '18:00',
     enableBoundaryCheck: false,
     openRouterApiKey: '',
@@ -36,11 +31,7 @@ export default function Settings() {
       const apiKey = await window.timerAPI.getSettings('apiKey') || '';
       const calendarUrl = await window.timerAPI.getSettings('calendarUrl') || '';
       const pomodoroFocus = parseInt(await window.timerAPI.getSettings('pomodoroFocus') || '25');
-      const pomodoroShortBreak = parseInt(await window.timerAPI.getSettings('pomodoroShortBreak') || '5');
-      const pomodoroLongBreak = parseInt(await window.timerAPI.getSettings('pomodoroLongBreak') || '10');
-      const sessionsUntilLongBreak = parseInt(await window.timerAPI.getSettings('sessionsUntilLongBreak') || '3');
       const defaultBillable = (await window.timerAPI.getSettings('defaultBillable') || 'true') === 'true';
-      const roundingMode = (await window.timerAPI.getSettings('roundingMode') || 'none') as 'none' | '5min' | '15min';
       const workdayEndTime = await window.timerAPI.getSettings('workdayEndTime') || '18:00';
       const enableBoundaryCheck = (await window.timerAPI.getSettings('enableBoundaryCheck') || 'false') === 'true';
       const openRouterApiKey = await window.timerAPI.getSettings('openRouterApiKey') || '';
@@ -55,11 +46,7 @@ export default function Settings() {
         apiKey,
         calendarUrl,
         pomodoroFocus,
-        pomodoroShortBreak,
-        pomodoroLongBreak,
-        sessionsUntilLongBreak,
         defaultBillable,
-        roundingMode,
         workdayEndTime,
         enableBoundaryCheck,
         openRouterApiKey,
@@ -83,11 +70,7 @@ export default function Settings() {
       await window.timerAPI.saveSettings('apiKey', settings.apiKey);
       await window.timerAPI.saveSettings('calendarUrl', settings.calendarUrl);
       await window.timerAPI.saveSettings('pomodoroFocus', settings.pomodoroFocus.toString());
-      await window.timerAPI.saveSettings('pomodoroShortBreak', settings.pomodoroShortBreak.toString());
-      await window.timerAPI.saveSettings('pomodoroLongBreak', settings.pomodoroLongBreak.toString());
-      await window.timerAPI.saveSettings('sessionsUntilLongBreak', settings.sessionsUntilLongBreak.toString());
       await window.timerAPI.saveSettings('defaultBillable', settings.defaultBillable.toString());
-      await window.timerAPI.saveSettings('roundingMode', settings.roundingMode);
       await window.timerAPI.saveSettings('workdayEndTime', settings.workdayEndTime);
       await window.timerAPI.saveSettings('enableBoundaryCheck', settings.enableBoundaryCheck.toString());
       await window.timerAPI.saveSettings('openRouterApiKey', settings.openRouterApiKey);
@@ -251,48 +234,6 @@ export default function Settings() {
                     className="w-full px-4 py-2.5 bg-transparent border border-focus/20 rounded-xl text-txt-primary placeholder-txt-dim focus:outline-none focus:ring-2 focus:ring-focus/30 focus:border-focus/30"
                   />
                 </div>
-
-                <div>
-                  <label className="block uppercase tracking-wider text-xs text-txt-muted mb-2">
-                    Short Break (minutes)
-                  </label>
-                  <input
-                    type="number"
-                    value={settings.pomodoroShortBreak}
-                    onChange={(e) => setSettings({ ...settings, pomodoroShortBreak: parseInt(e.target.value) || 5 })}
-                    min="1"
-                    max="30"
-                    className="w-full px-4 py-2.5 bg-transparent border border-focus/20 rounded-xl text-txt-primary placeholder-txt-dim focus:outline-none focus:ring-2 focus:ring-focus/30 focus:border-focus/30"
-                  />
-                </div>
-
-                <div>
-                  <label className="block uppercase tracking-wider text-xs text-txt-muted mb-2">
-                    Long Break (minutes)
-                  </label>
-                  <input
-                    type="number"
-                    value={settings.pomodoroLongBreak}
-                    onChange={(e) => setSettings({ ...settings, pomodoroLongBreak: parseInt(e.target.value) || 10 })}
-                    min="1"
-                    max="60"
-                    className="w-full px-4 py-2.5 bg-transparent border border-focus/20 rounded-xl text-txt-primary placeholder-txt-dim focus:outline-none focus:ring-2 focus:ring-focus/30 focus:border-focus/30"
-                  />
-                </div>
-
-                <div>
-                  <label className="block uppercase tracking-wider text-xs text-txt-muted mb-2">
-                    Sessions until Long Break
-                  </label>
-                  <input
-                    type="number"
-                    value={settings.sessionsUntilLongBreak}
-                    onChange={(e) => setSettings({ ...settings, sessionsUntilLongBreak: parseInt(e.target.value) || 3 })}
-                    min="1"
-                    max="10"
-                    className="w-full px-4 py-2.5 bg-transparent border border-focus/20 rounded-xl text-txt-primary placeholder-txt-dim focus:outline-none focus:ring-2 focus:ring-focus/30 focus:border-focus/30"
-                  />
-                </div>
               </div>
             </div>
           </section>
@@ -312,21 +253,6 @@ export default function Settings() {
                 <label htmlFor="defaultBillable" className="ml-2 text-sm font-medium text-txt-secondary">
                   Mark entries as billable by default
                 </label>
-              </div>
-
-              <div>
-                <label className="block uppercase tracking-wider text-xs text-txt-muted mb-2">
-                  Time Rounding
-                </label>
-                <select
-                  value={settings.roundingMode}
-                  onChange={(e) => setSettings({ ...settings, roundingMode: e.target.value as any })}
-                  className="w-full px-4 py-2.5 bg-transparent border border-focus/20 rounded-xl text-txt-primary focus:outline-none focus:ring-2 focus:ring-focus/30 focus:border-focus/30"
-                >
-                  <option value="none">No rounding</option>
-                  <option value="5min">Round to nearest 5 minutes</option>
-                  <option value="15min">Round to nearest 15 minutes</option>
-                </select>
               </div>
 
               <div className="pt-4 border-t border-focus/20">
@@ -491,16 +417,6 @@ export default function Settings() {
                 Each focus session starts a matching Raycast Focus session, and pausing, stopping or finishing
                 in Drip ends it. Starting a session replaces any Focus session started in Raycast.
               </p>
-            </div>
-          </section>
-
-          {/* Task Tracking Preferences Section */}
-          <section>
-            <h2 className="text-lg font-display font-semibold text-txt-primary mb-4">
-              Task Tracking
-            </h2>
-            <div className="space-y-4 bg-transparent border border-focus/30 rounded-xl p-6">
-              <TaskTrackingPreferences />
             </div>
           </section>
 

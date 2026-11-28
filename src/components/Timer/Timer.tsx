@@ -1,6 +1,5 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { useTimerStore, KICKOFF_SECONDS } from '../../stores/timerStore';
-import { useIntentionsStore } from '../../stores/intentionsStore';
 import { useListsStore } from '../../stores/listsStore';
 import { plannedRows } from '../Plan/boardLogic';
 import type { PickerTask } from '../../hooks/useTaskPickerNav';
@@ -13,7 +12,6 @@ import TaskCardWithPicker from './TaskCardWithPicker';
 import ActiveFocus from './ActiveFocus';
 import UpNext from './UpNext';
 import { focusReadouts, minutesByTask, upNextRows } from './nowLogic';
-import IntentionRow from './IntentionRow';
 import NowHeader, { type NowPillState } from './NowHeader';
 import { useNudgePause } from '../../hooks/useNudgePause';
 import FocusBlock, { SectionHeader } from './FocusBlock';
@@ -21,7 +19,6 @@ import CountdownDisplay from './CountdownDisplay';
 import KeyButton from './KeyButton';
 import ContinuePreviousCTA from './ContinuePreviousCTA';
 import CancelConfirmModal from './CancelConfirmModal';
-import SetIntentionModal from '../shared/SetIntentionModal';
 import BillableToggle from '../shared/BillableToggle';
 import type { PomodoroSession, CalendarProposal, AdhocEntry, TaskCache, RankedTask } from '../../types';
 import type { ViewId } from '../Layout/views';
@@ -70,8 +67,6 @@ export default function Timer({ onNavigate }: TimerProps) {
   } = useTimerStore();
 
   const today = getCurrentDate(); // local calendar day, like Review
-  const { getIntentions, loadDay, addIntention, removeIntention } = useIntentionsStore();
-  const intentions = getIntentions(today);
 
   // Plan's Today / This week, for the picker's Planned switch (the store is shared with Plan).
   const planLists = useListsStore(s => s.lists);
@@ -96,7 +91,6 @@ export default function Timer({ onNavigate }: TimerProps) {
   const [recentTasks, setRecentTasks] = useState<RankedTask[]>([]);
   const [previousSession, setPreviousSession] = useState<PomodoroSession | null>(null);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
-  const [showIntentionModal, setShowIntentionModal] = useState(false);
 
   // Right panel state
   const [sessions, setSessions] = useState<PomodoroSession[]>([]);
@@ -133,7 +127,6 @@ export default function Timer({ onNavigate }: TimerProps) {
   }, [sessionCount, status]);
 
   useEffect(() => {
-    loadDay(today);
     loadBoundarySettings();
     const lists = useListsStore.getState();
     if (lists.lists.length === 0) void lists.loadLists();
@@ -189,7 +182,7 @@ export default function Timer({ onNavigate }: TimerProps) {
   }, [focusState]);
 
   // Enter = Begin Focus (ready or break), only with a task selected, nothing open and no field focused.
-  const anyModalOpen = showBoundaryDialog || showIntentionModal || showCancelConfirm;
+  const anyModalOpen = showBoundaryDialog || showCancelConfirm;
   const handleStartRef = useRef<() => void>(() => {});
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -455,10 +448,6 @@ export default function Timer({ onNavigate }: TimerProps) {
         {/* MAIN COLUMN */}
         <div className={`flex-1 min-w-0 flex flex-col overflow-y-auto ${isActive ? 'gap-6 px-7 pt-6 pb-7' : 'gap-4 px-7 py-5'}`}>
 
-          {/* Intention row — ready and break, editable (parity with the old app's Edit + sidebar button).
-              The running card has no room for it (Q16); its INTENT line is the session note. */}
-          {!isActive && <IntentionRow intentions={intentions} onEdit={() => setShowIntentionModal(true)} />}
-
           {/* Continue previous — the 44px slot is reserved in idle ready states so it never pops in.
               During a break the CTA still shows when a previous session exists (Q6), but no empty
               slot is reserved, so the focus block does not drop ~60px when a break starts. */}
@@ -601,15 +590,6 @@ export default function Timer({ onNavigate }: TimerProps) {
           elapsedSeconds={elapsedSeconds}
           onKeep={() => setShowCancelConfirm(false)}
           onCancel={doCancel}
-        />
-      )}
-
-      {showIntentionModal && (
-        <SetIntentionModal
-          intentions={intentions}
-          onAdd={(text) => addIntention(today, text)}
-          onRemove={(i) => removeIntention(today, i)}
-          onClose={() => setShowIntentionModal(false)}
         />
       )}
     </div>
