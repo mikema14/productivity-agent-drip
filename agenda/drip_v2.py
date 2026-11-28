@@ -799,6 +799,43 @@ def card_facts(ev: dict, at_s: str) -> dict:
     return f
 
 
+def facts_fp(facts: dict | None) -> str:
+    """Which card content a step-agent answer was for (a message may join the card while the agent works)."""
+    blob = json.dumps(facts or {}, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+
+def joined_facts(item, ev: dict, at_s: str) -> dict:
+    """kontrola-5: the card's facts after a message joined it. The newest message leads (latest_text, sender); the
+    earlier ones stay for context, so the agent sees the whole card."""
+    old = json.loads(item["card_facts"] or "{}") or {
+        "date": (item["event_at"] or at_s)[:10], "source": item["source"], "sender": item["who"],
+        "title": item["title"], "url": item["url"], "latest_text": item["snippet"]}
+    earlier = list(old.get("earlier_messages") or [])
+    if old.get("latest_text"):
+        earlier.append({"sender": old.get("sender"), "text": snippet(old["latest_text"], 600)})
+    f = dict(old, date=at_s[:10], sender=ev.get("who"), sender_is_person=author_is_person(ev),
+             latest_text=snippet(ev.get("text") or "", 2000), earlier_messages=earlier[-3:])
+    f.pop("latest_via", None)
+    if rule_source(ev) != old.get("source"):
+        f["latest_via"] = rule_source(ev)
+    return f
+
+
+def joined_rules_event(item, ev: dict, facts: dict, linked: bool) -> dict:
+    """What rules v2 see for a card a message joined: the new message's text and author on the card's own context
+    (a mail joined to a task card stays a task card, R55)."""
+    rev = dict(ev, has_project_folder=bool(facts.get("project_folder_exists")),
+               client_name=Path(item["folder"]).name if is_client_folder(item["folder"]) else None)
+    if linked:
+        task = facts.get("task") or {}
+        rev.update(source=item["source"], title=item["title"], url=item["url"], issue_id=item["issue_id"],
+                   project_id=item["project_id"], tracker=task.get("tracker"), project_name=task.get("project"),
+                   issue_is_marek=facts.get("assigned_to_marek"),
+                   assigned_to_marek=facts.get("just_assigned_to_marek"))
+    return rev
+
+
 def rules_fingerprint() -> str:
     path = Path(os.environ.get("DRIP_V2_STEP_RULES", STEP_RULES))
     try:
@@ -834,9 +871,13 @@ def take_suggestion(conn, item_id, res: dict) -> dict:
         detail = {"method": "agent", "model": sa.MODEL, "prompt_fp": sa.PROMPT_FINGERPRINT,
                   **{k: res.get(k) for k in ("ok", "error", "first_step", "backup_step", "chain", "prompt", "reason",
                                              "seconds")}}
+        # a message joined the card while the agent worked: the answer is logged, not shown; the server asks again
+        stale = bool(res.get("facts_fp")) and res["facts_fp"] != facts_fp(json.loads(item["card_facts"] or "{}"))
+        if stale:
+            detail.update(stale=True, facts_fp=res["facts_fp"])
         add_event(conn, item_id, None, None, detail, kind="suggest")
         used = None
-        if (item["step_source"] or "") == "pending":
+        if (item["step_source"] or "") == "pending" and not stale:
             if res.get("ok"):
                 facts = json.loads(item["card_facts"] or "{}")
                 step = sa.to_step(res["first_step"], res.get("prompt") or "", res.get("reason") or "", res.get("chain"))
@@ -853,7 +894,7 @@ def take_suggestion(conn, item_id, res: dict) -> dict:
         if conn.in_transaction:
             conn.execute("ROLLBACK")
         raise
-    return {"ok": True, "item": item_id, "used": used}
+    return {"ok": True, "item": item_id, "used": used, **({"stale": True} if stale else {})}
 
 
 def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
@@ -915,8 +956,24 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
                 fields["trigger"] = why
                 if needs_agent(conn, open_item):
                     fields["step_source"] = "pending"
+            # kontrola-5: a card nobody started yet gets its step chosen again on the merged content (a thank-you
+            # card with „nic, viděno“ must not keep it when a request joins); a running card keeps its session
+            resuggest = open_item["state"] in ("new", "info")
+            if resuggest:
+                facts = joined_facts(open_item, ev, at_s)
+                step, alt = suggest_step(joined_rules_event(open_item, ev, facts, bool(linked)), open_item["folder"], cfg)
+                agent_on = cfg.get("step_agent", True) and os.environ.get("DRIP_AGENDA_STEP_AGENT", "1") != "0"
+                fields.update(card_facts=json.dumps(facts, ensure_ascii=False),
+                              suggested_step=json.dumps(step, ensure_ascii=False) if step else None,
+                              alt_step=json.dumps(alt, ensure_ascii=False),
+                              step_source="pending" if to_state == "new" and agent_on else "rules")
             set_state(conn, open_item, to_state, {"merged": ev["key"], "reason": why,
                                                   **({"linked_from": ev["source"]} if linked else {})}, **fields)
+            if resuggest:
+                log_rules_suggestion(conn, open_item["id"], step, alt)
+                if to_state == "new" and not agent_on:
+                    add_event(conn, open_item["id"], None, None,
+                              {"method": "agent", "ok": False, "error": "agent off"}, kind="suggest")
             res["updated"].append(open_item["id"])
             continue
         folder = resolve_folder(fmap, ev, cfg)

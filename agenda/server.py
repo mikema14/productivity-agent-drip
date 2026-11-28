@@ -355,7 +355,9 @@ agent_slots = threading.Semaphore(3)
 
 def run_step_agent(card: dict):
     """One `claude -p --model sonnet` call for one card, at most step_agent.TIMEOUT_S (60 s); the answer, a timeout
-    or nonsense goes to `drip_v2.py suggest`, which logs it and shows it (or keeps rules v2's step on a failure)."""
+    or nonsense goes to `drip_v2.py suggest`, which logs it and shows it (or keeps rules v2's step on a failure).
+    If a message joined the card meanwhile (kontrola-5), the answer is stale: logged only, and the card is asked again."""
+    out = {}
     try:
         with agent_slots:
             t0 = time.time()
@@ -369,9 +371,12 @@ def run_step_agent(card: dict):
             except OSError as e:
                 res = {"ok": False, "error": f"agent did not start: {e}"}
             res["seconds"] = round(time.time() - t0, 1)
-            drip(["suggest", "--item", str(card["id"])], stdin=json.dumps(res, ensure_ascii=False))
+            res["facts_fp"] = dv.facts_fp(card.get("facts") or {})
+            out = drip(["suggest", "--item", str(card["id"])], stdin=json.dumps(res, ensure_ascii=False)) or {}
     finally:
         agent_inflight.discard(card["id"])
+    if out.get("stale"):
+        suggest_pending()
 
 
 def suggest_pending():
