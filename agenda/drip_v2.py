@@ -869,13 +869,24 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
     users = meta_get(conn, "users", {})
     events = normalise(payload, cfg, users)
     meta_set(conn, "users", users)
+    # R55: Easy8 events first, so a task's card made in this same run is there for a mail / Teams message that names it
+    # (threads never mix sources, so the order inside each thread stays by time)
+    far_past = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    events.sort(key=lambda e: (e["source"] != "easy8", e["at"] or far_past))
+    open_q = f"SELECT * FROM agenda_items WHERE thread_key = ? AND state IN ({','.join('?' * len(OPEN_STATES))}) " \
+             "ORDER BY id DESC LIMIT 1"
     for ev in events:
         if ev["key"] in seen or ev.get("drip_marker") or (ev["at"] and ev["at"] < cutoff):
             res["skipped"] += 1
             continue
-        open_item = conn.execute(
-            f"SELECT * FROM agenda_items WHERE thread_key = ? AND state IN ({','.join('?' * len(OPEN_STATES))}) "
-            "ORDER BY id DESC LIMIT 1", (ev["thread_key"], *OPEN_STATES)).fetchone()
+        open_item = conn.execute(open_q, (ev["thread_key"], *OPEN_STATES)).fetchone()
+        linked = None
+        task_ids = set(ev.get("linked_issue_ids") or [])
+        if ev["source"] in ("mail", "teams") and not ev["from_marek"] and len(task_ids) == 1:
+            # R55: a mail or Teams message about exactly one task whose card exists updates that card, no second card
+            linked = conn.execute(open_q, (f"easy8:{task_ids.pop()}", *OPEN_STATES)).fetchone()
+            if linked:
+                open_item = linked
         at_s = iso(ev["at"]) if ev["at"] else stamp
         if ev["from_marek"]:
             if open_item and (open_item["last_event_at"] or "") < at_s:
@@ -894,15 +905,18 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
             fields = {"who": ev["who"], "snippet": snippet(ev["text"]), "url": ev["url"],
                       "urgency": max(urg, open_item["urgency"]), "merged_keys": json.dumps(merged),
                       "last_event_at": at_s, "updated_at": stamp}
-            if ev.get("mail_id"):  # a newer mail in the thread: the reply goes to the newest one
+            if ev.get("mail_id") and not linked:  # a newer mail in the thread: the reply goes to the newest one
                 fields["mail_id"] = ev["mail_id"]
+            if linked:  # the task card keeps its Easy8 link; Schválit there stays an Easy8 comment (R55)
+                fields.pop("url")
             to_state = open_item["state"]
             if kind == "card" and open_item["state"] in ("info", "snoozed"):
                 to_state = "new"
                 fields["trigger"] = why
                 if needs_agent(conn, open_item):
                     fields["step_source"] = "pending"
-            set_state(conn, open_item, to_state, {"merged": ev["key"], "reason": why}, **fields)
+            set_state(conn, open_item, to_state, {"merged": ev["key"], "reason": why,
+                                                  **({"linked_from": ev["source"]} if linked else {})}, **fields)
             res["updated"].append(open_item["id"])
             continue
         folder = resolve_folder(fmap, ev, cfg)
