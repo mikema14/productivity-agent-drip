@@ -197,13 +197,19 @@ function cardHtml(c, kind) {
   if (c.last_time && kind !== 'log') h += `<div class="who" style="margin-top:6px">Minule na tomto úkolu: ${esc(c.last_time)}</div>`;
 
   if (c.state === 'new') {
-    h += step ? `<div class="step"><span class="lbl">Navržený krok</span><b>${esc(step.label)}</b>${step.note ? ` · ${esc(step.note)}` : ''}</div>`
+    // R53: the step comes from the agent (up to 60 s); until then the card shows no step, so the rules' one stays unseen
+    const pending = c.step_source === 'pending', seenStep = step && step.agent_step === 'nothing, seen';
+    const why = step && step.rule === 'agent' && step.why ? `<div class="who" style="margin-top:4px">${esc(step.why)}</div>` : '';
+    h += pending ? `<div class="step"><span class="lbl">Navržený krok</span><span class="live" style="margin:0"><span class="spin"></span>Agent navrhuje krok…</span></div>`
+      : step ? `<div class="step"><span class="lbl">Navržený krok</span><b>${esc(step.label)}</b>${step.note ? ` · ${esc(step.note)}` : ''}${why}</div>`
               : `<div class="step"><span class="lbl">Navržený krok</span>Žádný jistý krok. Napiš vlastní.</div>`;
     if (ui.preview[id]) h += previewHtml(id);
     else h += `<div class="actions">
-      ${step ? `<button class="primary" ${busy ? 'disabled' : ''} onclick="openPreview(${id})">${busy ? 'Připravuji…' : 'Spustit krok'}</button>` : ''}
-      <button ${busy ? 'disabled' : ''} onclick="openPreview(${id}, true)">Jiný krok</button>
+      ${pending ? '' : seenStep ? `<button class="primary" onclick="act(${id}, 'seen', 'Viděno, karta zmizela.')">Nic, viděno</button>`
+        : step ? `<button class="primary" ${busy ? 'disabled' : ''} onclick="openPreview(${id})">${busy ? 'Připravuji…' : 'Spustit krok'}</button>` : ''}
+      ${pending ? '' : `<button ${busy ? 'disabled' : ''} onclick="openPreview(${id}, true)">Jiný krok</button>`}
       <span class="spacer"></span>
+      ${seenStep ? '' : `<button class="ghost" title="Karta zmizí bez práce" onclick="act(${id}, 'seen', 'Viděno, karta zmizela.')">Nic, viděno</button>`}
       <button class="ghost" onclick="act(${id}, 'snooze', 'Odloženo na zítra')">Odložit</button>
       <button class="ghost" onclick="act(${id}, 'dismiss', 'Skryto. Napiš zpětnou vazbu, ať se filtr doladí.')">Není pro mě</button></div>`;
   } else if (c.state === 'running' || c.state === 'approving') {
@@ -271,7 +277,7 @@ function previewHtml(id) {
   const folder = `<select id="pvf-${id}" onchange="pvFolder(${id})"><option value="">Vyber složku projektu…</option>${(p.folders || []).map(f =>
         `<option value="${esc(f.path)}" ${chosen === f.path ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select>${p.folder ? ' <span class="alt">našel Drip: ' + esc(p.folder_label) + '</span>' : ''}`;
   const skill = p.skill ? `<b>${esc(p.skill)}</b>` : `žádný${p.note ? ' (' + esc(p.label) + ': ' + esc(p.note) + ')' : ''}, session dostane jen text výše`;
-  const rule = p.rule ? ` · pravidlo ${esc(p.rule)}${p.why ? ': ' + esc(p.why) : ''}` : '';
+  const rule = p.rule === 'agent' ? ` · navrhl agent${p.why ? ': ' + esc(p.why) : ''}` : p.rule ? ` · pravidlo ${esc(p.rule)}${p.why ? ': ' + esc(p.why) : ''}` : '';
   const ready = chosen;
   return `<div class="preview">
     <span class="lbl">Zadání session: ${esc(p.label)} (můžeš upravit; Enter spustí, Shift+Enter nový řádek)</span>
@@ -311,7 +317,7 @@ function rulesHtml() {
   return `<section><details class="info" ${ui.rulesOpen ? 'open' : ''} ontoggle="ui.rulesOpen=this.open"><summary>Pravidla kroků · ${rules.rules.length}</summary>
     ${rules.rules.map(r => `<div class="rrow"><span class="rid">${esc(r.id)}</span><span class="when">${esc(r.when.join('; '))}</span> → <b>${st(r.step)}</b>
       ${r.alt ? `<div class="alt">Jiný krok: ${st(r.alt)}</div>` : ''}</div>`).join('')}
-    <div class="rrow alt">Jen ke čtení, ze souboru ${esc(rules.file)}. Platí první pravidlo shora, které sedí.</div></details></section>`;
+    <div class="rrow alt">Jen ke čtení, ze souboru ${esc(rules.file)}. Krok navrhuje agent; tato pravidla platí, když agent do 60 s neodpoví. Platí první pravidlo shora, které sedí.</div></details></section>`;
 }
 function fbField(id) {
   if (!(ui.open[id] || {}).fb) return id ? `<div class="actions" style="margin-top:6px"><button class="ghost" style="font-size:12px;padding:3px 8px" onclick="toggle(${id}, 'fb')">Zpětná vazba ke kartě</button></div>` : '';
@@ -363,7 +369,7 @@ async function load(force) {
     const j = JSON.stringify(d);
     if (force || j !== lastJson) { data = d; lastJson = render() === false ? '' : j; }
   } catch (e) { document.getElementById('errline').textContent = 'Server Agendy neodpovídá. Karty níže můžou být staré; Drip ho po restartu spustí znovu.'; }
-  const active = data && ((data.cards || []).some(c => ['running', 'approving'].includes(c.state)) || (data.server || {}).collecting);
+  const active = data && ((data.cards || []).some(c => ['running', 'approving'].includes(c.state) || c.step_source === 'pending') || (data.server || {}).collecting);
   clearTimeout(load.t); load.t = setTimeout(load, active ? 2500 : 10000);
 }
 function toggle(id, key) { ui.open[id] = { ...(ui.open[id] || {}), [key]: !(ui.open[id] || {})[key] }; lastJson = ''; document.activeElement?.blur(); render();

@@ -66,7 +66,7 @@ BASH_DENY = [
                           r"(?-i:\s-[a-zA-Z]*[dFT]))"),
     ("odeslání přes HTTP", r"\b(?:wget|http|httpie|xh)\b[^|;&]*(?:--post-data|--post-file|--body-data|--body-file|"
                           r"--method[\s=]+['\"]?(?:POST|PUT|PATCH|DELETE)|(?-i:\s(?:POST|PUT|PATCH|DELETE)\b)|--form)"),
-    ("Schválit a čas jsou jen Markovy kliky", r"drip_v2\.py['\"]?\s+(approve|time|ingest|init|lock)\b"),
+    ("Schválit a čas jsou jen Markovy kliky", r"drip_v2\.py['\"]?\s+(approve|time|ingest|init|lock|suggest)\b"),
     ("čas jde jen přes Review v Dripu", r"drip_log\.py|drip_plan\.py"),
     ("klíč a kód Dripu", r"\.server-key|DRIP_V2_SERVER_KEY|server\.py|session_guard\.py|session_tools\.py|Drip\.app"),
     ("databáze Dripu jen přes draft/act", r"productivity\.db(?!['\"]?\s+--item)"),

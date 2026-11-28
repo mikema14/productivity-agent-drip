@@ -26,6 +26,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import drip_v2 as dv  # noqa: E402  pure helpers only (folders, test-task prefix); writes still go through the CLI
 import session_tools as session_tools_cfg  # noqa: E402
+import step_agent  # noqa: E402
 HOST, PORT = "127.0.0.1", int(os.environ.get("DRIP_AGENDA_PORT", "8766"))
 WORK = Path("/Users/marekmikesz/Documents/Claude workplace/Work")
 REAL_DB = Path.home() / "Library/Application Support/drip/productivity.db"
@@ -89,7 +90,7 @@ def env(**extra) -> dict:
 
 
 def drip(args: list[str], stdin: str | None = None, **extra) -> dict:
-    if args and args[0] in ("approve", "time"):
+    if args and args[0] in ("approve", "time", "suggest"):
         extra["DRIP_V2_SERVER_KEY"] = SERVER_KEY
     with lock:
         try:
@@ -331,6 +332,7 @@ def collect() -> dict:
                    "sources_ok": {"easy8": bool(lists), "teams": bool(searches), "mail": bool(inbox)}}
         (cap / "payload.json").write_text(json.dumps(payload))
         res = drip(["ingest"], stdin=json.dumps(payload))
+        suggest_pending()  # new cards get their step from the agent right away (R53)
         if res.get("error"):
             errors.append(f"Uložení: {res['error']}")
         elif lists and searches:
@@ -343,6 +345,41 @@ def collect() -> dict:
     finally:
         status["collecting"] = False
         collect_lock.release()
+
+
+# ---------- step agent (R53) ----------
+
+agent_inflight: set = set()
+agent_slots = threading.Semaphore(3)
+
+
+def run_step_agent(card: dict):
+    """One `claude -p --model sonnet` call for one card, at most step_agent.TIMEOUT_S (60 s); the answer, a timeout
+    or nonsense goes to `drip_v2.py suggest`, which logs it and shows it (or keeps rules v2's step on a failure)."""
+    try:
+        with agent_slots:
+            t0 = time.time()
+            try:
+                p = subprocess.run(step_agent.command_line(CLAUDE, card.get("facts") or {}), capture_output=True,
+                                   text=True, timeout=step_agent.TIMEOUT_S, cwd=str(DATA), env=env())
+                res = step_agent.parse(p.stdout, card.get("source") or "") if p.returncode == 0 else \
+                    {"ok": False, "error": f"agent exit {p.returncode}: {(p.stderr or p.stdout)[-160:]}"}
+            except subprocess.TimeoutExpired:
+                res = {"ok": False, "error": f"no answer in {step_agent.TIMEOUT_S} s"}
+            except OSError as e:
+                res = {"ok": False, "error": f"agent did not start: {e}"}
+            res["seconds"] = round(time.time() - t0, 1)
+            drip(["suggest", "--item", str(card["id"])], stdin=json.dumps(res, ensure_ascii=False))
+    finally:
+        agent_inflight.discard(card["id"])
+
+
+def suggest_pending():
+    """Every card that still waits for its step gets one agent call (also after a server restart)."""
+    for c in drip(["now"]).get("cards", []):
+        if c.get("step_source") == "pending" and c["id"] not in agent_inflight:
+            agent_inflight.add(c["id"])
+            threading.Thread(target=run_step_agent, args=(c,), daemon=True).start()
 
 
 # ---------- sessions ----------
@@ -406,7 +443,8 @@ def session_tools(card: dict) -> dict:
     connectors, writing files in the project folder). Only what goes to people or outside is refused: the named
     tools in session_tools.py (--disallowedTools) and, by verb, by session_guard.py (PreToolUse hook)."""
     deny = [{"label": g, "tools": list(ts)} for g, ts in session_tools_cfg.DENY.items()]
-    own_deny = [f"Bash(python3 '{DRIP_V2}' approve *)", f"Bash(python3 '{DRIP_V2}' time *)", f"Read(/{KEY_FILE})"]
+    own_deny = [f"Bash(python3 '{DRIP_V2}' approve *)", f"Bash(python3 '{DRIP_V2}' time *)",
+                f"Bash(python3 '{DRIP_V2}' suggest *)", f"Read(/{KEY_FILE})"]
     # bgIsolation none: Claude Code would otherwise move a background session's file writes into a git worktree
     # (Consulting/ is a git folder; 28 Nov card 18 wrote to .claude/worktrees/...), while Marek's own sessions
     # write in the project folder itself (R48).
@@ -752,6 +790,7 @@ def scheduler():
                 status["next_collect"] = iso(utcnow() + timedelta(seconds=COLLECT_EVERY_S))
                 threading.Thread(target=collect, daemon=True).start()
             watch_sessions()
+            suggest_pending()
         except Exception as e:  # keep the loop alive; show the error on the page
             status["notice"] = f"Chyba na pozadí: {e}"
         time.sleep(20)
@@ -866,7 +905,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(open_chat(item))
         if p == "/api/act":
             action = body.get("action")
-            if action not in ("dismiss", "snooze", "retry", "notime", "done", "promote"):
+            if action not in ("dismiss", "snooze", "retry", "notime", "done", "promote", "seen"):
                 return self._json({"ok": False, "error": "neznámá akce"}, 400)
             if action == "retry":  # "Zkusit znovu": a stuck card gets a fresh session (also from an old page)
                 card = find_card(item)

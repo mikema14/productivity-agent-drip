@@ -8,11 +8,12 @@ Errors print {"ok": false, "error": "..."} and exit non-zero.
   init                                   create agenda_items / agenda_events / agenda_meta if missing
   ingest [--dry-run] < payload.json      filter Easy8 + Teams, create or update items
   now                                    cards, info rows, counts, source freshness
-  act --item ID --action dismiss|snooze|start|running|done|notime|promote|stuck|retry|waiting|feedback
+  act --item ID --action dismiss|snooze|start|running|done|notime|promote|stuck|retry|waiting|seen|feedback
       [--session-id S] [--text T] [--check]   (--check: only say whether it is allowed now)        (feedback without --item = panel-level note)
   draft --item ID --text-file F [--assignee-id N --assignee-name S] [--status-id N --status-name S]
   approve --item ID --draft-hash H       post the draft to Easy8 exactly once (marker + read-back)
   time --item ID --minutes N --comment T [--task ID] [--billable 0|1]   via drip-plan/drip_log.py apply
+  suggest --item ID < answer.json        R53: the step agent's answer (server only); logged, shown while pending
   lock --owner X [--release]             collector lock, stale after 20 min
 
 Only the three agenda_* tables are written. Existing Drip tables are read only; time goes in only
@@ -177,7 +178,8 @@ def ensure_schema(conn) -> list[str]:
             conn.execute(ddl)
             created.append(name)
     have_cols = {r[1] for r in conn.execute("PRAGMA table_info(agenda_items)")}
-    for col in ("mail_id", "out_link"):  # added 28 Nov for mail cards (R46); additive, agenda_items only
+    # mail_id, out_link: 28 Nov mail cards (R46); step_source, card_facts: R53 step agent. Additive, agenda_items only.
+    for col in ("mail_id", "out_link", "step_source", "card_facts"):
         if col not in have_cols:
             conn.execute(f"ALTER TABLE agenda_items ADD COLUMN {col} TEXT")
     for ddl in INDEXES:
@@ -780,6 +782,80 @@ def item_out(row) -> dict:
             "title": row["title"], "who": row["who"], "snippet": row["snippet"]}
 
 
+def card_facts(ev: dict, at_s: str) -> dict:
+    """What the step agent sees (the fields of the test's point 5.2): never what Marek did with it."""
+    f = {"date": at_s[:10], "source": rule_source(ev), "sender": ev.get("who"), "sender_is_person": author_is_person(ev),
+         "title": ev.get("title"), "url": ev.get("url"), "latest_text": snippet(ev.get("text") or "", 2000),
+         "project_folder_exists": bool(ev.get("has_project_folder"))}
+    if ev["source"] == "easy8":
+        subj = re.sub(r"^#\d+\s*", "", ev.get("title") or "")
+        f.update(task={"id": ev.get("issue_id"), "subject": subj, "tracker": ev.get("tracker"),
+                       "project": ev.get("project_name")},
+                 assigned_to_marek=bool(ev.get("issue_is_marek")), just_assigned_to_marek=bool(ev.get("assigned_to_marek")))
+    if ev["source"] == "teams":
+        f["chat"] = "1:1" if ev.get("chat_type") == "oneOnOne" else ev.get("chat_type")
+    if ev["source"] == "mail":
+        f["subject"] = ev.get("title")
+    return f
+
+
+def rules_fingerprint() -> str:
+    path = Path(os.environ.get("DRIP_V2_STEP_RULES", STEP_RULES))
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+    except OSError:
+        return ""
+
+
+def log_rules_suggestion(conn, item_id, step, alt):
+    """R53 shadow log: rules v2's suggestion for every card, written when the card is made (before any click)."""
+    add_event(conn, item_id, None, None, {
+        "method": "rules_v2", "rules_file": Path(os.environ.get("DRIP_V2_STEP_RULES", STEP_RULES)).name,
+        "rules_sha": rules_fingerprint(), "first_step": (step or {}).get("label"), "rule": (step or {}).get("rule"),
+        "backup_step": (alt or {}).get("label"), "prompt": (step or {}).get("prompt")}, kind="suggest")
+
+
+def needs_agent(conn, item) -> bool:
+    """An item that becomes a card and has no agent suggestion yet gets one (R53)."""
+    cfg = load_config()
+    if not cfg.get("step_agent", True) or os.environ.get("DRIP_AGENDA_STEP_AGENT", "1") == "0":
+        return False
+    return not conn.execute("SELECT 1 FROM agenda_events WHERE item_id = ? AND kind = 'suggest' AND "
+                            "detail LIKE '%\"method\": \"agent\"%'", (item["id"],)).fetchone()
+
+
+def take_suggestion(conn, item_id, res: dict) -> dict:
+    """R53: the step agent's answer (or its failure) for one card. Always logged; shown on the card only while the
+    card still waits for it (step_source pending). A failure leaves rules v2's step on the card."""
+    import step_agent as sa
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        item = get_item(conn, item_id)
+        detail = {"method": "agent", "model": sa.MODEL, "prompt_fp": sa.PROMPT_FINGERPRINT,
+                  **{k: res.get(k) for k in ("ok", "error", "first_step", "backup_step", "chain", "prompt", "reason",
+                                             "seconds")}}
+        add_event(conn, item_id, None, None, detail, kind="suggest")
+        used = None
+        if (item["step_source"] or "") == "pending":
+            if res.get("ok"):
+                facts = json.loads(item["card_facts"] or "{}")
+                step = sa.to_step(res["first_step"], res.get("prompt") or "", res.get("reason") or "", res.get("chain"))
+                alt = sa.to_step(res["backup_step"], sa.backup_prompt(res["backup_step"], facts))
+                conn.execute("UPDATE agenda_items SET suggested_step = ?, alt_step = ?, step_source = 'agent', "
+                             "updated_at = ? WHERE id = ?", (json.dumps(step, ensure_ascii=False),
+                                                             json.dumps(alt, ensure_ascii=False), iso(now_utc()), item_id))
+                used = "agent"
+            else:
+                conn.execute("UPDATE agenda_items SET step_source = 'rules' WHERE id = ?", (item_id,))
+                used = "rules"
+        conn.execute("COMMIT")
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    return {"ok": True, "item": item_id, "used": used}
+
+
 def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
     fetched = parse_time(payload.get("fetched_at")) or now_utc()
     cutoff = fetched - timedelta(days=cfg.get("max_age_days", 3))
@@ -824,6 +900,8 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
             if kind == "card" and open_item["state"] in ("info", "snoozed"):
                 to_state = "new"
                 fields["trigger"] = why
+                if needs_agent(conn, open_item):
+                    fields["step_source"] = "pending"
             set_state(conn, open_item, to_state, {"merged": ev["key"], "reason": why}, **fields)
             res["updated"].append(open_item["id"])
             continue
@@ -834,16 +912,26 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
         ev["client_name"] = Path(folder).name if is_client_folder(folder) else None
         step, alt = suggest_step(ev, folder, cfg)
         state = "new" if kind == "card" else "info"
+        # R53: a new card waits for the step agent (the page shows "navrhuji krok"); rules v2 are stored as the fallback
+        agent_on = cfg.get("step_agent", True) and os.environ.get("DRIP_AGENDA_STEP_AGENT", "1") != "0"
+        source_of_step = "pending" if state == "new" and agent_on else "rules"
+        facts = card_facts(ev, at_s)
         cur = conn.execute(
             """INSERT INTO agenda_items (key, source, thread_key, state, title, who, snippet, url,
                issue_id, parent_id, project_id, chat_id, folder, client, urgency, trigger,
-               suggested_step, alt_step, event_at, last_event_at, created_at, updated_at, mail_id)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               suggested_step, alt_step, event_at, last_event_at, created_at, updated_at, mail_id,
+               step_source, card_facts)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (ev["key"], ev["source"], ev["thread_key"], state, ev["title"], ev["who"], snippet(ev["text"]),
              ev["url"], ev.get("issue_id"), ev.get("parent_id"), ev.get("project_id"), ev.get("chat_id"),
              folder, int(is_client_folder(folder)), urg, why, json.dumps(step, ensure_ascii=False) if step else None,
-             json.dumps(alt, ensure_ascii=False), at_s, at_s, stamp, stamp, ev.get("mail_id")))
+             json.dumps(alt, ensure_ascii=False), at_s, at_s, stamp, stamp, ev.get("mail_id"),
+             source_of_step, json.dumps(facts, ensure_ascii=False)))
         add_event(conn, cur.lastrowid, None, state, {"key": ev["key"], "reason": why})
+        log_rules_suggestion(conn, cur.lastrowid, step, alt)
+        if state == "new" and not agent_on:
+            add_event(conn, cur.lastrowid, None, None, {"method": "agent", "ok": False, "error": "agent off"},
+                      kind="suggest")
         res["added" if state == "new" else "info"].append(cur.lastrowid)
     ok = payload.get("sources_ok")
     sources = meta_get(conn, "sources", {})
@@ -902,6 +990,8 @@ def card_out(conn, r) -> dict:
            "reason": r["reason"], "draft": None, "created_at": r["event_at"] or r["created_at"],
            "mail_id": r["mail_id"] if "mail_id" in r.keys() else None,
            "out_link": r["out_link"] if "out_link" in r.keys() else None,
+           "step_source": r["step_source"] if "step_source" in r.keys() else None,
+           "facts": json.loads(r["card_facts"]) if "card_facts" in r.keys() and r["card_facts"] else None,
            "last_time": last_time(conn, r["issue_id"])}
     if r["draft_text"] is not None and r["state"] in ("waiting", "approving", "approve_failed"):
         out["draft"] = {"text": r["draft_text"], "hash": r["draft_hash"],
@@ -985,9 +1075,12 @@ ACT_FROM = {
     "stuck": {"new", "running", "waiting", "approve_failed", "stuck"},
     "retry": {"stuck", "approve_failed"},
     "waiting": {"new", "info", "snoozed", "running", "waiting", "stuck", "approve_failed"},
+    # R53 „nic, viděno“: the card goes away with no work; the click is logged (state event + the page's click event)
+    "seen": {"new", "info", "snoozed", "waiting", "stuck", "approve_failed"},
 }
 ACT_TO = {"dismiss": "dismissed", "snooze": "snoozed", "start": "running", "running": "running",
-          "done": "done", "notime": "done", "promote": "new", "stuck": "stuck", "retry": "running", "waiting": "waiting"}
+          "done": "done", "notime": "done", "promote": "new", "stuck": "stuck", "retry": "running", "waiting": "waiting",
+          "seen": "dismissed"}
 
 
 STATE_CS = {"new": "nová", "info": "pro info", "running": "už běží", "waiting": "čeká na tebe",
@@ -1029,6 +1122,8 @@ def act(conn, item_id, action, session_id=None, text=None, check=False) -> dict:
             fields["reason"] = None
         if action == "snooze":
             fields["snooze_until"] = (local_today() + timedelta(days=1)).isoformat()
+        if action == "promote" and needs_agent(conn, item):
+            fields["step_source"] = "pending"
         if action in ("start", "running") and session_id is not None:
             fields["session_id"] = session_id
         if action == "notime":  # "Bez času": finished without a time entry
@@ -1036,7 +1131,8 @@ def act(conn, item_id, action, session_id=None, text=None, check=False) -> dict:
                 set_state(conn, item, "done", {"action": action})
             add_event(conn, item["id"], item["state"], "done", {"action": action}, kind="notime")
         else:
-            set_state(conn, item, to_state, {"action": action, "session_id": session_id, "text": text}, **fields)
+            set_state(conn, item, to_state, {"action": action, "session_id": session_id, "text": text,
+                                             **({"seen": True} if action == "seen" else {})}, **fields)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
@@ -1557,6 +1653,8 @@ def main(argv=None) -> int:
     s.add_argument("--comment", required=True)
     s.add_argument("--task")
     s.add_argument("--billable", type=int, choices=[0, 1])
+    s = sub.add_parser("suggest", parents=[common])
+    s.add_argument("--item", type=int, required=True)
     s = sub.add_parser("lock", parents=[common])
     s.add_argument("--owner", required=True)
     s.add_argument("--release", action="store_true")
@@ -1576,7 +1674,7 @@ def main(argv=None) -> int:
             target = Path(pinned.read_text().strip()) if pinned.exists() else None
             if target is None or Path(a.db).resolve() != target.resolve():
                 raise Fail("draft/act run only on the database of the Drip v2 page's server", 1)
-        if a.cmd in ("approve", "time"):  # only the Agenda server (Marek's click) may approve or log time
+        if a.cmd in ("approve", "time", "suggest"):  # only the Agenda server may approve, log time or set a step
             key_file = DATA / ".server-key"
             given = os.environ.get("DRIP_V2_SERVER_KEY", "")
             if not given or not key_file.exists() or given != key_file.read_text().strip():
@@ -1627,6 +1725,8 @@ def main(argv=None) -> int:
                 out = approve(conn, a.item, a.draft_hash, cfg)
             elif a.cmd == "time":
                 out = log_time(conn, a.db, a.item, a.minutes, a.comment, a.task, a.billable)
+            elif a.cmd == "suggest":
+                out = take_suggestion(conn, a.item, json.loads(sys.stdin.read() or "{}"))
             else:
                 out = lock(conn, a.owner, a.release)
         print(json.dumps(out, ensure_ascii=False))
