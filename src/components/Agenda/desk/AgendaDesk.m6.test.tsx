@@ -79,6 +79,20 @@ describe('AgendaDesk M6: step rules, To card, collector errors, key hints', () =
     expect(useAgendaStore.getState().now?.info).toHaveLength(0);
   });
 
+  it('after To card the list and detail follow: Waiting on you, the promoted card selected and shown', async () => {
+    const user = userEvent.setup();
+    server();
+    render(<AgendaDesk onClassic={vi.fn()} />);
+    await screen.findByRole('group', { name: 'Client' });
+    await settle();
+    await user.click(screen.getByRole('button', { name: /^For info/ }));
+    await user.click(await screen.findByRole('button', { name: 'To card' }));
+    await waitFor(() => expect(useAgendaStore.getState().view).toBe('waiting'));
+    expect(useAgendaStore.getState().selectedId).toBe(9030);
+    expect(await screen.findByRole('heading', { name: /Fixture: Task closed by the client/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'To card' })).toBeNull();
+  });
+
   it('the footer shows the weekly suggestions and the collector errors, or the server notice when there are none', async () => {
     server({ scores: { good: 6, total: 8 }, server: { last_errors: ['Mail: Outlook did not answer', 'Teams: timeout'] } });
     const first = render(<AgendaDesk onClassic={vi.fn()} />);

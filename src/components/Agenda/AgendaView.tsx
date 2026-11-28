@@ -105,7 +105,7 @@ export default function AgendaView({ onNavigate }: Props) {
       <span className="now-label text-txt-muted">Agenda</span>
       {(!status || status.state === 'starting') && <p className="text-sm text-txt-secondary">Starting the Agenda…</p>}
       {status?.state === 'off' && (
-        <p className="text-sm text-txt-secondary">The Agenda runs in the installed Drip (in dev: DRIP_AGENDA=1).</p>
+        <p className="text-sm text-txt-secondary">The Agenda runs in the installed Drip (in dev: DRIP_AGENDA=1, or DRIP_AGENDA_FIXTURE=1 together with it for fixture data).</p>
       )}
       {status?.state === 'failed' && (
         <>

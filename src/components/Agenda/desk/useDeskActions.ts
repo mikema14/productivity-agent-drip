@@ -86,7 +86,9 @@ export function useDeskActions(onUndone: (id: number) => void) {
     if (err) say(err, { error: true });
     else say(a.toast, a.undo ? { undoId: card.id } : {});
     await reload();
-  }), [once, say]);
+    // To card: the item left For info; follow it to Waiting on you so the detail and the list agree
+    if (!err && kind === 'promote') onUndone(card.id);
+  }), [once, say, onUndone]);
 
   /** Undo in the toast: only a card that was hidden (Not for me, Seen, nothing) comes back. */
   const undo = useCallback((id: number) => once(`undo${id}`, id, async () => {
