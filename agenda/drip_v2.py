@@ -959,19 +959,20 @@ def _norm(s: str) -> str:
 
 
 def pick_task(candidates: list, subject: str, project: str):
-    """From the tasks a free-text search returned, the one a notification means: subject equal (ignoring case),
-    then the project when several share the subject, then the most recently updated. None when unsure."""
+    """From the tasks a free-text search returned, the one a notification means: subject equal (ignoring case) and,
+    when the mail names a project, that exact project (never an equal subject in another project); of several
+    the most recently updated. None when nothing fits."""
     same = [c for c in candidates if isinstance(c, dict) and c.get("id") and _norm(c.get("subject")) == _norm(subject)]
-    if len(same) > 1 and project:
-        in_project = [c for c in same if _norm((c.get("project") or {}).get("name")) == _norm(project)]
-        same = in_project or same
+    if project:
+        same = [c for c in same if _norm((c.get("project") or {}).get("name")) == _norm(project)]
     if not same:
         return None
     same.sort(key=lambda c: str(c.get("updated_on") or ""), reverse=True)
     return int(same[0]["id"])
 
 
-def resolve_notifications(notif: list, read: list, search, max_lookups: int = 40, workers: int = 8) -> dict:
+def resolve_notifications(notif: list, read: list, search, max_lookups: int = 40, workers: int = 8,
+                          info: dict = None) -> dict:
     """Task id per notification mail id, found without opening the mail: the mail's subject names the task, `search`
     (subject -> list of Easy8 task dicts, read only) finds it. Mails that already show an "/issues/<n>" link (in
     the summary or the opened mail) are left out; one search serves every mail about the same task."""
@@ -986,24 +987,37 @@ def resolve_notifications(notif: list, read: list, search, max_lookups: int = 40
             refs.setdefault(ref, []).append(m.get("id"))
     todo = list(refs)[:max_lookups]
 
+    info = info if info is not None else {}
+    info["searched"], info["failed"] = {}, set()  # searched: mail id -> project it was looked up in, no match
+    info["failed"].update(mid for ref in list(refs)[max_lookups:] for mid in refs[ref])  # over the limit: retry
+
     def one(ref):
         try:
-            return pick_task(search(ref[0]) or [], *ref)
+            return pick_task(search(ref[0]) or [], *ref), True
         except Exception:
-            return None
+            return None, False
     # one Easy8 call takes ~15 s, so the searches run side by side
     with ThreadPoolExecutor(max_workers=workers) as pool:
         found = list(pool.map(one, todo))
-    return {mid: tid for ref, tid in zip(todo, found) if tid for mid in refs[ref]}
+    out = {}
+    for ref, (tid, ok) in zip(todo, found):
+        for mid in refs[ref]:
+            if tid:
+                out[mid] = tid
+            elif ok:
+                info["searched"][mid] = ref[1]
+            else:
+                info["failed"].add(mid)
+    return out
 
 
-def notification_skips(notif: list, read: list, resolved: dict = None) -> list:
+def notification_skips(notif: list, read: list, resolved: dict = None, searched: dict = None) -> list:
     """Easy8 notification mails (es@easy8.com) are only a pointer to a task: the task id comes from a "/issues/<n>"
     link in the summary or in the mail the collector opened, or from a search by the subject (`resolved`, mail id ->
     task id). Says why a notification gave no task: it was a reaction, the task was not found by its subject and the
     mail was never opened (the collector opens at most 10 per run), or the opened mail has no task link."""
     opened = {o["id"]: json.dumps(o, ensure_ascii=False) for o in read if isinstance(o, dict) and o.get("id")}
-    resolved = resolved or {}
+    resolved, searched = resolved or {}, searched or {}
     out = []
     for m in notif:
         subject = m.get("subject") or "(no subject)"
@@ -1015,6 +1029,8 @@ def notification_skips(notif: list, read: list, resolved: dict = None) -> list:
             if re.search(r"/issues/\d+", opened[m["id"]]):
                 continue
             reason = "notification opened, but it has no task link"
+        elif searched.get(m.get("id")):
+            reason = f"no task with this subject in project {searched[m['id']]}"
         else:
             reason = "task notification not opened (collector opens at most 10 per run), task not found by its subject"
         out.append({"key": "es-mail:" + subject, "title": subject, "reason": reason})
