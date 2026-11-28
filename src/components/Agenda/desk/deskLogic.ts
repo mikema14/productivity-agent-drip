@@ -25,10 +25,20 @@ const asCard = (card: AgendaCard): DeskItem => ({ kind: 'card', id: card.id, car
 
 export const isWaiting = (c: AgendaCard) => WAITING_STATES.includes(c.state);
 
+/** A card or logged row without a title (some mails have none) still gets a name in the row and the heading. */
+export const NO_TITLE = '(no subject)';
+export const titleOf = (x: { title?: string | null }): string => (x.title ?? '').trim() || NO_TITLE;
+
+/**
+ * Count rule (product owner): "Waiting on you" = every card that needs Marek's own act (new, waiting with a draft,
+ * a session question, stuck, not posted). The rail badge, the view nav and the list header all show this number.
+ */
+export const waitingCount = (now: AgendaNow | null): number => (now?.cards ?? []).filter(isWaiting).length;
+
 export function viewCounts(now: AgendaNow | null): Record<DeskView, number> {
   const cards = now?.cards ?? [];
   return {
-    waiting: cards.filter(isWaiting).length,
+    waiting: waitingCount(now),
     running: cards.filter(c => !isWaiting(c)).length,
     log: (now?.to_log ?? []).length,
     info: (now?.info ?? []).length,
@@ -44,7 +54,7 @@ function taskNumbers(c: AgendaCard): string[] {
 function matches(item: DeskItem, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  const title = item.kind === 'card' ? item.card.title : item.logged.title;
+  const title = (item.kind === 'card' ? item.card.title : item.logged.title) ?? '';
   if (/^#?\d+$/.test(q)) {
     // A number finds the cards with that Easy8 task number (6+ digits: exactly that number; fewer: numbers starting so) or in the title
     const n = q.replace('#', '');
@@ -86,6 +96,11 @@ export function buildGroups(now: AgendaNow | null, view: DeskView, query = ''): 
 }
 
 export const flatItems = (groups: DeskGroup[]): DeskItem[] => groups.flatMap(g => g.items);
+
+/** The number in a list header: only the cards the view is about (Running inside Waiting on you and the Logged rows are not counted). */
+export function headerCount(view: DeskView, groups: DeskGroup[]): number {
+  return groups.filter(g => !(view === 'waiting' && g.key === 'running') && g.key !== 'logged').reduce((n, g) => n + g.items.length, 0);
+}
 
 /** Any item of the data by id (cards, log time, info, logged). */
 export function findItem(now: AgendaNow | null, id: number | null): DeskItem | null {
@@ -131,7 +146,12 @@ export function cardStatus(c: AgendaCard): CardStatus {
     case 'stuck': return { dot: 'stuck', label: 'Stuck', tone: 'red' };
     case 'approved': return { dot: 'done', label: mail ? 'Draft in Outlook' : 'Posted to Easy8', tone: 'gr' };
     case 'info': return { dot: 'info', label: 'For info', tone: 'plain' };
-    default: return { dot: 'done', label: c.state, tone: 'plain' };
+    // the words of today's buttons, never the raw state word
+    case 'done': return { dot: 'done', label: c.source === 'teams' ? 'Sent in Teams' : 'Done', tone: 'gr' };
+    case 'answered': return { dot: 'done', label: 'You answered', tone: 'plain' };
+    case 'dismissed': return { dot: 'info', label: 'Not for me', tone: 'plain' };
+    case 'snoozed': return { dot: 'info', label: 'Snoozed until tomorrow', tone: 'plain' };
+    default: return { dot: 'done', label: String(c.state).replace(/_/g, ' ').replace(/^./, ch => ch.toUpperCase()), tone: 'plain' };
   }
 }
 
@@ -164,3 +184,9 @@ export function messageText(c: AgendaCard): string | null {
 
 /** Last two parts of the folder path: "Clients/Acme Corp". */
 export const folderTail = (folder: string | null): string | null => (folder ? folder.split('/').filter(Boolean).slice(-2).join('/') : null);
+
+/** "Session 3 · name": a session without a label is just "Session" (never "Session null"). */
+export function sessionText(s: AgendaCard['session']): string {
+  if (!s) return 'Session starting';
+  return `Session${s.label ? ` ${s.label}` : ''}${s.name ? ` · ${s.name}` : ''}`;
+}

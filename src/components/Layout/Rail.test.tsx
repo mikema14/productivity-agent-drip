@@ -57,19 +57,23 @@ describe('Rail Agenda badge', () => {
     useAgendaStore.setState({ now: null, error: null, selectedId: null, open: false });
   });
 
-  function serve(waiting: number) {
+  // The badge uses the count rule of the desk (new, waiting, stuck, not posted), not the server's `counts.waiting` alone.
+  function serve(waiting: number, serverCount = waiting) {
+    const states = ['new', 'waiting', 'stuck', 'approve_failed'];
+    const cards = Array.from({ length: waiting }, (_, i) => ({ id: i + 1, state: states[i % 4], source: 'easy8', title: `Card ${i + 1}` }));
+    cards.push({ id: 99, state: 'running', source: 'easy8', title: 'Running one' }); // running is not counted
     window.agendaAPI = {
       ...window.agendaAPI!,
-      request: vi.fn(async () => ({ status: 200, data: { cards: [], info: [], to_log: [], logged: [], counts: { waiting, cards: waiting, info: 0, to_log: 0 } } })) as never,
+      request: vi.fn(async () => ({ status: 200, data: { cards, info: [], to_log: [], logged: [], counts: { waiting: serverCount, cards: cards.length, info: 0, to_log: 0 } } })) as never,
     };
   }
 
-  it('shows the number equal to counts.waiting at Agenda', async () => {
-    serve(9); // the fixture's real waiting count
+  it('shows the same count as the Agenda view nav (stuck and not posted included), not the server count alone', async () => {
+    serve(11, 9); // the fixture: the server says 9, the desk rule says 11
     const { buttons } = renderRail('timer');
-    await waitFor(() => expect(screen.getByTestId('rail-badge')).toHaveTextContent('9'));
+    await waitFor(() => expect(screen.getByTestId('rail-badge')).toHaveTextContent('11'));
     expect(buttons[0]).toContainElement(screen.getByTestId('rail-badge'));
-    expect(buttons[0]).toHaveAccessibleName('Agenda, 9 waiting');
+    expect(buttons[0]).toHaveAccessibleName('Agenda, 11 waiting');
     expect(screen.getAllByTestId('rail-badge')).toHaveLength(1);
   });
 

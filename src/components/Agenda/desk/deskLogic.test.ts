@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildGroups, ensureSelection, flatItems, stepSelection, viewCounts, ageText, lastTimeText } from './deskLogic';
+import { buildGroups, ensureSelection, flatItems, stepSelection, viewCounts, ageText, lastTimeText, cardStatus, headerCount, sessionText, titleOf, waitingCount } from './deskLogic';
 import { card, fixtureNow, nowOf } from './testData';
 
 const ids = (g: ReturnType<typeof buildGroups>) => g.map(x => ({ [x.key]: x.items.map(i => i.id) }));
@@ -59,5 +59,34 @@ describe('deskLogic', () => {
     expect(ageText('2026-11-28T12:00:00Z', t0)).toBe('now');
     expect(ageText(null, t0)).toBe('');
     expect(lastTimeText('1 h 15 min, naposledy 24. 11.')).toBe('1 h 15 min, last on 24. 11.');
+  });
+
+  it('count rule: waiting = new, waiting, stuck, not posted on the fixture (11); the header leaves out Running and Logged', () => {
+    const now = fixtureNow();
+    expect(waitingCount(now)).toBe(11);
+    expect(viewCounts(now).waiting).toBe(11);
+    expect(headerCount('waiting', buildGroups(now, 'waiting'))).toBe(11);
+    expect(headerCount('running', buildGroups(now, 'running'))).toBe(3);
+    expect(headerCount('log', buildGroups(now, 'log'))).toBe(2);
+  });
+
+  it('no title gets a fallback; a null session label never reads "Session null"', () => {
+    expect(titleOf(card(1, { title: '' }))).toBe('(no subject)');
+    expect(titleOf({ title: null })).toBe('(no subject)');
+    expect(titleOf(card(1, { title: 'Real' }))).toBe('Real');
+    expect(sessionText({ id: 's', state: null, label: null })).toBe('Session');
+    expect(sessionText({ id: 's', state: null, label: null, name: null })).not.toMatch(/null/);
+    expect(sessionText({ id: 's', state: null, label: '3', name: 'check' })).toBe('Session 3 · check');
+    expect(sessionText(null)).toBe('Session starting');
+  });
+
+  it('raw state words become the labels of today\'s buttons; a draft dot differs from a done dot', () => {
+    expect(cardStatus(card(1, { state: 'done', source: 'idea' })).label).toBe('Done');
+    expect(cardStatus(card(1, { state: 'done', source: 'teams' })).label).toBe('Sent in Teams');
+    expect(cardStatus(card(1, { state: 'dismissed' })).label).toBe('Not for me');
+    for (const st of ['done', 'answered', 'dismissed', 'snoozed'] as const) expect(cardStatus(card(1, { state: st })).label).not.toBe(st);
+    const draft = cardStatus(card(1, { state: 'waiting', draft: { text: 'x', hash: 'h', assignee_id: null, assignee_name: null, status_id: null, status_name: null } }));
+    expect(draft.dot).toBe('draft');
+    expect(draft.dot).not.toBe(cardStatus(card(1, { state: 'approved' })).dot);
   });
 });

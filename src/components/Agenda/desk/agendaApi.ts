@@ -60,7 +60,7 @@ export interface AgendaCard {
   facts: Record<string, unknown> | null;
   last_time: string | null;
   /** The background session of the card, when it has one. */
-  session?: { id: string; state: string | null; label: string; name?: string } | null;
+  session?: { id: string; state: string | null; label: string | null; name?: string | null } | null;
   /** Made-up card (fixture or test task). */
   is_test?: boolean;
 }
@@ -86,6 +86,30 @@ export interface AgendaNow {
   server?: { collecting?: boolean; last_collect?: string | null; next_collect?: string | null; notice?: string; last_errors?: string[]; version?: string; fixture?: boolean };
 }
 
+/** Answer of /api/preview: the full session prompt, Drip's fixed rules, folder choices and tools, before anything runs. */
+export interface LaunchPreview {
+  ok: boolean;
+  id: number;
+  alt: boolean;
+  text: string;
+  rules: string;
+  label: string;
+  skill: string | null;
+  rule?: string | null;
+  why?: string | null;
+  note?: string | null;
+  folder: string | null;
+  folder_label: string | null;
+  folders: Array<{ path: string; label: string }>;
+  tools?: {
+    deny?: Array<{ label: string; tools: string[] }>;
+    verbs?: string[];
+    allow_back?: string[];
+    bash?: string[] | string;
+    files?: string[] | string;
+  };
+}
+
 export interface StepRules {
   ok: boolean;
   file?: string;
@@ -101,9 +125,11 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: Record<strin
   if (!bridge?.request) return { ok: false, status: 0, error: NO_BRIDGE };
   try {
     const res = await bridge.request(method, path, body);
-    const data = res.data as { ok?: boolean; error?: string } | null;
+    const data = res.data as { ok?: boolean; error?: string; message?: string } | null;
     if (res.status >= 200 && res.status < 300) return { ok: true, data: res.data as T };
-    return { ok: false, status: res.status, error: (data && typeof data.error === 'string' && data.error) || `Server answered ${res.status}.` };
+    // the server's plain "message" (what the card is now) is better for Marek than the short error code
+    const said = (data && typeof data.message === 'string' && data.message) || (data && typeof data.error === 'string' && data.error);
+    return { ok: false, status: res.status, error: said || `Server answered ${res.status}.` };
   } catch (e) {
     return { ok: false, status: 0, error: e instanceof Error ? e.message : NO_BRIDGE };
   }

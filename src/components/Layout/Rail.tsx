@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { useAgendaStore } from '../Agenda/desk/agendaStore';
+import { waitingCount } from '../Agenda/desk/deskLogic';
 import { RAIL_ITEMS, isRailItemActive, type RailItem, type ViewId } from './views';
 
 interface RailProps {
@@ -102,9 +103,9 @@ function Led() {
  */
 export default function Rail({ view, onNavigate }: RailProps) {
   const settingsActive = view === 'settings';
-  // Agenda badge: cards waiting on Marek. The rail is always on screen, so it keeps the Agenda numbers fresh
+  // Agenda badge: cards waiting on Marek (same count rule as the view nav and the list header). The rail is always on screen, so it keeps the Agenda numbers fresh
   // (reads only; 60 s while Agenda is closed, quicker while it is open).
-  const waiting = useAgendaStore(s => s.now?.counts?.waiting);
+  const waiting = useAgendaStore(s => (s.now ? waitingCount(s.now) : undefined));
   useEffect(() => {
     useAgendaStore.getState().startPolling();
     return () => useAgendaStore.getState().stopPolling();
