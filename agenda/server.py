@@ -474,7 +474,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self._local():
             return self._json({"error": "Zakázáno: jen ze stránky Drip v2."}, 403)
-        if self.path in ("/", "/index.html"):
+        if self.path.split("?")[0] in ("/", "/index.html"):  # Drip opens "/?from=drip"
             return self._send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
         if self.path == "/api/now":
             return self._json(now_payload())
