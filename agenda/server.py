@@ -503,6 +503,33 @@ def fetch_images(card: dict) -> list[str]:
 GUARD = HERE / "session_guard.py"
 
 
+def inherited_dirs() -> list[str]:
+    """Folders Marek's own settings add as working folders (permissions.additionalDirectories in ~/.claude/settings*.json):
+    a session inherits them and the sandbox then treats them as writable (kontrola-8). Read at session start, never hard-coded."""
+    out = []
+    for name in ("settings.json", "settings.local.json"):
+        try:
+            d = json.loads((Path.home() / ".claude" / name).read_text())
+            out += [str(x) for x in (d.get("permissions") or {}).get("additionalDirectories") or []]
+        except Exception:
+            pass
+    return [os.path.expanduser(x) for x in out]
+
+
+def extra_denied(home: str | None) -> list[str]:
+    """~/.claude and Marek's additionalDirectories, except any folder the session may write in (the project, the drafts
+    folder, the folder of Drip's database), a folder inside them, or one that holds them."""
+    allowed = [os.path.realpath(x) for x in (home, str(DRAFTS), str(ITEMS_DB.parent)) if x]
+    res = []
+    for d in [str(Path.home() / ".claude")] + inherited_dirs():
+        rd = os.path.realpath(d)
+        if any(rd == a or rd.startswith(a + os.sep) or a.startswith(rd + os.sep) for a in allowed):
+            continue
+        for x in dict.fromkeys((d, rd)):
+            res.append(x)
+    return list(dict.fromkeys(res))
+
+
 def session_tools(card: dict, home: str | None = None) -> dict:
     """R47a: a session from the Agenda gets Marek's own setup (his settings and permission mode, skills,
     connectors, writing files in the project folder). Only what goes to people or outside is refused: the named
@@ -526,7 +553,7 @@ def session_tools(card: dict, home: str | None = None) -> dict:
     sandbox = {"enabled": True, "allowUnsandboxedCommands": False,
                "network": {"allowedDomains": [], "deniedDomains": ["*"]},
                "filesystem": {"allowWrite": [str(DRAFTS), str(ITEMS_DB.parent)],
-                              "denyWrite": [str(DATA)] + ([f"{home}/{n}" for n in (".claude", ".mcp.json", ".git", "CLAUDE.md", "SSOT.md", "PROJECT_STATE.md")] if home else [])}}
+                              "denyWrite": [str(DATA)] + extra_denied(home) + ([f"{home}/{n}" for n in (".claude", ".mcp.json", ".git", "CLAUDE.md", "SSOT.md", "PROJECT_STATE.md")] if home else [])}}
     no_patterns = "DRIP_GUARD_PATTERNS_OFF=1 " if os.environ.get("DRIP_AGENDA_TEST_NO_PATTERNS") == "1" else ""
     import shlex
     if home:  # where Write/Edit may write: the project folder and the drafts folder (guard reads these)

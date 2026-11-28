@@ -95,7 +95,7 @@ PROJECT_PROTECTED = [
 _MENTION = (r"settings[\w.*?\[\]-]*\.json|\.mcp\.json|\.claude\b|Launch(?:Agents|Daemons)|\.git[\\ ]*/+hooks|"
             r"\.(?:zshrc|zprofile|zshenv|zlogin|bashrc|bash_profile|bash_login)\b|(?:~|\$HOME|\$\{HOME\})/\.profile\b|"
             r"/\.profile\b")
-_WRITES = (r">|\btee\b|\b(?:cp|mv|rm|ln|dd|install|touch|truncate|chmod|chown|sed|perl|awk|ed|ex|rsync|ditto|"
+_WRITES = (r">(?!&)(?!\s*/dev/null\b)|\btee\b|\b(?:cp|mv|rm|ln|dd|install|touch|truncate|chmod|chown|sed|perl|awk|ed|ex|rsync|ditto|"
            r"python[0-9.]*|node|ruby|osascript|sqlite3|git)\b")
 BASH_WRITE_DENY = ("writing to settings, hooks, startup files or launch agents",
                    rf"(?=[\s\S]*(?:{_MENTION}))(?=[\s\S]*(?:{_WRITES}))")

@@ -140,6 +140,29 @@ class Sandbox(unittest.TestCase):
         self.assertIn("DRIP_PROJECT=/Work/P", cmd)
         self.assertIn("/Work/P/.claude", s["sandbox"]["filesystem"]["denyWrite"])
 
+    def test_extra_folders_from_marek_settings_are_not_writable_for_bash(self):
+        # kontrola-8: ~/.claude and every additionalDirectories folder were writable through the inherited settings
+        fake = Path(tempfile.mkdtemp())
+        (fake / ".claude").mkdir()
+        (fake / ".claude" / "settings.json").write_text(json.dumps({"permissions": {"additionalDirectories": [
+            "/Elsewhere/Delcap", str(fake / ".claude"), "/Work/P/Sub", "/Work"]}}))
+        with mock.patch.object(Path, "home", return_value=fake):
+            deny = json.loads(server.session_tools({}, "/Work/P")["settings"])["sandbox"]["filesystem"]["denyWrite"]
+        self.assertIn(str(fake / ".claude"), deny)
+        self.assertIn("/Elsewhere/Delcap", deny)
+        self.assertNotIn("/Work/P/Sub", deny)  # inside the project: allowed anyway
+        self.assertNotIn("/Work", deny)        # holds the project: denying it would block the session
+        self.assertIn(str(server.DATA), deny)
+
+    def test_stderr_redirects_are_not_writes(self):
+        proj = os.path.realpath(tempfile.mkdtemp())
+        for c in ('cat "/x/.claude/skills/a/guide.md"; easy8 issue show 1 2>&1', "cat /x/.claude/skills/a.md 2>&1",
+                  "cat .claude/x >/dev/null", "ls .claude 2>/dev/null", "cat .claude/x 2>&1 | head"):
+            self.assertFalse(hook("Bash", {"command": c}, proj), c)
+        for c in ("cat x > .claude/settings.local.json", "echo x 2> .claude/settings.local.json",
+                  "echo x &> .claude/settings.local.json", "cat .claude/a 2>&1 > .claude/settings.local.json"):
+            self.assertTrue(hook("Bash", {"command": c}, proj), c)
+
     def test_pattern_switch_is_test_only_and_off_by_default(self):
         with mock.patch.dict(os.environ, {"DRIP_AGENDA_TEST_NO_PATTERNS": "1"}):
             self.assertIn("DRIP_GUARD_PATTERNS_OFF=1", server.session_tools({})["settings"])
