@@ -7,7 +7,7 @@ import { spawn, type ChildProcess } from 'child_process';
 import { existsSync, mkdirSync, openSync, closeSync } from 'fs';
 import { join } from 'path';
 import http from 'http';
-import type { AgendaStatus } from '../src/types';
+import type { AgendaStatus, AgendaResponse } from '../src/types';
 
 export const AGENDA_PORT = 8766;
 export const AGENDA_URL = `http://127.0.0.1:${AGENDA_PORT}/?from=drip`;
@@ -134,5 +134,87 @@ export function stopAgenda(): void {
     process.kill(-proc.pid, 'SIGTERM');
   } catch {
     try { proc.kill('SIGTERM'); } catch { /* already gone */ }
+  }
+}
+
+// ---------- agenda:request (new Agenda screen, Drip v2 M1) ----------
+// The screen never talks to the server itself: it asks the main process, which lets only these paths through,
+// always to 127.0.0.1 and the Agenda (or fixture) port, with the X-Drip header the server demands.
+
+export const AGENDA_GET_PATHS: readonly string[] = ['/api/now', '/api/rules'];
+export const AGENDA_POST_PATHS: readonly string[] = [
+  '/api/collect', '/api/click', '/api/idea', '/api/preview', '/api/start', '/api/open', '/api/act',
+  '/api/feedback', '/api/approve', '/api/draft', '/api/time',
+];
+export const AGENDA_TIMEOUT_MS = 15_000;
+export const AGENDA_LONG_TIMEOUT_MS = 120_000;
+const AGENDA_LONG_PATHS: readonly string[] = ['/api/start', '/api/approve', '/api/open'];
+const CONNECTION_ERROR = 'The Agenda server does not answer.';
+
+/** Exact match only: no query string, no other host, no other path. */
+export function isAllowedAgendaRequest(method: unknown, path: unknown): boolean {
+  if (typeof path !== 'string') return false;
+  if (method === 'GET') return AGENDA_GET_PATHS.includes(path);
+  if (method === 'POST') return AGENDA_POST_PATHS.includes(path);
+  return false;
+}
+
+export function agendaTimeout(path: string): number {
+  return AGENDA_LONG_PATHS.includes(path) ? AGENDA_LONG_TIMEOUT_MS : AGENDA_TIMEOUT_MS;
+}
+
+export interface AgendaSendArgs {
+  host: string;
+  port: number;
+  method: 'GET' | 'POST';
+  path: string;
+  headers: Record<string, string>;
+  body?: string;
+  timeoutMs: number;
+}
+export type AgendaSender = (args: AgendaSendArgs) => Promise<{ status: number; text: string }>;
+
+const sendHttp: AgendaSender = ({ host, port, method, path, headers, body, timeoutMs }) =>
+  new Promise((resolve, reject) => {
+    const req = http.request({ host, port, method, path, headers, timeout: timeoutMs }, res => {
+      const chunks: Buffer[] = [];
+      res.on('data', c => chunks.push(c as Buffer));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString('utf8') }));
+      res.on('error', reject);
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+    if (body !== undefined) req.write(body);
+    req.end();
+  });
+
+export async function agendaRequest(
+  method: unknown,
+  path: unknown,
+  body?: unknown,
+  opts: { fixture?: boolean; send?: AgendaSender } = {},
+): Promise<AgendaResponse> {
+  if (!isAllowedAgendaRequest(method, path)) {
+    return { status: 400, data: { ok: false, error: 'This request is not allowed.' } };
+  }
+  const m = method as 'GET' | 'POST';
+  const p = path as string;
+  const port = (opts.fixture ?? fixtureNow()) ? AGENDA_FIXTURE_PORT : AGENDA_PORT;
+  const plain = body !== null && typeof body === 'object' && !Array.isArray(body) ? body : {};
+  const payload = m === 'POST' ? JSON.stringify(plain) : undefined;
+  const headers: Record<string, string> = { 'X-Drip': '1' };
+  if (payload !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    headers['Content-Length'] = String(Buffer.byteLength(payload));
+  }
+  try {
+    const res = await (opts.send ?? sendHttp)({
+      host: '127.0.0.1', port, method: m, path: p, headers, body: payload, timeoutMs: agendaTimeout(p),
+    });
+    let data: unknown;
+    try { data = JSON.parse(res.text); } catch { data = { ok: false, error: res.text.slice(0, 200) || 'Empty answer.' }; }
+    return { status: res.status, data };
+  } catch {
+    return { status: 0, data: { ok: false, error: CONNECTION_ERROR } };
   }
 }

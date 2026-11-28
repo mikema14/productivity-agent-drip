@@ -526,9 +526,17 @@ export interface AgendaStatus {
   error?: string;
 }
 
+/** Answer of the one Agenda IPC: HTTP status (0 = no connection) and the server's JSON. */
+export interface AgendaResponse {
+  status: number;
+  data: unknown;
+}
+
 export interface AgendaAPI {
   status: () => Promise<AgendaStatus>;
   restart: () => Promise<AgendaStatus>;
+  /** Only the Agenda server's own paths (main process refuses everything else without a network request). */
+  request?: (method: 'GET' | 'POST', path: string, body?: Record<string, unknown>) => Promise<AgendaResponse>;
 }
 
 declare global {

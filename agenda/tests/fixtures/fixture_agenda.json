@@ -30,14 +30,31 @@
    },
    "state": "new",
    "session_id": null,
-   "task_id": "990001",
+   "task_id": 990001,
    "reason": null,
    "draft": null,
    "created_ago_min": 35,
    "mail_id": null,
    "out_link": null,
    "step_source": "rules",
-   "facts": null,
+   "facts": {
+    "date": "2026-11-28",
+    "source": "Easy8",
+    "sender": "Jana Fixture",
+    "sender_is_person": true,
+    "title": "Fixture: Acme export fails on large files",
+    "url": "https://fixture.invalid/issues/990001",
+    "latest_text": "The nightly export stops at 50 MB. Can you take a look before Friday?",
+    "project_folder_exists": true,
+    "task": {
+     "id": "990001",
+     "subject": "Acme export fails on large files",
+     "tracker": "Task",
+     "project": "Acme Corp"
+    },
+    "assigned_to_marek": true,
+    "just_assigned_to_marek": true
+   },
    "last_time": "1 h 15 min, naposledy 24. 11."
   },
   {
@@ -70,7 +87,17 @@
    "mail_id": null,
    "out_link": null,
    "step_source": "pending",
-   "facts": null,
+   "facts": {
+    "date": "2026-11-28",
+    "source": "Teams",
+    "sender": "Petr Testovic",
+    "sender_is_person": true,
+    "title": "Fixture: Petr asks about the n8n upgrade date",
+    "url": null,
+    "latest_text": "Do we know when the n8n 3.0 update is planned?",
+    "project_folder_exists": true,
+    "chat": "1:1"
+   },
    "last_time": null
   },
   {
@@ -103,7 +130,17 @@
    "mail_id": "fixture-mail-1",
    "out_link": null,
    "step_source": "rules",
-   "facts": null,
+   "facts": {
+    "date": "2026-11-28",
+    "source": "mail",
+    "sender": "eva@example.invalid",
+    "sender_is_person": true,
+    "title": "Fixture: Re: Offer for the webhook project",
+    "url": null,
+    "latest_text": "Thanks for the offer. One question about the second milestone...",
+    "project_folder_exists": true,
+    "subject": "Fixture: Re: Offer for the webhook project"
+   },
    "last_time": null
   },
   {
@@ -144,7 +181,16 @@
    "mail_id": null,
    "out_link": null,
    "step_source": "agent",
-   "facts": null,
+   "facts": {
+    "date": "2026-11-28",
+    "source": "idea",
+    "sender": null,
+    "sender_is_person": true,
+    "title": "Fixture idea: weekly summary of open client tasks",
+    "url": null,
+    "latest_text": "Idea written by Marek in the Agenda line.",
+    "project_folder_exists": false
+   },
    "last_time": null
   },
   {
@@ -170,7 +216,7 @@
    "alt_step": null,
    "state": "running",
    "session_id": "bg:fixture-run-1",
-   "task_id": "990002",
+   "task_id": 990002,
    "reason": null,
    "draft": null,
    "created_ago_min": 8,
@@ -202,7 +248,7 @@
    "alt_step": null,
    "state": "waiting",
    "session_id": "bg:fixture-run-2",
-   "task_id": "990003",
+   "task_id": 990003,
    "reason": null,
    "draft": {
     "text": "Hi Jana,\n\nI checked the export: the limit is set in the **upload node**. I raised it to 200 MB and ran the test file.\n\nNext step: please confirm on your side.\n",
@@ -360,7 +406,7 @@
    "alt_step": null,
    "state": "waiting",
    "session_id": "bg:fixture-run-6",
-   "task_id": "990004",
+   "task_id": 990004,
    "reason": "The fix can go to staging or straight to production. Which one do you want?",
    "draft": null,
    "created_ago_min": 40,
@@ -425,7 +471,7 @@
    "alt_step": null,
    "state": "approve_failed",
    "session_id": "bg:fixture-run-8",
-   "task_id": "990005",
+   "task_id": 990005,
    "reason": "HTTP 502 from Easy8; nothing was posted. Try Approve again.",
    "draft": {
     "text": "Hi, the fix is deployed. Please check the export again.\n",
@@ -458,7 +504,7 @@
    "alt_step": null,
    "state": "approving",
    "session_id": "bg:fixture-run-9",
-   "task_id": "990006",
+   "task_id": 990006,
    "reason": null,
    "draft": {
     "text": "Hi, all done on my side.\n",
@@ -606,7 +652,7 @@
    "alt_step": null,
    "state": "approved",
    "session_id": "bg:fixture-run-2",
-   "task_id": "990003",
+   "task_id": 990003,
    "reason": null,
    "draft": null,
    "created_ago_min": 45,

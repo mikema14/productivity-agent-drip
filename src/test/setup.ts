@@ -87,6 +87,13 @@ function installBridgeStubs() {
     deleteListItem: vi.fn(async () => undefined),
   } as unknown as Window['listsAPI'];
 
+  // Agenda: status + the one IPC (plan M1). Tests override `request` to feed cards; the default answers with nothing.
+  window.agendaAPI = {
+    status: vi.fn(async () => ({ state: 'off' as const, url: 'http://127.0.0.1:8766/?from=drip' })),
+    restart: vi.fn(async () => ({ state: 'off' as const, url: 'http://127.0.0.1:8766/?from=drip' })),
+    request: vi.fn(async () => ({ status: 200, data: {} })),
+  } as unknown as Window['agendaAPI'];
+
   window.dashboardAPI = {
     getDailyIntentions: vi.fn(async () => null),
     setDailyIntentions: vi.fn(async () => undefined),

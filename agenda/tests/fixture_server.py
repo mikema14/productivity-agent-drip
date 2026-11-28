@@ -55,8 +55,10 @@ def fresh_card(c, now):
     """A fixture card as the real server returns it: ages become timestamps, draft hash is a real fingerprint."""
     c = json.loads(json.dumps(c))
     c["created_at"] = iso(now - timedelta(minutes=c.pop("created_ago_min", 0)))
+    c.setdefault("state_since", c["created_at"])
     d = c.get("draft")
     if d:
+        d.setdefault("version", 1)
         d["hash"] = hashlib.sha256(d["text"].encode("utf-8")).hexdigest()
     return c
 

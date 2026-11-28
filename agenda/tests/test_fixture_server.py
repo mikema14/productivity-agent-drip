@@ -51,6 +51,13 @@ class FixtureServer(unittest.TestCase):
         self.assertEqual(len(d["to_log"]), 2)
         self.assertEqual(sorted(bool(c["task_id"]) for c in d["to_log"]), [False, True])
         self.assertEqual(len(d["logged"]), 1)
+        for c in cards + d["to_log"]:  # like the real DB column issue_id (INTEGER): a number or nothing, never text
+            self.assertTrue(c["task_id"] is None or type(c["task_id"]) is int, c["task_id"])
+            self.assertIn("state_since", c)
+        self.assertTrue([c for c in cards if c["facts"]])  # some cards carry facts in the real shape
+        for c in cards:
+            if c["facts"]:
+                self.assertTrue({"date", "source", "sender", "title", "latest_text"} <= set(c["facts"]))
         self.assertEqual(len(d["info"]), 3)
         self.assertEqual(d["counts"]["waiting"], sum(c["state"] in ("new", "waiting") for c in cards))
         self.assertEqual(set(d["sources"]), {"easy8", "teams", "mail"})

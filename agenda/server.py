@@ -1052,7 +1052,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(open_chat(item))
         if p == "/api/act":
             action = body.get("action")
-            if action not in ("dismiss", "snooze", "retry", "notime", "done", "promote", "seen"):
+            if action not in ("dismiss", "snooze", "retry", "notime", "done", "promote", "seen", "restore"):
                 return self._json({"ok": False, "error": "unknown action"}, 400)
             if action == "retry":  # "Zkusit znovu": a stuck card gets a fresh session (also from an old page)
                 card = find_card(item)

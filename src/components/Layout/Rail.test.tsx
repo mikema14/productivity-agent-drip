@@ -1,8 +1,9 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Rail from './Rail';
 import type { ViewId } from './views';
+import { useAgendaStore } from '../Agenda/desk/agendaStore';
 
 function renderRail(view: ViewId = 'timer') {
   const onNavigate = vi.fn();
@@ -47,5 +48,42 @@ describe('Rail', () => {
     const appRegion = (el: HTMLElement) => (el.style as unknown as Record<string, string>).WebkitAppRegion;
     expect(appRegion(nav)).toBe('drag');
     buttons.forEach(b => expect(appRegion(b)).toBe('no-drag'));
+  });
+});
+
+describe('Rail Agenda badge', () => {
+  afterEach(() => {
+    useAgendaStore.getState().stopPolling();
+    useAgendaStore.setState({ now: null, error: null, selectedId: null, open: false });
+  });
+
+  function serve(waiting: number) {
+    window.agendaAPI = {
+      ...window.agendaAPI!,
+      request: vi.fn(async () => ({ status: 200, data: { cards: [], info: [], to_log: [], logged: [], counts: { waiting, cards: waiting, info: 0, to_log: 0 } } })) as never,
+    };
+  }
+
+  it('shows the number equal to counts.waiting at Agenda', async () => {
+    serve(4);
+    const { buttons } = renderRail('timer');
+    await waitFor(() => expect(screen.getByTestId('rail-badge')).toHaveTextContent('4'));
+    expect(buttons[0]).toContainElement(screen.getByTestId('rail-badge'));
+    expect(buttons[0]).toHaveAccessibleName('Agenda, 4 waiting');
+    expect(screen.getAllByTestId('rail-badge')).toHaveLength(1);
+  });
+
+  it('shows nothing at zero', async () => {
+    serve(0);
+    renderRail('timer');
+    await waitFor(() => expect(useAgendaStore.getState().now).not.toBeNull());
+    expect(screen.queryByTestId('rail-badge')).toBeNull();
+  });
+
+  it('shows nothing when the server does not answer', async () => {
+    window.agendaAPI = { ...window.agendaAPI!, request: vi.fn(async () => ({ status: 0, data: { ok: false, error: 'The Agenda server does not answer.' } })) as never };
+    renderRail('timer');
+    await waitFor(() => expect(useAgendaStore.getState().error).not.toBeNull());
+    expect(screen.queryByTestId('rail-badge')).toBeNull();
   });
 });

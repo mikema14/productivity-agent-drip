@@ -603,6 +603,12 @@ def routine_match(text: str, cfg: dict) -> dict | None:
     return None
 
 
+def issue_closed(raw: dict) -> bool:
+    """The Easy8 task is closed (status.is_closed): no card for it, and an open card of it is finished."""
+    issue, _ = unwrap_issue(raw)
+    return (issue.get("status") or {}).get("is_closed") is True
+
+
 def easy8_events(raw: dict, cfg: dict, users: dict | None = None) -> list[dict]:
     """users: id -> name learned on earlier runs (MCP journals carry only author_id); updated in place."""
     issue, journals = unwrap_issue(raw)
@@ -764,6 +770,8 @@ def normalise(payload: dict, cfg: dict, users: dict | None = None) -> list[dict]
             users.update({str(k): v for k, v in known_names(*unwrap_issue(raw)).items() if v})
     events = []
     for raw in raws:
+        if issue_closed(raw):
+            continue
         events.extend(easy8_events(raw, cfg, users))
     for m in payload.get("teams_messages") or payload.get("teams") or []:
         ev = teams_event(m, chats, cfg) if isinstance(m, dict) else None
@@ -910,8 +918,18 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
     for r in conn.execute("SELECT key, merged_keys FROM agenda_items"):
         seen.add(r["key"])
         seen.update(json.loads(r["merged_keys"] or "[]"))
-    res = {"added": [], "updated": [], "answered": [], "info": [], "skipped": 0}
+    res = {"added": [], "updated": [], "answered": [], "info": [], "skipped": 0, "closed": []}
     stamp = iso(now_utc())
+    # a task closed in Easy8 ends its open card (state done, event "closed in Easy8", no time asked: a notime event)
+    for raw in payload.get("easy8_issues") or payload.get("easy8") or []:
+        if not issue_closed(raw):
+            continue
+        cid = int(unwrap_issue(raw)[0]["id"])
+        for it in conn.execute(f"SELECT * FROM agenda_items WHERE thread_key = ? AND state IN "
+                               f"({','.join('?' * len(OPEN_STATES))})", (f"easy8:{cid}", *OPEN_STATES)).fetchall():
+            set_state(conn, it, "done", {"closed_in_easy8": True, "note": "closed in Easy8", "issue_id": cid})
+            add_event(conn, it["id"], "done", "done", {"action": "closed", "note": "closed in Easy8"}, kind="notime")
+            res["closed"].append(it["id"])
     users = meta_get(conn, "users", {})
     events = normalise(payload, cfg, users)
     meta_set(conn, "users", users)
@@ -1337,6 +1355,19 @@ def last_time(conn, task_id) -> str | None:
     return f"{fmt_minutes(row['total'])}, naposledy {d.day}. {d.month}."
 
 
+def state_since(conn, r) -> str:
+    """When the card last changed state (a real transition, not a merged message or a note); creation time if none."""
+    e = conn.execute("SELECT at FROM agenda_events WHERE item_id = ? AND kind = 'state' AND to_state IS NOT NULL "
+                     "AND from_state IS NOT to_state ORDER BY id DESC LIMIT 1", (r["id"],)).fetchone()
+    return e["at"] if e else r["created_at"]
+
+
+def draft_version(conn, item_id) -> int:
+    """How many drafts the card has had (the agent's first one is 1, each of Marek's edits adds one)."""
+    return conn.execute("SELECT COUNT(*) FROM agenda_events WHERE item_id = ? AND kind = 'state' "
+                        "AND detail LIKE '%\"draft_hash\"%'", (item_id,)).fetchone()[0]
+
+
 def card_out(conn, r) -> dict:
     folder = r["folder"]
     out = {"id": r["id"], "source": r["source"], "title": r["title"], "who": r["who"], "snippet": r["snippet"],
@@ -1350,11 +1381,13 @@ def card_out(conn, r) -> dict:
            "out_link": r["out_link"] if "out_link" in r.keys() else None,
            "step_source": r["step_source"] if "step_source" in r.keys() else None,
            "facts": json.loads(r["card_facts"]) if "card_facts" in r.keys() and r["card_facts"] else None,
-           "last_time": last_time(conn, r["issue_id"])}
+           "last_time": last_time(conn, r["issue_id"]),
+           "state_since": state_since(conn, r)}
     if r["draft_text"] is not None and r["state"] in ("waiting", "approving", "approve_failed"):
         out["draft"] = {"text": r["draft_text"], "hash": r["draft_hash"],
                         "assignee_id": r["draft_assignee_id"], "assignee_name": r["draft_assignee_name"],
-                        "status_id": r["draft_status_id"], "status_name": r["draft_status_name"]}
+                        "status_id": r["draft_status_id"], "status_name": r["draft_status_name"],
+                        "version": draft_version(conn, r["id"])}
         if r["source"] in ("teams", "idea"):  # „Kopírovat text“ copies this: Teams shows Markdown as ** (kontrola-5)
             out["draft"]["plain"] = md_to_plain(r["draft_text"])
     return out
@@ -1437,10 +1470,12 @@ ACT_FROM = {
     "waiting": {"new", "info", "snoozed", "running", "waiting", "stuck", "approve_failed"},
     # R53 „nothing, seen“: the card goes away with no work; the click is logged (state event + the page's click event)
     "seen": {"new", "info", "snoozed", "waiting", "stuck", "approve_failed"},
+    # Undo of "not for me" / "seen, nothing": only a dismissed card comes back
+    "restore": {"dismissed"},
 }
 ACT_TO = {"dismiss": "dismissed", "snooze": "snoozed", "start": "running", "running": "running",
           "done": "done", "notime": "done", "promote": "new", "stuck": "stuck", "retry": "running", "waiting": "waiting",
-          "seen": "dismissed"}
+          "seen": "dismissed", "restore": "new"}
 
 
 STATE_CS = {"new": "new", "info": "for info", "running": "running", "waiting": "waiting on you",
@@ -1477,6 +1512,8 @@ def act(conn, item_id, action, session_id=None, text=None, check=False) -> dict:
             fields["reason"] = text.strip()
         if action == "waiting":  # session needs Marek, no draft
             fields.update(draft_text=None, draft_hash=None, approve_marker=None)
+        if action == "restore":  # same rule as waking a snoozed card: a card with a draft waits on Marek again
+            to_state = "waiting" if item["draft_text"] is not None else "new"
         if action == "retry":
             to_state = "waiting" if item["state"] == "approve_failed" else "running"
             fields["reason"] = None

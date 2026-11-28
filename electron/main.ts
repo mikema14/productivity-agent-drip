@@ -103,7 +103,7 @@ import {
 } from './timer';
 import { revealWindow } from './revealWindow';
 import { initIdleNudge, stopIdleNudge, startKickoff, handleIdleOverlayAction, getNudgePausedUntil, resumeNudges } from './idleNudge';
-import { shouldStartAgenda, startAgenda, stopAgenda, getAgendaStatus, restartAgenda, agendaDir } from './agendaServer';
+import { shouldStartAgenda, startAgenda, stopAgenda, getAgendaStatus, restartAgenda, agendaDir, agendaRequest } from './agendaServer';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -338,6 +338,7 @@ app.on('before-quit', () => {
 
 ipcMain.handle('agenda:status', () => getAgendaStatus());
 ipcMain.handle('agenda:restart', () => restartAgenda());
+ipcMain.handle('agenda:request', (_e, method: unknown, path: unknown, body?: unknown) => agendaRequest(method, path, body));
 
 // Save pomodoro session
 ipcMain.handle('save-session', async (_event, session) => {

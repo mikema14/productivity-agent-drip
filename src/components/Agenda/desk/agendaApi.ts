@@ -1,0 +1,110 @@
+/**
+ * Typed calls to the Agenda server, always through the main process (window.agendaAPI.request). The screen never
+ * builds a URL and never uses fetch: the main process lets only the Agenda's own paths through.
+ */
+
+export type AgendaState =
+  | 'new' | 'info' | 'running' | 'waiting' | 'approving' | 'approved' | 'approve_failed'
+  | 'answered' | 'dismissed' | 'snoozed' | 'done' | 'stuck';
+
+export interface AgendaStep {
+  kind?: string;
+  label: string;
+  prompt: string;
+  rule?: string | null;
+  why?: string | null;
+  note?: string | null;
+}
+
+export interface AgendaDraft {
+  text: string;
+  hash: string;
+  assignee_id: number | null;
+  assignee_name: string | null;
+  status_id: number | null;
+  status_name: string | null;
+  /** Only Teams and idea cards. */
+  plain?: string;
+  /** How many drafts the card has had (1 = the agent's first). */
+  version?: number;
+}
+
+export interface AgendaCard {
+  id: number;
+  source: 'easy8' | 'teams' | 'mail' | 'idea';
+  title: string;
+  who: string | null;
+  snippet: string | null;
+  url: string | null;
+  folder: string | null;
+  folder_label: string | null;
+  client: boolean;
+  urgency: number;
+  trigger: string | null;
+  suggested_step: AgendaStep | null;
+  alt_step: AgendaStep | null;
+  state: AgendaState;
+  session_id: string | null;
+  /** Easy8 task number as a number, like the DB column issue_id. */
+  task_id: number | null;
+  reason: string | null;
+  draft: AgendaDraft | null;
+  created_at: string | null;
+  /** When the card last changed state. */
+  state_since?: string | null;
+  mail_id: string | null;
+  out_link: string | null;
+  step_source: string | null;
+  facts: Record<string, unknown> | null;
+  last_time: string | null;
+}
+
+export interface AgendaLogged {
+  id: number;
+  title: string;
+  source: string;
+  at: string;
+  minutes: number | null;
+  task: string | number | null;
+}
+
+export interface AgendaNow {
+  cards: AgendaCard[];
+  info: AgendaCard[];
+  to_log: AgendaCard[];
+  logged: AgendaLogged[];
+  counts: { waiting: number; cards: number; info: number; to_log: number };
+  sources: Record<'easy8' | 'teams' | 'mail', { fetched_at: string | null }>;
+  cursor: unknown;
+  scores: unknown;
+  server?: { collecting?: boolean; last_collect?: string | null; next_collect?: string | null; notice?: string; version?: string; fixture?: boolean };
+}
+
+export interface StepRules {
+  ok: boolean;
+  file?: string;
+  rules: unknown;
+}
+
+export type AgendaResult<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
+
+const NO_BRIDGE = 'The Agenda connection is not available.';
+
+async function call<T>(method: 'GET' | 'POST', path: string, body?: Record<string, unknown>): Promise<AgendaResult<T>> {
+  const bridge = window.agendaAPI;
+  if (!bridge?.request) return { ok: false, status: 0, error: NO_BRIDGE };
+  try {
+    const res = await bridge.request(method, path, body);
+    const data = res.data as { ok?: boolean; error?: string } | null;
+    if (res.status >= 200 && res.status < 300) return { ok: true, data: res.data as T };
+    return { ok: false, status: res.status, error: (data && typeof data.error === 'string' && data.error) || `Server answered ${res.status}.` };
+  } catch (e) {
+    return { ok: false, status: 0, error: e instanceof Error ? e.message : NO_BRIDGE };
+  }
+}
+
+export const agendaGet = <T>(path: '/api/now' | '/api/rules') => call<T>('GET', path);
+export const agendaPost = <T = unknown>(path: string, body: Record<string, unknown> = {}) => call<T>('POST', path, body);
+
+/** The same click line the classic page writes: what was clicked and on which card (null = the page itself). */
+export const logClick = (id: number | null, what: string) => agendaPost('/api/click', { id, what });

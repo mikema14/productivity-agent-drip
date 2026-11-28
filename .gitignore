@@ -74,3 +74,6 @@ agenda/__pycache__/
 
 # python test caches
 **/__pycache__/
+
+# Agenda fixture server log (made-up POSTs)
+agenda/tests/posts.log

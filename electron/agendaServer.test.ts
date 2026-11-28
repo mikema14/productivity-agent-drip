@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { AGENDA_FIXTURE_PORT, AGENDA_FIXTURE_URL, AGENDA_URL, isFixtureMode, startAgenda, PYTHON_CANDIDATES, agendaDir, pickPython, shouldStartAgenda } from './agendaServer';
+import { describe, expect, it, vi } from 'vitest';
+import { agendaRequest, agendaTimeout, isAllowedAgendaRequest, AGENDA_PORT, AGENDA_FIXTURE_PORT, AGENDA_FIXTURE_URL, AGENDA_URL, isFixtureMode, startAgenda, PYTHON_CANDIDATES, agendaDir, pickPython, shouldStartAgenda } from './agendaServer';
 
 describe('shouldStartAgenda', () => {
   it('starts in the installed app, not in dev unless asked', () => {
@@ -58,5 +58,61 @@ describe('fixture mode', () => {
       if (prev.f === undefined) delete process.env.DRIP_AGENDA_FIXTURE; else process.env.DRIP_AGENDA_FIXTURE = prev.f;
       (process as { defaultApp?: boolean }).defaultApp = prev.d;
     }
+  });
+});
+
+describe('agenda:request (allow-list and target)', () => {
+  const ok = () => vi.fn(async () => ({ status: 200, text: '{"ok":true}' }));
+
+  it('refuses a path outside the list and makes no network request', async () => {
+    for (const path of ['/api/x', 'http://jinde', '//evil.example/api/now', '/api/now?x=1', '/api/now/', '/', '/api/../etc', '', 5, null, undefined]) {
+      const send = ok();
+      const res = await agendaRequest('GET', path, undefined, { send });
+      expect(res.status, String(path)).toBe(400);
+      expect(res.data).toMatchObject({ ok: false });
+      expect(send).not.toHaveBeenCalled();
+    }
+  });
+
+  it('refuses a method that does not belong to the path, or an unknown method', async () => {
+    const send = ok();
+    for (const [m, p] of [['POST', '/api/now'], ['GET', '/api/act'], ['PUT', '/api/now'], ['DELETE', '/api/act'], [undefined, '/api/now']] as const) {
+      expect((await agendaRequest(m, p, {}, { send })).status).toBe(400);
+    }
+    expect(send).not.toHaveBeenCalled();
+    expect(isAllowedAgendaRequest('GET', '/api/rules')).toBe(true);
+    expect(isAllowedAgendaRequest('POST', '/api/time')).toBe(true);
+  });
+
+  it('sends allowed requests to 127.0.0.1 with X-Drip, on the fixture port in fixture mode', async () => {
+    const send = ok();
+    await agendaRequest('POST', '/api/act', { id: 7, action: 'dismiss', host: 'evil' }, { send, fixture: false });
+    await agendaRequest('GET', '/api/now', undefined, { send, fixture: true });
+    const [a, b] = send.mock.calls.map(c => (c as unknown as [Record<string, unknown>])[0]);
+    expect(a).toMatchObject({ host: '127.0.0.1', port: AGENDA_PORT, method: 'POST', path: '/api/act' });
+    expect((a.headers as Record<string, string>)['X-Drip']).toBe('1');
+    expect(JSON.parse(a.body as string)).toEqual({ id: 7, action: 'dismiss', host: 'evil' }); // body is data, never a target
+    expect(b).toMatchObject({ host: '127.0.0.1', port: AGENDA_FIXTURE_PORT, method: 'GET', path: '/api/now' });
+    expect(b.body).toBeUndefined();
+  });
+
+  it('turns a connection error into status 0 with the fixed message', async () => {
+    const send = vi.fn(async () => { throw new Error('ECONNREFUSED'); });
+    expect(await agendaRequest('GET', '/api/now', undefined, { send })).toEqual({
+      status: 0, data: { ok: false, error: 'The Agenda server does not answer.' },
+    });
+  });
+
+  it('returns the server status and JSON; a non-JSON answer becomes an error object', async () => {
+    expect(await agendaRequest('GET', '/api/now', undefined, { send: async () => ({ status: 403, text: '{"error":"Forbidden"}' }) }))
+      .toEqual({ status: 403, data: { error: 'Forbidden' } });
+    const res = await agendaRequest('GET', '/api/now', undefined, { send: async () => ({ status: 502, text: 'oops' }) });
+    expect(res).toEqual({ status: 502, data: { ok: false, error: 'oops' } });
+  });
+
+  it('allows 15 s, and 120 s for start, approve and open', () => {
+    expect(agendaTimeout('/api/now')).toBe(15_000);
+    expect(agendaTimeout('/api/act')).toBe(15_000);
+    for (const p of ['/api/start', '/api/approve', '/api/open']) expect(agendaTimeout(p)).toBe(120_000);
   });
 });

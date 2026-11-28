@@ -587,4 +587,6 @@ contextBridge.exposeInMainWorld('listsAPI', listsAPI);
 contextBridge.exposeInMainWorld('agendaAPI', {
   status: () => ipcRenderer.invoke('agenda:status'),
   restart: () => ipcRenderer.invoke('agenda:restart'),
+  request: (method: string, path: string, body?: Record<string, unknown>) =>
+    ipcRenderer.invoke('agenda:request', method, path, body),
 });

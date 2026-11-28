@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import { useAgendaStore } from '../Agenda/desk/agendaStore';
 import { RAIL_ITEMS, isRailItemActive, type RailItem, type ViewId } from './views';
 
 interface RailProps {
@@ -100,6 +102,16 @@ function Led() {
  */
 export default function Rail({ view, onNavigate }: RailProps) {
   const settingsActive = view === 'settings';
+  // Agenda badge: cards waiting on Marek. The rail is always on screen, so it keeps the Agenda numbers fresh
+  // (reads only; 60 s while Agenda is closed, quicker while it is open).
+  const waiting = useAgendaStore(s => s.now?.counts?.waiting);
+  useEffect(() => {
+    useAgendaStore.getState().startPolling();
+    return () => useAgendaStore.getState().stopPolling();
+  }, []);
+  useEffect(() => {
+    useAgendaStore.getState().setOpen(view === 'agenda');
+  }, [view]);
 
   return (
     <nav
@@ -109,18 +121,29 @@ export default function Rail({ view, onNavigate }: RailProps) {
     >
       {RAIL_ITEMS.map((item) => {
         const active = isRailItemActive(item, view);
+        const badge = item.id === 'agenda' && typeof waiting === 'number' && waiting > 0 ? waiting : null;
         return (
           <button
             key={item.id}
             type="button"
             onClick={() => onNavigate(item.target)}
             aria-current={active ? 'page' : undefined}
+            aria-label={badge ? `${item.label}, ${badge} waiting` : undefined}
             style={noDragRegion}
             className={`relative w-14 h-[52px] rounded-[2px] flex flex-col items-center justify-center gap-1 transition-colors duration-150 ${
               active ? 'bg-focus/10 text-focus' : 'text-txt-muted hover:text-txt-primary hover:bg-focus/5'
             }`}
           >
             {active && <Led />}
+            {badge !== null && (
+              <span
+                aria-hidden
+                data-testid="rail-badge"
+                className="absolute top-1 left-1 min-w-[16px] h-4 px-1 rounded-full bg-focus text-drip-bg text-[10px] font-semibold leading-4 text-center"
+              >
+                {badge}
+              </span>
+            )}
             {ICONS[item.id]}
             <span className="now-label">{item.label}</span>
           </button>

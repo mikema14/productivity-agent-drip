@@ -1,0 +1,112 @@
+import { create } from 'zustand';
+import { agendaGet, logClick, type AgendaNow, type StepRules } from './agendaApi';
+
+/** Refresh rhythm (plan: Datový tok): quick while something works, calm otherwise, rare when Agenda is closed. */
+export const POLL_BUSY_MS = 2500;
+export const POLL_IDLE_MS = 10_000;
+export const POLL_CLOSED_MS = 60_000;
+
+const BUSY_STATES = ['running', 'approving'];
+
+/** Something is running, being posted, the agent is proposing a step, or the collector is reading. */
+export function isBusy(now: AgendaNow | null): boolean {
+  if (!now) return false;
+  if (now.server?.collecting) return true;
+  return now.cards.some(c => BUSY_STATES.includes(c.state) || c.step_source === 'pending');
+}
+
+export function pollDelay(now: AgendaNow | null, open: boolean): number {
+  if (!open) return POLL_CLOSED_MS;
+  return isBusy(now) ? POLL_BUSY_MS : POLL_IDLE_MS;
+}
+
+/** After a refresh: keep the selected card; if it vanished, take the next one in the list order (or the last). */
+export function keepSelection(prev: AgendaNow | null, next: AgendaNow, id: number | null): number | null {
+  if (id === null || next.cards.some(c => c.id === id)) return id;
+  const idx = prev ? prev.cards.findIndex(c => c.id === id) : -1;
+  if (idx < 0 || next.cards.length === 0) return next.cards[0]?.id ?? null;
+  const after = prev!.cards.slice(idx + 1).find(c => next.cards.some(n => n.id === c.id));
+  return after?.id ?? next.cards[next.cards.length - 1].id;
+}
+
+interface AgendaStoreState {
+  now: AgendaNow | null;
+  rules: StepRules | null;
+  /** Last connection problem, null when the last read worked. */
+  error: string | null;
+  selectedId: number | null;
+  /** The Agenda screen is showing: refresh quickly. */
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  select: (id: number | null) => void;
+  /** One read of /api/now. Never writes anything. */
+  refresh: () => Promise<void>;
+  /** Agenda opened: read now and rules once and write the one `open:drip` line (the only POST the store makes by itself). */
+  connect: () => Promise<void>;
+  startPolling: () => void;
+  stopPolling: () => void;
+}
+
+let timer: ReturnType<typeof setTimeout> | null = null;
+let polling = false;
+let inflight: Promise<void> | null = null;
+
+export const useAgendaStore = create<AgendaStoreState>((set, get) => {
+  const schedule = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    if (!polling) return;
+    const { now, open } = get();
+    timer = setTimeout(() => { void get().refresh().finally(schedule); }, pollDelay(now, open));
+  };
+
+  return {
+    now: null,
+    rules: null,
+    error: null,
+    selectedId: null,
+    open: false,
+
+    setOpen: open => {
+      if (get().open === open) return;
+      set({ open });
+      schedule();
+    },
+
+    select: id => set({ selectedId: id }),
+
+    refresh: () => {
+      if (inflight) return inflight;
+      inflight = (async () => {
+        const res = await agendaGet<AgendaNow>('/api/now');
+        if (res.ok && res.data && Array.isArray(res.data.cards)) {
+          set(s => ({ now: res.data, error: null, selectedId: keepSelection(s.now, res.data, s.selectedId) }));
+        } else {
+          set({ error: res.ok ? 'The Agenda server answered with something unexpected.' : res.error });
+        }
+      })().finally(() => { inflight = null; });
+      return inflight;
+    },
+
+    connect: async () => {
+      await Promise.all([
+        get().refresh(),
+        agendaGet<StepRules>('/api/rules').then(r => { if (r.ok) set({ rules: r.data }); }),
+      ]);
+      await logClick(null, 'open:drip');
+      schedule();
+    },
+
+    startPolling: () => {
+      if (polling) return;
+      polling = true;
+      void get().refresh().finally(schedule);
+    },
+
+    stopPolling: () => {
+      polling = false;
+      if (timer) clearTimeout(timer);
+      timer = null;
+    },
+  };
+});
