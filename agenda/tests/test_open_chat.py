@@ -33,7 +33,8 @@ class OpenChat(unittest.TestCase):
                 {"pid": 22237, "kind": "interactive", "sessionId": SID, "status": "busy"}]
         out, calls = self.run_open(rows)
         self.assertTrue(out["ok"], out)
-        self.assertFalse([c for c in calls if "stop" in c], calls)
+        self.assertTrue(out.get("already_open"))
+        self.assertFalse([c for c in calls if "stop" in c or "--desktop" in c], calls)
 
     def test_first_click_stops_the_idle_background_session(self):
         rows = [{"id": "cbfe7162", "kind": "background", "sessionId": SID, "state": "done"}]

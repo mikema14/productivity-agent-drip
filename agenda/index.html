@@ -181,6 +181,7 @@ async function api(path, body) {
 const STATE = { new: 'nová', running: 'běží', waiting: 'čeká na tebe', approving: 'vkládá se', approve_failed: 'nevložilo se',
   stuck: 'zaseklo se', approved: 'vloženo do Easy8', done: 'hotovo', answered: 'odpověděl jsi' };
 const SRC = { easy8: 'Easy8', teams: 'Teams', mail: 'Mail' };
+const MAIL_STATE = { approving: 'vytváří se koncept', approved: 'koncept v Outlooku', approve_failed: 'koncept nevznikl' };
 
 function cardHtml(c, kind) {
   const id = c.id, o = ui.open[id] || {}, busy = ui.busy[id];
@@ -188,7 +189,7 @@ function cardHtml(c, kind) {
   let h = `<div class="card${c.is_test ? ' test' : ''}" data-id="${id}">
     <div class="meta"><span class="chip src-${esc(c.source)}">${esc(src)}${c.task_id ? ' ' + esc(c.task_id) : ''}</span>
       ${c.client ? '<span class="chip client">Klient</span>' : ''}
-      <span class="chip st-${esc(c.state)}">${esc(STATE[c.state] || c.state)}</span>
+      <span class="chip st-${esc(c.state)}">${esc((c.source === 'mail' && MAIL_STATE[c.state]) || STATE[c.state] || c.state)}</span>
       ${c.folder_label ? `<span>${esc(c.folder_label)}</span>` : ''}<span class="spacer"></span><span>${ago(c.created_at)}</span></div>
     <div class="title">${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.title)}</a>` : esc(c.title)}</div>
     ${c.who ? `<div class="who">${esc(c.who)}</div>` : ''}
@@ -217,7 +218,7 @@ function cardHtml(c, kind) {
       const extra = [d.assignee_name && `řešitel → ${d.assignee_name}`, d.status_name && `stav → ${d.status_name}`].filter(Boolean);
       h += c.source === 'mail' ? `<div class="draft-meta">Odpověď na mail · Schválit z ní udělá koncept v Outlooku, nic se neodešle</div>`
         : `<div class="draft-meta">Komentář do Easy8${c.task_id ? ' ' + esc(c.task_id) : ''}${extra.length ? ' · ' + esc(extra.join(' · ')) : ' · řešitel a stav se nemění'}</div>`;
-      if (c.state === 'approve_failed' && c.reason) h += `<div class="reason">Vložení se nepovedlo: ${esc(c.reason)}</div>`;
+      if (c.state === 'approve_failed' && c.reason) h += `<div class="reason">${c.source === 'mail' ? '' : 'Vložení se nepovedlo: '}${esc(c.reason)}</div>`;
       if (o.redo) h += `<div class="inline"><input type="text" id="redo-${id}" placeholder="Co má session změnit… (Enter pošle)" onkeydown="if(event.key==='Enter')redo(${id})"><button onclick="redo(${id})">Přepracovat</button></div>`;
       h += `<div class="actions">
         ${o.edit ? `<button class="primary" onclick="saveEdit(${id})">Uložit úpravu</button><button class="ghost" onclick="toggle(${id}, 'edit')">Zrušit</button>`
@@ -394,7 +395,7 @@ async function logTime(id, minutes) {
   await busyDo(id, async () => { const r = await api('/api/time', task ? { id, minutes, task } : { id, minutes });
     r.ok ? toast(`Zapsáno do Review v Dripu: ${minutes} min. Do Easy8 nic neodešlo.`) : toast(r.error, true); });
 }
-async function openChat(id) { return once('open' + id, async () => { const r = await api('/api/open', { id }); r.ok ? toast('Chat se otevírá v Claude aplikaci.') : toast(r.error, true); }); }
+async function openChat(id) { return once('open' + id, async () => { const r = await api('/api/open', { id }); r.ok ? toast(r.already_open ? 'Chat už je otevřený v Claude aplikaci, přepínám na ni.' : 'Chat se otevírá v Claude aplikaci.') : toast(r.error, true); }); }
 async function collect() { if (ui.inflight.collect) return; ui.inflight.collect = true; setTimeout(() => delete ui.inflight.collect, 3000); const r = await api('/api/collect', {}); r.ok ? toast('Načítám Easy8, Teams a poštu…') : toast(r.error, true); setTimeout(load, 800); }
 // Every click is written with its time (R37 „používáš to“): card clicks carry the card id, the rest none.
 document.addEventListener('click', e => {

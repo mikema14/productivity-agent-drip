@@ -1209,6 +1209,7 @@ def outlook_reply_draft(message_id: str, body_html: str) -> dict:
             continue
         if c.get("tool") == REPLY_TOOL:
             calls.append(c)
+    __import__("shutil").rmtree(cap, ignore_errors=True)  # what matters goes into the card's event
     out = {"ok": False, "calls": len(calls), "error": err or None}
     if calls:
         blob = json.dumps(calls[0].get("response"))

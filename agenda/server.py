@@ -348,7 +348,9 @@ def session_tools(card: dict) -> dict:
         {"type": "command", "command": f"'{sys.executable}' '{GUARD}'"}]}]}}
     return {"deny": deny, "own_deny": own_deny, "settings": json.dumps(hook),
             "bash": [why for why, _ in session_tools_cfg.BASH_DENY],
-            "write_verbs": sorted(session_tools_cfg.WRITE_VERBS), "allow_back": list(session_tools_cfg.ALLOW_BACK)}
+            "write_verbs": sorted(session_tools_cfg.STRONG_WRITE_VERBS) +
+                           sorted(session_tools_cfg.WRITE_VERBS - session_tools_cfg.STRONG_WRITE_VERBS),
+            "allow_back": list(session_tools_cfg.ALLOW_BACK)}
 
 
 def editable_prompt(card: dict, step_prompt: str, images: list[str] | None = None) -> str:
@@ -616,7 +618,10 @@ def open_chat(item_id: int) -> dict:
     # continues in the Claude app). Marek asked to open it, so an unfinished turn there is his call.
     # A "done" session can still be alive and idle (28 Nov: "That session is running in the background"), so
     # stop anything not stopped and wait until the list says so.
-    if not in_app and row.get("state") not in ("failed", "stopped"):
+    if in_app:  # `claude --desktop --resume` refuses it ("is open in another terminal"): just bring the app up
+        subprocess.run(["open", "-a", "Claude"], capture_output=True, text=True, timeout=15)
+        return {"ok": True, "already_open": True}
+    if row.get("state") not in ("failed", "stopped"):
         subprocess.run([CLAUDE, "stop", short], capture_output=True, text=True, timeout=30, env=env())
         for _ in range(20):
             time.sleep(0.5)
