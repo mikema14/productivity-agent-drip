@@ -385,7 +385,7 @@ async function approve(id, hash) {
 }
 // F4: a Teams reply is copied and sent by Marek in Teams; Drip sends nothing there.
 async function copyDraft(id) {
-  const c = (data.cards || []).find(x => x.id === id); const text = c?.draft?.text || ''; if (!text) return;
+  const c = (data.cards || []).find(x => x.id === id); const text = c?.draft?.plain ?? c?.draft?.text ?? ''; if (!text) return;
   let ok = false;
   try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
     const t = document.createElement('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';

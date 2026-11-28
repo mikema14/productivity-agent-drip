@@ -55,6 +55,24 @@ class Approve(unittest.TestCase):
         self.assertEqual(self.posts(), 0)
         self.assertEqual(self.run_cli("act", "--item", "1", "--action", "done", "--db", str(self.db))["state"], "done")
 
+    def test_teams_copy_text_has_no_markdown(self):
+        # kontrola-5: „Kopírovat text“ copied **Production URL** into Teams
+        c = sqlite3.connect(self.db)
+        c.execute("UPDATE agenda_items SET source = 'teams', key = 'teams:c:1', issue_id = NULL WHERE id = 1")
+        c.commit(); c.close()
+        self.draft("## Shrnutí\n\nAhoj Davide,\n\n**Production URL** je v `config.json`, viz [návod](https://example.com/n).\n\n"
+                   "* první _krok_\n* druhý ~~krok~~ krok\n1. jedna\n2. dvě\n\n> díky\n\n---\nsoubor_v2_final.json a 2*3*4")
+        card = [c for c in self.run_cli("now")["cards"] if c["id"] == 1][0]
+        plain = card["draft"]["plain"]
+        for marker in ("**", "`", "##", "[", "](", "~~", "> ", "---", "_krok_", "* "):
+            self.assertNotIn(marker, plain, plain)
+        self.assertEqual(plain.splitlines(), [
+            "Shrnutí", "", "Ahoj Davide,", "", "Production URL je v config.json, viz návod (https://example.com/n).", "",
+            "- první krok", "- druhý krok krok", "1. jedna", "2. dvě", "", "díky", "", "", "soubor_v2_final.json a 2*3*4"])
+        self.assertIn("**Production URL**", card["draft"]["text"])  # the card still shows the draft as written
+        page = (HERE.parent / "index.html").read_text()
+        self.assertIn("c?.draft?.plain ?? c?.draft?.text", page)  # the copy button takes the plain text
+
     def test_formatted_draft_is_found_and_not_posted_twice(self):
         h = self.draft("Dear Marcos,\n\n**How the workflow is started**\n\n- Automatically.\n")
         out = self.run_cli("approve", "--item", "1", "--draft-hash", h)

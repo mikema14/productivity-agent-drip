@@ -1068,6 +1068,8 @@ def card_out(conn, r) -> dict:
         out["draft"] = {"text": r["draft_text"], "hash": r["draft_hash"],
                         "assignee_id": r["draft_assignee_id"], "assignee_name": r["draft_assignee_name"],
                         "status_id": r["draft_status_id"], "status_name": r["draft_status_name"]}
+        if r["source"] == "teams":  # „Kopírovat text“ copies this: Teams shows Markdown as asterisks (kontrola-5)
+            out["draft"]["plain"] = md_to_plain(r["draft_text"])
     return out
 
 
@@ -1422,6 +1424,28 @@ def claude_bin() -> str:
 
 BULLET = re.compile(r"^\s*[-*+]\s+")
 NUMBERED = re.compile(r"^\s*\d+[.)]\s+")
+
+
+def md_to_plain(md: str) -> str:
+    """kontrola-5: a Teams reply is pasted by Marek into Teams as plain text, so no Markdown markers (**, _, `, #, >,
+    [text](url)); line breaks and lists stay ("* item" becomes "- item", numbered lists as they are)."""
+    out = []
+    for ln in (md or "").splitlines():
+        if re.fullmatch(r"\s*```.*", ln):
+            continue
+        if re.fullmatch(r"\s*([-*_])(\s*\1){2,}\s*", ln):  # a horizontal rule
+            ln = ""
+        ln = re.sub(r"^\s{0,3}#{1,6}\s+", "", ln)
+        ln = re.sub(r"^(\s*)>\s?", r"\1", ln)
+        ln = re.sub(r"^(\s*)[*+]\s+", r"\1- ", ln)
+        ln = re.sub(r"!?\[([^\]]+)\]\(([^)\s]+)\)", lambda m: m[1] if m[1] == m[2] else f"{m[1]} ({m[2]})", ln)
+        ln = re.sub(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1", r"\2", ln)
+        ln = re.sub(r"(?<![\w*])\*(?=\S)([^*]+?)(?<=\S)\*(?![\w*])", r"\1", ln)
+        ln = re.sub(r"(?<![\w_])_(?=\S)([^_]+?)(?<=\S)_(?![\w_])", r"\1", ln)
+        ln = re.sub(r"~~(?=\S)(.+?)(?<=\S)~~", r"\1", ln)
+        ln = re.sub(r"`([^`]+)`", r"\1", ln)
+        out.append(ln)
+    return "\n".join(out)
 
 
 def md_to_html(md: str) -> str:
