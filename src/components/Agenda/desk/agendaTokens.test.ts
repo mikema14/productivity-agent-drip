@@ -2,11 +2,11 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const css = readFileSync(resolve(__dirname, '../../../theme/agendaTokens.css'), 'utf8');
+const css = readFileSync(resolve(__dirname, '../../../theme/appTokens.css'), 'utf8');
 
-/** Variables of the `.agenda-desk { ... }` block that holds `--b-panel` and `--b-fg`: the light set is the first, the dark one sits in the media block. */
+/** Variables of the `:root { ... }` block that holds `--b-panel` and `--b-fg`: the light set is the first, the dark one sits in the media block. */
 function tokenSets() {
-  const blocks = [...css.matchAll(/\.agenda-desk\s*\{([^}]*)\}/g)].map(m => m[1]).filter(b => b.includes('--b-panel'));
+  const blocks = [...css.matchAll(/:root\s*\{([^}]*)\}/g)].map(m => m[1]).filter(b => b.includes('--b-panel'));
   const read = (block: string) => Object.fromEntries([...block.matchAll(/(--b-[\w-]+):\s*(#[0-9a-fA-F]{6})\b/g)].map(m => [m[1], m[2]]));
   return { light: read(blocks[0]), dark: read(blocks[1]) };
 }

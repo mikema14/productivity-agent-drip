@@ -53,7 +53,7 @@ export default function LogTimeModal({ taskTitle, taskId, billable, onClose, onS
   // which would otherwise crop this dialog to the kanban column.
   return createPortal(
     <div
-      className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50"
+      className="fixed inset-0 bg-scrim/60 backdrop-blur-sm flex items-center justify-center z-50"
       onClick={onClose}
       // Synthetic events still bubble through the React tree from a portal, so the
       // draggable card's dnd-kit listeners would otherwise still see these.

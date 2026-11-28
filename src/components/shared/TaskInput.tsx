@@ -44,11 +44,11 @@ export default function TaskInput({
   });
 
   // Determine border color based on state
-  let borderColor = 'border-gray-300';
+  let borderColor = 'border-drip-border';
   if (error && !isValid) {
-    borderColor = 'border-red-500';
+    borderColor = 'border-alert';
   } else if (taskData && isValid) {
-    borderColor = 'border-green-500';
+    borderColor = 'border-break';
   }
 
   return (
@@ -64,9 +64,9 @@ export default function TaskInput({
           autoFocus={autoFocus}
           className={`
             w-full px-3 py-2 border rounded
-            focus:outline-none focus:ring-2 focus:ring-blue-500
+            focus:outline-none focus:ring-2 focus:ring-accent
             ${borderColor}
-            ${disabled ? 'bg-gray-100 cursor-not-allowed' : ''}
+            ${disabled ? 'bg-drip-elevated cursor-not-allowed' : ''}
             ${className}
           `}
         />
@@ -74,28 +74,28 @@ export default function TaskInput({
         {/* Loading spinner (right side of input) */}
         {isLoading && (
           <div className="absolute right-3 top-1/2 -translate-y-1/2">
-            <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+            <div className="w-4 h-4 border-2 border-accent border-t-transparent rounded-full animate-spin"></div>
           </div>
         )}
 
         {/* Success checkmark (right side of input) */}
         {!isLoading && taskData && isValid && (
           <div className="absolute right-3 top-1/2 -translate-y-1/2">
-            <span className="text-green-600 text-lg">✓</span>
+            <span className="text-break text-lg">✓</span>
           </div>
         )}
 
         {/* Error warning (right side of input) */}
         {!isLoading && error && !isValid && (
           <div className="absolute right-3 top-1/2 -translate-y-1/2">
-            <span className="text-red-600 text-lg">⚠</span>
+            <span className="text-alert text-lg">⚠</span>
           </div>
         )}
       </div>
 
       {/* Task title display (below input, success state) */}
       {!isLoading && taskData && isValid && (
-        <div className="mt-1 text-xs text-green-600 flex items-center gap-1">
+        <div className="mt-1 text-xs text-break flex items-center gap-1">
           <span className="font-semibold">✓</span>
           <span className="truncate">{taskData.title}</span>
         </div>
@@ -103,7 +103,7 @@ export default function TaskInput({
 
       {/* Error message (below input, error state) */}
       {!isLoading && error && !isValid && (
-        <div className="mt-1 text-xs text-red-600 flex items-center gap-1">
+        <div className="mt-1 text-xs text-alert flex items-center gap-1">
           <span className="font-semibold">⚠</span>
           <span>{error}</span>
         </div>
@@ -111,7 +111,7 @@ export default function TaskInput({
 
       {/* Helper text (below input, idle state with non-empty value) */}
       {!isLoading && !taskData && !error && value && value.trim() && !/^\d+$/.test(value.trim()) && (
-        <div className="mt-1 text-xs text-gray-500">
+        <div className="mt-1 text-xs text-txt-muted">
           Non-numeric ID - will not be validated
         </div>
       )}

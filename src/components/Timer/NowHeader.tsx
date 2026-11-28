@@ -57,7 +57,7 @@ export default function NowHeader({ state, date = new Date(), nudgePausedUntil =
         <span
           aria-hidden
           className="self-center w-[84px] h-[14px] ml-2"
-          style={{ backgroundImage: 'radial-gradient(circle, #2a2a32 1.6px, transparent 2px)', backgroundSize: '7px 7px' }}
+          style={{ backgroundImage: 'radial-gradient(circle, rgb(var(--drip-border)) 1.6px, transparent 2px)', backgroundSize: '7px 7px' }}
         />
       </div>
       <span

@@ -278,3 +278,12 @@ node e2e/screens.mjs --out cely-cN-after --schemes dark,light
 Skript sám pustí fixture server (port 8799) a Vite (port 5199, `DRIP_E2E=1`), použije Playwright Chromium se stuby mostů a zastaví jen to, co spustil. Neotevírá Electron ani databázi, takže jde spustit i při běžícím Dripu. Výstup (gitignorovaný): `e2e/screenshots/<out>/<obrazovka>-<šířka>x<výška>-<režim>.png` a `contrast.json`. Přepínače: `--sizes 1200x800,800x600`, `--schemes dark,light`. Při první spuštění si doinstaluje `axe-core` do `e2e/axe/` (vlastní `node_modules`, `package-lock.json` je v gitu). Po C5 (nová navigace) se musí upravit funkce `go` v `e2e/screens.mjs`, která klikne na položky navigace podle jména.
 
 Snímky „před“: `e2e/screenshots/cely-c0-before/` (12 obrázků: agenda, now-ready, now-running, plan, review, settings, každý při obou velikostech).
+
+## C4 · Barvy pro celou aplikaci (základ)
+
+- Jedna sada barev v `src/theme/appTokens.css` (`:root`, světlá; tmavá pod `prefers-color-scheme: dark`), hodnoty z Agendy. `agendaTokens.css` drží jen rozložení. `tailwind.config.js` bere `drip.*`, `txt.*`, `focus`, `break`, `alert` z proměnných (`rgb(var(--…) / <alpha-value>)`), nové jsou `accent` (+ `accent-tx` pro text), `on` (text na barevné výplni) a `scrim` (ztmavení za oknem). `tokens.js` a překryvné okno beze změny.
+- `focus` (jantarová) zůstává jen pro běžící timer; ve světlé sadě je tmavší (`#9a4a05`), aby text i na tónované ploše měl ≥ 4,5 : 1. Písmo UI = Inter (záloha `system-ui`), Outfit z `index.html` pryč.
+- V komponentách už není natvrdo psaná barva (`#rrggbb`, `text-white`, `bg-black/60`, `border-white/10`, `gray-*`); `listColors.ts` jsou data.
+- Kontrast při 1 200 × 800 (axe, `--schemes dark,light`): Agenda 0 / 0, Now 0 / 0, Now běží 0 / 0, Plan 3 / 3, Review 1 / 0, Settings 2 / 0 (tmavě / světle), tedy nad C0 nic. Zbylé 3 u Plánu jsou škrtnutá hotová karta s `opacity-50` (stejně jako v C0).
+- Testy: `src/theme/appTokens.test.ts` (kontrast obou sad, každá proměnná z Tailwindu je v obou sadách), `agendaTokens.test.ts` čte nový soubor.
+- Snímky: `e2e/screenshots/cely-c4-after/` (12 obrázků).

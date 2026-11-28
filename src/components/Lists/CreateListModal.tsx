@@ -44,7 +44,7 @@ export default function CreateListModal({ onClose }: CreateListModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
+    <div className="fixed inset-0 bg-scrim/60 backdrop-blur-sm flex items-center justify-center z-50">
       <div className="bg-drip-bg/95 backdrop-blur-2xl border border-focus/30 rounded-2xl shadow-glass w-full max-w-md mx-4">
         {/* Header */}
         <div className="px-6 pt-6 pb-2 flex items-center justify-between">
@@ -60,7 +60,7 @@ export default function CreateListModal({ onClose }: CreateListModalProps) {
           {/* Icon preview */}
           <div className="flex justify-center">
             <div
-              className="w-16 h-16 rounded-full flex items-center justify-center text-2xl font-display font-semibold text-white"
+              className="w-16 h-16 rounded-full flex items-center justify-center text-2xl font-display font-semibold text-on"
               style={{ backgroundColor: color }}
             >
               {name ? name[0].toUpperCase() : 'L'}
@@ -140,7 +140,7 @@ export default function CreateListModal({ onClose }: CreateListModalProps) {
           <button
             onClick={handleCreate}
             disabled={!name.trim() || isSubmitting}
-            className="flex-1 py-2.5 text-sm font-medium rounded-full transition-colors disabled:opacity-40 text-white"
+            className="flex-1 py-2.5 text-sm font-medium rounded-full transition-colors disabled:opacity-40 text-on"
             style={{ backgroundColor: color }}
           >
             {isSubmitting ? 'Creating...' : 'Create'}

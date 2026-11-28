@@ -48,7 +48,7 @@ const ACTION = 'w-6 h-6 flex items-center justify-center rounded-[2px] text-txt-
 export default function TaskCard(props: TaskCardProps) {
   const { item, list, lists, inDoneColumn, showId, showListTag, taskName, minutesLabel, ageBadge, expanded, pickerOpen, draggable, actions } = props;
   const done = item.completed === 1;
-  const color = list?.color || '#f59e0b';
+  const color = list?.color || 'rgb(var(--drip-focus))';
   const targets = done || inDoneColumn ? [] : moveTargets(item.column);
   const from = provenance(item);
   const effective = effectiveTaskId(item, list);

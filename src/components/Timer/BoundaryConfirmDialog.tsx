@@ -12,7 +12,7 @@ export default function BoundaryConfirmDialog({
   onOpenSettings
 }: BoundaryConfirmDialogProps) {
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
+    <div className="fixed inset-0 bg-scrim/60 backdrop-blur-sm flex items-center justify-center z-50">
       <div className="bg-drip-bg/95 backdrop-blur-2xl border border-focus/30 rounded-2xl shadow-glass max-w-md w-full mx-4 animate-scale-in">
         {/* Header */}
         <div className="px-6 py-4 border-b border-focus/20">

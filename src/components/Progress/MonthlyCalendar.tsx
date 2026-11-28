@@ -24,7 +24,7 @@ function getIntensityStyle(minutes: number): { bg: string; text: string } {
   if (minutes >= 240) return { bg: 'bg-focus/45', text: 'text-txt-primary' };
   if (minutes >= 60)  return { bg: 'bg-focus/25', text: 'text-txt-primary' };
   if (minutes >= 1)   return { bg: 'bg-focus/10', text: 'text-txt-secondary' };
-  return { bg: 'bg-white/[0.02]', text: 'text-txt-dim' };
+  return { bg: 'bg-txt-primary/[0.02]', text: 'text-txt-dim' };
 }
 
 function formatHours(minutes: number): string {
@@ -147,7 +147,7 @@ export default function MonthlyCalendar({ year, month, dailyMinutes, onPrevMonth
         <div className="flex items-center gap-1.5 text-[10px] text-txt-dim">
           <span>less</span>
           {[
-            'bg-white/[0.02]',
+            'bg-txt-primary/[0.02]',
             'bg-focus/10',
             'bg-focus/25',
             'bg-focus/45',

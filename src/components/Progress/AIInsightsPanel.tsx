@@ -171,7 +171,7 @@ export default function AIInsightsPanel({
               onClick={() => setActiveTab(tab)}
               className={`flex-1 py-2 text-[10px] uppercase tracking-wider font-display rounded-lg transition-all
                 ${isActive
-                  ? 'bg-white/[0.06] text-focus border border-focus/15'
+                  ? 'bg-txt-primary/[0.06] text-focus border border-focus/15'
                   : 'text-txt-dim hover:text-txt-muted border border-transparent'
                 }
               `}

@@ -86,7 +86,7 @@ export default function TemplateManagerModal({ isOpen, onClose, onTemplatesChang
 
   return (
     <>
-      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
+      <div className="fixed inset-0 bg-scrim/60 backdrop-blur-sm flex items-center justify-center z-50">
         <div className="bg-drip-bg/95 backdrop-blur-2xl border border-focus/30 rounded-[2px] shadow-glass w-full max-w-2xl p-6">
           <div className="flex justify-between items-center mb-4">
             <h2 className="text-xl font-display font-semibold text-txt-primary">
@@ -250,7 +250,7 @@ function EditTemplateModal({ isOpen, onClose, onSave, template }: EditTemplateMo
   const inputClass = "w-full px-3 py-2 bg-transparent border border-focus/30 text-txt-primary placeholder-txt-dim rounded-[2px] focus:ring-2 focus:ring-focus/30 focus:border-focus/30";
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[60]">
+    <div className="fixed inset-0 bg-scrim/60 backdrop-blur-sm flex items-center justify-center z-[60]">
       <div className="bg-drip-bg/95 backdrop-blur-2xl border border-focus/30 rounded-[2px] shadow-glass w-full max-w-md p-6">
         <h2 className="text-xl font-display font-semibold mb-4 text-txt-primary">
           {template ? 'Edit Template' : 'Add Quick Log Template'}
