@@ -29,7 +29,21 @@ NOISE = [mail(1, "es@easy8.com", "A reaction has been added: X, Project: Y", "Ja
 ASKING = mail(10, "tomas.kral@coolpeople.cz", "Export z n8n", "Dobrý den, můžete prosím poslat export? Díky", "Tomáš Král")
 
 
+SELF = mail(30, "marek.mikesz@easy8.com", d.TEST_TASK_PREFIX + " odhad exportu", "Dobrý den, můžete prosím poslat odhad exportu?",
+            "Marek Mikesz", "2026-11-27T09:30:00Z")
+
+
 class MailFilter(unittest.TestCase):
+    def test_self_sent_test_mail_is_a_card_but_real_own_mail_is_not(self):
+        evs = d.normalise({"mail_sent": [SELF, mail(31, "marek.mikesz@easy8.com", "Poznámka", "Zeptat se?", "Marek Mikesz"),
+                                         mail(32, "marek.mikesz@easy8.com", "Re: " + d.TEST_TASK_PREFIX + " odhad", "ok",
+                                              "Marek Mikesz")]}, CFG)
+        by = {e["key"]: e for e in evs}
+        self.assertFalse(by["mail:AAMk30"]["from_marek"])
+        self.assertEqual(d.classify(by["mail:AAMk30"], CFG)[0], "card")
+        self.assertTrue(by["mail:AAMk31"]["from_marek"])
+        self.assertTrue(by["mail:AAMk32"]["from_marek"])
+
     def test_noise_drops_person_becomes_card(self):
         evs = d.normalise({"mail_messages": NOISE + [ASKING]}, CFG)
         kinds = {e["key"]: d.classify(e, CFG)[0] for e in evs}
@@ -111,6 +125,19 @@ class MailIngestApprove(unittest.TestCase):
         reply = mail(20, "marek.mikesz@easy8.com", "RE: Export z n8n", "Posílám.", "Marek Mikesz", "2026-11-27T10:00:00Z")
         self.ingest({"mail_messages": [], "mail_sent": [reply]})
         self.assertEqual(self.cli("now")["cards"], [])
+
+    def test_self_sent_test_mail_makes_card_and_schvalit_only_drafts(self):
+        self.ingest({"mail_messages": [], "mail_sent": [SELF]})
+        cards = self.cli("now")["cards"]
+        self.assertEqual([c["source"] for c in cards], ["mail"], cards)
+        item = cards[0]["id"]
+        f = self.drafts / f"card-{item}.md"
+        f.write_text("Dobrý den,\n\nodhad posílám.\n\nS pozdravem\nMarek Mikesz\n")
+        h = self.cli("draft", "--item", str(item), "--text-file", str(f))["hash"]
+        out = self.cli("approve", "--item", str(item), "--draft-hash", h)
+        self.assertEqual(out["state"], "approved", out)
+        st = json.loads(self.state.read_text())
+        self.assertEqual((st["runs"], len(st["drafts"])), (1, 1))  # one Outlook draft, nothing sent
 
     def test_schvalit_creates_one_outlook_draft_also_on_double_click(self):
         self.ingest({"mail_messages": [ASKING]})

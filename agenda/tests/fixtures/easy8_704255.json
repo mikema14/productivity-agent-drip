@@ -1,0 +1,69 @@
+{
+ "ok": true,
+ "data": {
+  "issue": {
+   "id": 704255,
+   "subject": "TEST Drip Agenda – smazat: n8n workflow přestal zakládat úkoly v Easy8",
+   "description": "<p>Fictional customer (test only, not a real client):</p>\r\n<p>Hello, since this week our n8n workflow stopped creating tasks in Easy8 from helpdesk e-mails. Nothing changed on our side. A screenshot of the failed execution is attached. What do we need to change?</p>",
+   "start_date": "2026-11-28",
+   "updated_on": "2026-11-28T15:25:18Z",
+   "created_on": "2026-11-28T15:23:51Z",
+   "project": {
+    "id": 6328,
+    "name": "Next level - Personal learning"
+   },
+   "tracker": {
+    "id": 7,
+    "name": "Task"
+   },
+   "status": {
+    "id": 1,
+    "name": "New"
+   },
+   "priority": {
+    "id": 4,
+    "name": "Normal"
+   },
+   "author": {
+    "id": 28668,
+    "name": "Marek Mikesz"
+   },
+   "assigned_to": {
+    "id": 28668,
+    "name": "Marek Mikesz"
+   },
+   "journals": [
+    {
+     "id": 20697647,
+     "user": {
+      "id": 28668,
+      "name": "Marek Mikesz"
+     },
+     "notes": "<p>Fictional customer (test only): any news? Our helpdesk e-mails still don't create tasks in Easy8 – screenshot of the failed execution is attached to this task. What exactly do we need to change?</p>",
+     "created_on": "2026-11-28T15:25:18Z",
+     "private_notes": false,
+     "details": []
+    },
+    {
+     "id": 20697646,
+     "user": {
+      "id": 28668,
+      "name": "Marek Mikesz"
+     },
+     "notes": "",
+     "created_on": "2026-11-28T15:23:55Z",
+     "private_notes": false,
+     "details": [
+      {
+       "property": "attachment",
+       "name": "1567833",
+       "old_value": "",
+       "new_value": "n8n-401-easy8-node.png"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "summary": "Issue #704255: TEST Drip Agenda – smazat: n8n workflow přestal zakládat úkoly v Easy8"
+}

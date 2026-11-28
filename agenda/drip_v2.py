@@ -634,7 +634,7 @@ def easy8_events(raw: dict, cfg: dict, users: dict | None = None) -> list[dict]:
                        for d in details)
         routine = routine_match(text, cfg) if uid == MAREK_ID else None
         ev = dict(base, key=f"easy8:{iid}:{j['id']}", at=at, who=who, text=text,
-                  url=f"{url}#change-{j['id']}", from_marek=(uid == MAREK_ID and not routine),
+                  url=f"{url}#change-{j['id']}", from_marek=(uid == MAREK_ID and not routine and not test_task),
                   drip_marker=bool(re.search(r"(<|&lt;)!--\s*drip:", notes)),
                   routine=bool(routine), routine_skill=(routine or {}).get("skill"),
                   bot=uid in cfg.get("easy8_bot_user_ids", []),
@@ -648,7 +648,9 @@ def easy8_events(raw: dict, cfg: dict, users: dict | None = None) -> list[dict]:
         window = timedelta(days=cfg.get("thread_days", 30))
         ev["marek_in_thread"] = any(t and at and t < at and at - t <= window for t in marek_times)
         events.append(ev)
-    if not journals and assignee == MAREK_ID and ((issue.get("author") or {}).get("id") != MAREK_ID or test_task):
+    # a made-up test task is built with Marek's own account (task, attachment, comment), so it keeps its creation
+    # event beside the journals and Marek's own journals on it are test data, not his answer
+    if (not journals or test_task) and assignee == MAREK_ID and ((issue.get("author") or {}).get("id") != MAREK_ID or test_task):
         at = parse_time(issue.get("created_on")) or now_utc()
         text = strip_html(issue.get("description"))
         events.append(dict(base, key=f"easy8:{iid}:assigned:{at.date().isoformat()}", at=at,
@@ -726,6 +728,9 @@ def mail_event(m: dict, cfg: dict) -> dict | None:
     text = " ".join(str(m.get("body") or m.get("summary") or "").split())
     local, _, domain = sender.partition("@")
     from_marek = sender in MAREK_MAILS or sender.startswith("/o=")
+    prefix = cfg.get("test_task_prefix") or ""
+    if from_marek and prefix and subject.startswith(prefix):
+        from_marek = False  # Marek's made-up test mail to himself waits on him (a "Re:" reply stays his)
     auto = None
     if not from_marek:
         if sender in [s.lower() for s in cfg.get("mail_ignore_senders", [])] or AUTO_LOCAL.match(local) \
