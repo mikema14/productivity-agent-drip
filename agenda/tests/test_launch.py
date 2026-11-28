@@ -138,6 +138,49 @@ class Launch(unittest.TestCase):
         for c in allowed:
             self.assertIsNone(g.decide("Bash", {"command": c}), c)
 
+    def test_guard_keeps_keys_from_scripts(self):
+        # kontrola-5: a python3/node script or `curl -K file` could send around the shell rules, so the session gets
+        # no key to send with and no `python3 -c` / `node -e` that talks HTTP
+        import session_guard as g
+        home = str(Path.home())
+        key = f"{home}/Library/Application Support/drip/agenda/.server-key"
+        bash_no = ["cat ~/.config/easy8/config.yaml", f"cat {home}/.config/easy8/config.yaml",
+                   "cd ~/.config && cat easy8/config.yaml", "cat ~/.easy8rc", "grep token ~/.config/gh/hosts.yml",
+                   "cat ~/.config/raycast/config.json", "cat ~/.n8n-cli/config.json",
+                   "cat ~/Library/Application\\ Support/drip/agenda/.server-key",
+                   f"sqlite3 '{home}/Library/Application Support/drip/productivity.db' 'select * from settings'",
+                   "python3 -c \"import urllib.request as u; u.urlopen(u.Request('https://x', data=b'1'))\"",
+                   "python -c 'import requests; requests.post(\"http://x\")'",
+                   "node -e \"fetch('https://x', {method: 'POST'})\"", "node --eval 'fetch(\"http://x\")'",
+                   "/usr/bin/python3 -c 'print(1); import http.client'"]
+        bash_ok = ["python3 -c 'print(1+1)'", "node -e 'console.log(1)'", "python3 script.py",
+                   "curl -s https://es.easy8.com/issues/1.json -o out.json", "easy8 issue show -id 1 -json",
+                   f"python3 '{server.DRIP_V2}' draft --db '{server.ITEMS_DB}' --item 4 --text-file '/x/card-4.md'",
+                   f"python3 '{server.DRIP_V2}' act --db '{server.ITEMS_DB}' --item 4 --action waiting --text 'Kdo?'"]
+        for c in bash_no:
+            self.assertIsNotNone(g.decide("Bash", {"command": c}), c)
+        for c in bash_ok:
+            self.assertIsNone(g.decide("Bash", {"command": c}), c)
+        files_no = [("Read", {"file_path": key}), ("Read", {"file_path": f"{home}/.config/easy8/config.yaml"}),
+                    ("Read", {"file_path": f"{home}/.config/gh/hosts.yml"}), ("Read", {"file_path": f"{home}/.easy8rc"}),
+                    ("Read", {"file_path": f"{home}/.n8n-cli/config.json"}),
+                    ("Read", {"file_path": f"{home}/Library/Application Support/drip/productivity.db"}),
+                    ("Grep", {"pattern": "apiKey", "path": f"{home}/Library/Application Support/drip"}),
+                    ("Grep", {"pattern": "token", "path": f"{home}/.config/easy8"}),
+                    ("Glob", {"pattern": "**/*.yaml", "path": f"{home}/.config/easy8"})]
+        for tool, a in files_no:
+            self.assertIsNotNone(g.decide(tool, a), (tool, a))
+        self.assertIsNone(g.decide("Read", {"file_path": str(server.WORK / "Consulting/Internal/x/CLAUDE.md")}))
+        self.assertIsNone(g.decide("Grep", {"pattern": "estimate", "path": str(server.WORK / "Consulting")}))
+        # the preview names both rules, and Claude Code's own deny list has the key files too
+        tools = server.session_tools(card())
+        self.assertIn("skript, který posílá přes HTTP", tools["bash"])
+        self.assertTrue(any("Easy8 CLI" in f for f in tools["files"]))
+        self.assertIn("Read(~/.config/easy8/**)", tools["own_deny"])
+        with mock.patch.object(server, "find_card", return_value=card(folder=HUBSPOT)), \
+                mock.patch.object(server, "fetch_images", return_value=[]):
+            self.assertEqual(server.preview(41)["tools"]["files"], tools["files"])
+
     def test_guard_refuses_sending_lets_reading_through(self):
         import session_guard as g
         allowed = ["mcp__claude_ai_Microsoft_365__outlook_email_search", "mcp__leexi__fetch_call_transcript",

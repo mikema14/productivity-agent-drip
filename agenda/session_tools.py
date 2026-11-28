@@ -9,7 +9,9 @@ prepares a draft for Schválit on the card, or asks in the chat.
 Enforced twice: DENY goes to --disallowedTools, and session_guard.py (a PreToolUse hook) refuses
   - any connector tool (mcp__…) whose name has a sending or changing verb (WRITE_VERBS), or no reading verb
     at all, unless it is in ALLOW_BACK; this also catches sending tools nobody listed;
-  - shell commands in BASH_DENY (Easy8 CLI writes, HTTP writes, Drip's approve/time, its key and database).
+  - shell commands in BASH_DENY (Easy8 CLI writes, HTTP writes, `python3 -c` / `node -e` with http, Drip's
+    approve/time, its key and database, files with keys);
+  - Read, Grep, Glob, Write and Edit on SECRET_FILES (keys of Marek's tools, Drip's server key and database).
 Nothing waits for a permission prompt: allowed tools run, refused ones fail at once with the reason.
 Kept as a .py file because Drip packages only *.py, index.html and config.default.json from agenda/.
 """
@@ -55,8 +57,19 @@ ALLOW_BACK = [
     "mcp__claude_ai_n8n__expand_instance_activity",
 ]
 
+# Files with keys a script could use to send around the guard (kontrola-5: `python3 -c` / `node -e` / `curl -K`):
+# (why, regex on a path). Read, Grep, Glob, Write and Edit refuse them; the shell refuses them too (BASH_DENY).
+# Drip's own draft/act command keeps working: it is let through before these rules (session_guard.own_report).
+SECRET_FILES = [
+    ("soubory s klíči nástrojů (Easy8 CLI, gh, Raycast, n8n CLI)",
+     r"\.config/(?:easy8|gh|raycast)\b|/\.easy8|~/\.easy8|\beasy8/config\.ya?ml|\bgh/hosts\.yml|\.n8n-cli\b"),
+    ("klíč a databáze Dripu", r"\.server-key|productivity\.db|Application[\\ ]+Support/drip\b"),
+]
+
 # Shell commands a session may not run: (why, regex on the whole command).
 BASH_DENY = [
+    SECRET_FILES[0],
+    ("skript, který posílá přes HTTP", r"\b(?:python[0-9.]*|node)\b[^|;&]*?\s(?:-c|-e|--eval|-p|--print)\b[\s\S]*?https?"),
     ("zápis do Easy8 přes CLI", r"\beasy8\b[^|;&]*\b(create|update|delete|comment|post|upload|close|assign|log|time)\b"),
     # curl: a method other than GET (-X POST, -XPOST, -sX POST, --request POST, --request=POST), a body (-d, -d@file,
     # --data*, --json), a form (-F, --form*) or an upload (-T, --upload-file); short flags are case-sensitive (-f is

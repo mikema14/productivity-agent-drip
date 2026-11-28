@@ -449,7 +449,10 @@ def session_tools(card: dict) -> dict:
     tools in session_tools.py (--disallowedTools) and, by verb, by session_guard.py (PreToolUse hook)."""
     deny = [{"label": g, "tools": list(ts)} for g, ts in session_tools_cfg.DENY.items()]
     own_deny = [f"Bash(python3 '{DRIP_V2}' approve *)", f"Bash(python3 '{DRIP_V2}' time *)",
-                f"Bash(python3 '{DRIP_V2}' suggest *)", f"Read(/{KEY_FILE})"]
+                f"Bash(python3 '{DRIP_V2}' suggest *)", f"Read(/{KEY_FILE})",
+                # files with keys (kontrola-5); the guard hook refuses them too, also through Grep, Glob and the shell
+                "Read(~/.config/easy8/**)", "Read(~/.config/gh/**)", "Read(~/.config/raycast/**)",
+                "Read(~/.n8n-cli/**)", "Read(~/.easy8*)", f"Read(/{REAL_DB})", f"Read(/{REAL_DB}-wal)"]
     # bgIsolation none: Claude Code would otherwise move a background session's file writes into a git worktree
     # (Consulting/ is a git folder; 28 Nov card 18 wrote to .claude/worktrees/...), while Marek's own sessions
     # write in the project folder itself (R48).
@@ -457,6 +460,7 @@ def session_tools(card: dict) -> dict:
         {"type": "command", "command": f"'{sys.executable}' '{GUARD}'"}]}]}}
     return {"deny": deny, "own_deny": own_deny, "settings": json.dumps(hook),
             "bash": list(dict.fromkeys(why for why, _ in session_tools_cfg.BASH_DENY)),
+            "files": [why for why, _ in session_tools_cfg.SECRET_FILES],
             "write_verbs": sorted(session_tools_cfg.STRONG_WRITE_VERBS) +
                            sorted(session_tools_cfg.WRITE_VERBS - session_tools_cfg.STRONG_WRITE_VERBS),
             "allow_back": list(session_tools_cfg.ALLOW_BACK)}
@@ -586,7 +590,7 @@ def preview(item_id: int, alt: bool = False) -> dict:
             "folders": [{"path": f, "label": rel(f)} for f in sorted(set(folders()) | ({folder} if folder else set()),
                                                                      key=lambda x: rel(x).lower())],
             "tools": {"deny": [{"label": g["label"], "tools": [t.split("__")[-1] for t in g["tools"]]} for g in tools["deny"]],
-                      "bash": tools["bash"], "verbs": tools["write_verbs"],
+                      "bash": tools["bash"], "files": tools["files"], "verbs": tools["write_verbs"],
                       "allow_back": [t.split("__")[-1] for t in tools["allow_back"]]}}
 
 

@@ -42,10 +42,15 @@ def decide(tool: str, args: dict) -> str | None:
             if re.search(rx, cmd, re.I):
                 return f"Příkaz zakázán ({why})."
         return None
-    if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit", "Read"):
-        path = str(args.get("file_path") or args.get("notebook_path") or "")
+    if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit", "Read", "Grep", "Glob"):
+        path = str(args.get("file_path") or args.get("notebook_path") or args.get("path") or "")
+        if tool in ("Grep", "Glob"):
+            path += " " + str(args.get("pattern") or "") + " " + str(args.get("glob") or "")
         if ".server-key" in path:
             return "Klíč serveru Dripu není pro session."
+        for why, rx in t.SECRET_FILES:
+            if re.search(rx, path, re.I):
+                return f"Soubor zakázán ({why})."
         code = path.startswith(str(HERE) + "/") or "/productivity-agent-drip/agenda/" in path or "/Drip.app/" in path
         if tool != "Read" and code and "/agenda/data/drafts/" not in path:
             return "Kód Agendy session neupravuje."
