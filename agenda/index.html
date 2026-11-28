@@ -134,7 +134,7 @@ details.info[open] summary::after { transform: rotate(90deg); }
 .rrow { padding: 9px 18px; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
 .rrow .rid { font-weight: 600; color: var(--text-2); margin-right: 6px; }
 .rrow .when { color: var(--text-2); }
-.rrow .alt { color: var(--text-3); font-size: 12px; }
+.rrow .alt, .preview .alt { color: var(--text-3); font-size: 12px; }
 .chip.src-mail { background: var(--green-soft); color: var(--green); }
 </style>
 </head>
@@ -260,12 +260,13 @@ function cardHtml(c, kind) {
 // Launch preview (R47): the full prompt (editable), Drip's fixed rules, folder, skill and tools, before anything runs.
 function previewHtml(id) {
   const p = ui.preview[id], busy = ui.busy[id], t = p.tools || {};
-  const folder = p.folder ? `<b>${esc(p.folder_label)}</b>`
-    : `<select id="pvf-${id}" onchange="pvFolder(${id})"><option value="">Vyber složku projektu…</option>${(p.folders || []).map(f =>
-        `<option value="${esc(f.path)}" ${ui.vals['pvf-' + id] === f.path ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select>`;
+  // F2: the picker is on every card; a folder Drip found is preselected and can be changed (e.g. a test card).
+  const chosen = ui.vals['pvf-' + id] ?? p.folder ?? '';
+  const folder = `<select id="pvf-${id}" onchange="pvFolder(${id})"><option value="">Vyber složku projektu…</option>${(p.folders || []).map(f =>
+        `<option value="${esc(f.path)}" ${chosen === f.path ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select>${p.folder ? ' <span class="alt">našel Drip: ' + esc(p.folder_label) + '</span>' : ''}`;
   const skill = p.skill ? `<b>${esc(p.skill)}</b>` : `žádný${p.note ? ' (' + esc(p.label) + ': ' + esc(p.note) + ')' : ''}, session dostane jen text výše`;
   const rule = p.rule ? ` · pravidlo ${esc(p.rule)}${p.why ? ': ' + esc(p.why) : ''}` : '';
-  const ready = p.folder || ui.vals['pvf-' + id];
+  const ready = chosen;
   return `<div class="preview">
     <span class="lbl">Zadání session: ${esc(p.label)} (můžeš upravit; Enter spustí, Shift+Enter nový řádek)</span>
     <textarea id="pv-${id}" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();launch(${id})}">${esc(p.text)}</textarea>
@@ -291,7 +292,7 @@ function pvFolder(id) { const v = document.getElementById(`pvf-${id}`).value; ui
 async function launch(id) {
   const p = ui.preview[id]; if (!p) return;
   const text = (document.getElementById(`pv-${id}`) || {}).value ?? p.text;
-  const folder = p.folder || ui.vals[`pvf-${id}`] || '';
+  const folder = ui.vals[`pvf-${id}`] ?? p.folder ?? '';
   if (!folder) return toast('Vyber složku projektu, ve které má session běžet.', true);
   if (!text.trim()) return toast('Zadání je prázdné.', true);
   document.activeElement?.blur();

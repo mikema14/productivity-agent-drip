@@ -53,6 +53,8 @@ MAREK_ID = 28668
 # Marek as its author, so the filter would drop it. Only a subject starting with this text counts as a new task
 # for him from someone else; nothing real starts with it.
 TEST_TASK_PREFIX = "TEST Drip Agenda – smazat:"
+# Made-up test tasks run in their own test project (R54), never in a real client's folder; relative to Work/.
+TEST_FOLDER = "Consulting/Internal/Drip Agenda test"
 MAREK_NAME = "Marek Mikesz"
 MAREK_LOGIN = "marek.mikesz"
 LOCK_STALE_MIN = 20
@@ -144,7 +146,8 @@ def load_config() -> dict:
     path = Path(os.environ.get("DRIP_V2_CONFIG", DATA / "config.json"))
     cfg = {"approve_issue_ids": [], "max_age_days": 3, "info_days": 3, "thread_days": 30,
            "easy8_bot_user_ids": [], "teams_bot_names": ["n8n chatbot", "Workflows"],
-           "internal_project_ids": [], "routines": [], "test_task_prefix": TEST_TASK_PREFIX}
+           "internal_project_ids": [], "routines": [], "test_task_prefix": TEST_TASK_PREFIX,
+           "test_folder": TEST_FOLDER}
     if path.exists():
         cfg.update(json.loads(path.read_text(encoding="utf-8")))
     return cfg
@@ -463,14 +466,20 @@ def resolve_folder(fmap: dict, ev: dict, cfg: dict) -> str | None:
     pid = ev.get("project_id")
     if pid and str(pid) in fmap["projects"]:
         return fmap["projects"][str(pid)]
-    if ev.get("test_task"):  # made-up test tasks run in Work/Drip, not in Work/ (R48)
-        return str(Path(fmap["root"]) / "Drip")
+    if ev.get("test_task"):  # made-up test tasks run in the test project (R54), never in Work/ (R48)
+        return test_folder(cfg, Path(fmap["root"]))
     named = client_by_name(fmap, " ".join(str(ev.get(k) or "") for k in ("project_name", "title", "sender_domain")))
     if named:
         return named
     if ev["source"] == "internal" or (pid and pid in cfg.get("internal_project_ids", [])):
         return str(Path(fmap["root"]) / "Drip")
     return None
+
+
+def test_folder(cfg: dict, root: Path | None = None) -> str | None:
+    """The test project for made-up tasks (config test_folder, relative to Work/); None when it doesn't exist."""
+    f = (root or work_root()) / str(cfg.get("test_folder") or TEST_FOLDER)
+    return str(f) if f.is_dir() and (f / "CLAUDE.md").exists() else None
 
 
 def is_client_folder(folder: str | None) -> bool:

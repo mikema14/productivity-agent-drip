@@ -501,13 +501,21 @@ def folders() -> list[str]:
     return listed or dv.project_folders(WORK)
 
 
+def allowed_folder(folder: str) -> bool:
+    """A folder Marek picked in the preview: a project folder under Work/ (the cached list, or a fresh scan when a
+    project was added since)."""
+    return folder in folders() or folder in dv.project_folders(WORK)
+
+
 def card_folder(card: dict) -> str | None:
-    """Where the session runs: the card's project folder; a made-up test card in Work/Drip; else None (Marek picks)."""
+    """Where the session runs: the card's project folder (found by Drip or picked by Marek); a made-up test card
+    without one in the test project (config test_folder, R54); else None (Marek picks). Marek may pick another
+    folder on every card in the preview."""
     f = card.get("folder")
     if f and Path(f).is_dir() and Path(f).resolve() != WORK.resolve() and WORK.resolve() in Path(f).resolve().parents:
         return f
     if dv.TEST_TASK_PREFIX in (card.get("title") or ""):
-        return str(WORK / "Drip")
+        return dv.test_folder(dv.load_config(), WORK)
     return None
 
 
@@ -529,7 +537,9 @@ def preview(item_id: int, alt: bool = False) -> dict:
             "skill": skill_of(step.get("prompt") or ""), "rule": step.get("rule"), "why": step.get("why"),
             "note": step.get("note"),
             "folder": folder, "folder_label": rel(folder) if folder else None,
-            "folders": None if folder else [{"path": f, "label": rel(f)} for f in folders()],
+            # the picker is on every card (F2): a found folder is preselected, Marek may point the session elsewhere
+            "folders": [{"path": f, "label": rel(f)} for f in sorted(set(folders()) | ({folder} if folder else set()),
+                                                                     key=lambda x: rel(x).lower())],
             "tools": {"deny": [{"label": g["label"], "tools": [t.split("__")[-1] for t in g["tools"]]} for g in tools["deny"]],
                       "bash": tools["bash"], "verbs": tools["write_verbs"],
                       "allow_back": [t.split("__")[-1] for t in tools["allow_back"]]}}
@@ -601,7 +611,7 @@ def _start(item_id: int, custom: str | None, reply: bool = False, text: str | No
     # R48: a session runs in the project folder of its type of work, never in Work/ itself
     home = card_folder(card)
     if folder and folder != home:
-        if folder not in folders():
+        if not allowed_folder(folder):
             return {"ok": False, "error": "Tahle složka není projektová složka pod Work/."}
         home = folder
     if not home:

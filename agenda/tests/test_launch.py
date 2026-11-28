@@ -86,9 +86,35 @@ class Launch(unittest.TestCase):
         self.assertTrue(out["ok"], out)
         self.assertEqual(bg[0][1], HUBSPOT)
 
-    def test_made_up_test_card_runs_in_drip(self):
-        out, bg = self.start(card(title="#704237 TEST Drip Agenda – smazat: x"), text="x")
-        self.assertEqual(bg[0][1], str(server.WORK / "Drip"))
+    def test_made_up_test_card_runs_in_the_test_project(self):
+        # R54: made-up tasks go to the test project from the config, never to a real client's folder
+        test_dir = str(server.WORK / server.dv.TEST_FOLDER)
+        with mock.patch.object(server.dv, "test_folder", return_value=test_dir):
+            out, bg = self.start(card(title="#704237 TEST Drip Agenda – smazat: x"), text="x")
+        self.assertEqual(bg[0][1], test_dir)
+
+    def test_folder_picker_on_every_card(self):
+        # F2: a card with a found folder still offers the picker, the found folder preselected
+        with mock.patch.object(server, "find_card", return_value=card(folder=HUBSPOT)), \
+                mock.patch.object(server, "fetch_images", return_value=[]):
+            p = server.preview(41)
+        self.assertEqual(p["folder"], HUBSPOT)
+        self.assertIn(HUBSPOT, [f["path"] for f in p["folders"]])
+        other = [f["path"] for f in p["folders"] if f["path"] != HUBSPOT][0]
+        out, bg = self.start(card(folder=HUBSPOT), text="x", folder=other)
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(bg[0][1], other)
+
+    def test_test_task_maps_to_config_folder(self):
+        import tempfile
+        root = Path(tempfile.mkdtemp())
+        (root / "Consulting/Internal/Drip Agenda test").mkdir(parents=True)
+        (root / "Consulting/Internal/Drip Agenda test/CLAUDE.md").write_text("# test")
+        fmap = {"root": str(root), "issues": {}, "projects": {}, "folders": []}
+        ev = {"source": "easy8", "test_task": True, "project_id": 6328}
+        self.assertEqual(server.dv.resolve_folder(fmap, ev, {"test_folder": "Consulting/Internal/Drip Agenda test"}),
+                         str(root / "Consulting/Internal/Drip Agenda test"))
+        self.assertIsNone(server.dv.resolve_folder(fmap, ev, {"test_folder": "Consulting/Internal/missing"}))
 
     def test_guard_refuses_sending_lets_reading_through(self):
         import session_guard as g
