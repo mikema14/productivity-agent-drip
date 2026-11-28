@@ -1,7 +1,5 @@
 {
-  "approve_issue_ids": [
-    704221
-  ],
+  "approve_issue_ids": "all",
   "max_age_days": 3,
   "info_days": 3,
   "thread_days": 30,
