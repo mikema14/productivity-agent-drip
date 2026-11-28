@@ -42,8 +42,8 @@ export default function TaskPicker({ recentTasks, plannedTasks, onSelect, search
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col border border-drip-elevated p-2 overflow-hidden">
-      <div className="shrink-0 flex items-center gap-2.5 px-3 h-10 rounded-[2px] bg-drip-surface">
+    <div className="flex-1 min-h-0 flex flex-col border border-drip-border bg-drip-surface rounded-lg p-2 overflow-hidden">
+      <div className="shrink-0 flex items-center gap-2.5 px-3 h-10 rounded-md bg-drip-bg border border-drip-border">
         <SearchIcon />
         <input
           ref={inputRef}
@@ -64,7 +64,7 @@ export default function TaskPicker({ recentTasks, plannedTasks, onSelect, search
         <span className="w-14 shrink-0 text-right text-[11px] text-txt-muted animate-pulse" aria-hidden={!nav.isFetching}>
           {nav.isFetching ? 'Fetching…' : ''}
         </span>
-        <kbd aria-hidden className="font-mono text-[11px] text-txt-secondary border border-drip-border rounded-[2px] px-1.5 leading-4">/</kbd>
+        <kbd aria-hidden className="font-mono text-[11px] text-txt-secondary border border-drip-border rounded px-1.5 leading-4">/</kbd>
       </div>
 
       <TaskResultList

@@ -17,7 +17,7 @@ interface SidebarProps {
   onNavigate: (view: ViewId) => void;
 }
 
-/** Window narrower than this: the sidebar is hidden and opens over the content (same breakpoint as Tailwind's `wide:`). */
+/** Window narrower than this: the sidebar is hidden and opens over the content (window width; Tailwind's `wide:` is 1220 px of content width, i.e. with the open sidebar, and is a different breakpoint). */
 export const NARROW_BELOW = 1000;
 const WIDTH = 220;
 /** The Review badge counts the last 14 local days, today included (older proposals would drown it). */

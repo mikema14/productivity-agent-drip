@@ -17,7 +17,7 @@ export default function UpNext({ rows, trackedMinutes, onSwitch, onOpenPlan }: P
       <div className="flex items-center gap-2.5 px-0.5 pb-1 now-label text-txt-muted">
         <h2 className="m-0 text-[10.5px] font-medium">Up next</h2>
         <span aria-hidden className="flex-1 border-t border-drip-elevated" />
-        <button type="button" onClick={onOpenPlan} className="now-label text-focus hover:text-focus-light transition-colors">
+        <button type="button" onClick={onOpenPlan} className="now-label text-accent-tx hover:underline transition-colors">
           All today →
         </button>
       </div>
@@ -35,10 +35,10 @@ export default function UpNext({ rows, trackedMinutes, onSwitch, onOpenPlan }: P
               disabled={!row.taskId}
               title={row.taskId ? `Finish this session and start ${row.taskId}` : 'No Easy8 task — set one in Plan'}
               onClick={() => row.taskId && onSwitch(row.taskId, row.title)}
-              className="flex items-center gap-3.5 h-[42px] px-3.5 border border-drip-elevated rounded-[2px] text-left transition-colors hover:border-drip-border hover:bg-focus/5 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:border-drip-elevated"
+              className="flex items-center gap-3.5 h-[42px] px-3.5 border border-drip-border bg-drip-surface rounded-md text-left transition-colors hover:border-txt-dim hover:bg-drip-elevated disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-drip-surface disabled:hover:border-drip-border"
             >
               <span className="font-mono text-[10.5px] text-txt-muted">{row.index.toString().padStart(2, '0')}</span>
-              {row.taskId && <span data-task-id={row.taskId} className="font-mono text-[12px] text-focus">{row.taskId}</span>}
+              {row.taskId && <span data-task-id={row.taskId} className="font-mono text-[12px] text-accent-tx">{row.taskId}</span>}
               <span className="flex-1 min-w-0 font-display text-[14px] text-txt-primary truncate">{row.title}</span>
               {minutes > 0 && <span className="font-mono text-[11.5px] text-txt-secondary">{formatMinutesPadded(minutes)}</span>}
             </button>

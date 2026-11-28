@@ -43,10 +43,10 @@ describe('TimerDayTimeline', () => {
     expect(screen.queryByText('Focus / 6h')).toBeNull();
   });
 
-  it('marks now with an amber hh:mm chip in the gutter', () => {
+  it('marks now with an accent hh:mm chip in the gutter', () => {
     render(<TimerDayTimeline sessions={[]} selectedDate={new Date()} />);
     expect(screen.getByTestId('now-marker')).toHaveTextContent(/^\d{2}:\d{2}$/);
-    expect(screen.getByTestId('now-marker')).toHaveClass('bg-focus');
+    expect(screen.getByTestId('now-marker')).toHaveClass('bg-accent');
     expect(screen.queryByText(/^NOW /)).toBeNull();
   });
 

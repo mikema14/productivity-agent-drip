@@ -64,7 +64,7 @@ function IntentLine({ note, onChange }: { note: string; onChange: (note: string)
             if (e.key === 'Escape') { e.preventDefault(); setDraft(null); }
           }}
           placeholder="What is this session for?"
-          className="flex-1 min-w-0 h-8 px-3 text-sm bg-transparent border border-drip-border rounded-[2px] text-txt-primary placeholder:text-txt-dim focus:outline-none focus:border-focus/50"
+          className="flex-1 min-w-0 h-8 px-3 text-sm border border-drip-border rounded-md bg-drip-bg text-txt-primary placeholder:text-txt-dim focus:outline-none focus:border-accent"
         />
       </div>
     );
@@ -105,7 +105,7 @@ export default function ActiveFocus({
       {/* Meta row: LED + state word · task id · hairline · ENDS hh:mm (kickoff: ROLLS INTO Nm) */}
       <div data-testid="focus-header" className="flex items-center gap-3.5 now-label text-txt-muted whitespace-nowrap">
         <span className={`flex items-center gap-2 ${paused ? '' : 'text-focus'}`}>
-          <span aria-hidden className={`w-1.5 h-1.5 ${paused ? 'bg-txt-dim' : 'bg-focus shadow-led'}`} />
+          <span aria-hidden className={`w-1.5 h-1.5 rounded-full ${paused ? 'bg-txt-dim' : 'bg-focus shadow-led'}`} />
           <span>{STATE_WORD[state]}</span>
         </span>
         {task && <span data-testid="active-task-id" data-task-id={task.task_id}>{task.task_id}</span>}

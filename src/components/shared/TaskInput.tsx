@@ -63,7 +63,7 @@ export default function TaskInput({
           disabled={disabled}
           autoFocus={autoFocus}
           className={`
-            w-full px-3 py-2 border rounded
+            w-full px-3 py-2 border rounded-md
             focus:outline-none focus:ring-2 focus:ring-accent
             ${borderColor}
             ${disabled ? 'bg-drip-elevated cursor-not-allowed' : ''}

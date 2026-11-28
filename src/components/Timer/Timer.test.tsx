@@ -308,7 +308,7 @@ describe('Timer — active states', () => {
     const ruler = screen.getByTestId('tick-ruler');
     expect(ruler.querySelectorAll('[data-tick]')).toHaveLength(26);
     expect(ruler.querySelectorAll('[data-lit]')).toHaveLength(10);
-    expect(ruler).not.toHaveClass('opacity-50');
+    expect(ruler).not.toHaveAttribute('data-dimmed');
     await waitFor(() => {
       const progress = parseFloat(ruler.style.getPropertyValue('--progress'));
       expect(progress).toBeGreaterThan(0.39);
@@ -354,7 +354,7 @@ describe('Timer — active states', () => {
     const header = screen.getByTestId('focus-header');
     expect(header).toHaveTextContent(/^Paused600001Ends 12:05$/);
     expect(screen.getByRole('timer')).toHaveClass('text-txt-secondary');
-    expect(screen.getByTestId('tick-ruler')).toHaveClass('opacity-50');
+    expect(screen.getByTestId('tick-ruler')).toHaveAttribute('data-dimmed', 'true');
     expect(screen.getByRole('region', { name: 'Focus' })).toHaveClass('border-t-drip-border');
     expect(screen.getByTestId('now-pill')).toHaveTextContent('Paused');
   });
@@ -465,7 +465,7 @@ describe('Timer — active states', () => {
     setTimer({ status: 'idle', pendingBreakMinutes: null });
     await renderTimer();
     expect(queryKey(/start break/i)).toBeNull();
-    expect(key(/begin focus/i)).toHaveAttribute('data-variant', 'amber');
+    expect(key(/begin focus/i)).toHaveAttribute('data-variant', 'accent');
     expect(screen.getByTestId('now-pill')).toHaveTextContent('Ready');
   });
 

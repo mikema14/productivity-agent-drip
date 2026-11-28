@@ -32,7 +32,7 @@
     --b-kbd: #212126; --b-kbd-bd: #303037; --b-on-gr: #0d0d0f; --b-scrim: rgba(0, 0, 0, .55); --b-sh: 0 12px 40px rgba(0, 0, 0, .6); --b-or: #ffad5c; --b-red: #ff7b7b; --b-gr: #56dd8a; --b-cl: #a3abff;
 
     --drip-bg: 13 13 15; --drip-surface: 20 20 23; --drip-elevated: 30 30 36; --drip-border: 48 48 55; --drip-ghost: 20 20 23;
-    --txt-primary: 236 236 240; --txt-secondary: 157 157 168; --txt-muted: 140 140 152; --txt-dim: 92 92 106;
+    --txt-primary: 236 236 240; --txt-secondary: 157 157 168; --txt-muted: 140 140 152; --txt-dim: 128 128 142;
     --drip-focus: 245 158 11; --drip-focus-light: 251 191 36; --drip-focus-bright: 253 230 138; --drip-focus-dark: 217 119 6; --drip-focus-shadow: 146 86 10;
     --drip-break: 52 211 153; --drip-break-light: 110 231 183; --drip-break-dark: 16 185 129;
     --drip-alert: 239 68 68; --drip-alert-light: 248 113 113;

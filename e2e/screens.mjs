@@ -37,6 +37,7 @@ const arg = (name, dflt) => {
 };
 const OUT = arg('out', 'cely-c0-before');
 const SCHEMES = arg('schemes', 'dark').split(',');
+const ONLY_NOW = arg('only', '') === 'now'; // C6: just the four Now states (ready, running, paused, break)
 const SIZES = arg('sizes', '1200x800,800x600').split(',').map(s => s.split('x').map(Number));
 
 function fail(msg) {
@@ -256,6 +257,20 @@ async function main() {
             screen: name, size: `${w}x${h}`, scheme, violations: bad.length, needsReview: r.incomplete.flatMap(v => v.nodes).length,
             sample: bad.slice(0, 4).map(n => `${n.target.join(' ')} :: ${(n.any[0]?.message || '').slice(0, 110)}`),
           };
+          if (name.startsWith('now-')) {
+            // C6: the countdown must stay inside its column (ready/break: the 330 px one) and be at least 120 px tall.
+            const d = await page.evaluate(() => {
+              const t = document.querySelector('[role=timer]');
+              if (!t) return null;
+              const spans = [...t.querySelectorAll('span')].map(x => x.getBoundingClientRect());
+              const right = Math.max(...spans.map(r => r.right));
+              const col = t.closest('[data-layout="split"] > div') || t.closest('section') || t.parentElement;
+              const colRight = col.getBoundingClientRect().right;
+              return { overflowPx: Math.round(Math.max(0, right - colRight)), digitHeight: Math.round(spans[0].height), fontPx: parseFloat(getComputedStyle(t).fontSize) };
+            });
+            row.digits = d;
+            console.log(`[screens]   digits ${JSON.stringify(d)}`);
+          }
           results.push(row);
           console.log(`[screens] ${name.padEnd(12)} ${w}x${h} ${scheme.padEnd(5)} contrast violations: ${row.violations} (needs review: ${row.needsReview})`);
         };
@@ -266,9 +281,11 @@ async function main() {
           await nav.getByRole('button', { name: label }).click();
         };
 
-        await go('Waiting on you');
-        await page.getByText('Fixture: Acme export fails on large files').first().waitFor({ timeout: 20_000 });
-        await measure('agenda');
+        if (!ONLY_NOW) {
+          await go('Waiting on you');
+          await page.getByText('Fixture: Acme export fails on large files').first().waitFor({ timeout: 20_000 });
+          await measure('agenda');
+        }
 
         await go('Now');
         await page.getByTestId('now-pill').filter({ hasText: 'Ready' }).waitFor();
@@ -283,6 +300,19 @@ async function main() {
         await page.getByTestId('now-pill').filter({ hasText: 'Focusing' }).waitFor({ timeout: 15_000 });
         await page.evaluate(() => window.__tick && window.__tick(1127));
         await measure('now-running');
+        if (ONLY_NOW) {
+          // Paused, then Finish (a break is due), then start that break: all with the stubbed main timer, nothing saved.
+          await page.getByRole('button', { name: /^pause$/i }).click();
+          await page.getByTestId('now-pill').filter({ hasText: 'Paused' }).waitFor({ timeout: 15_000 });
+          await measure('now-paused');
+          await page.getByRole('button', { name: /^resume$/i }).click();
+          await page.getByRole('button', { name: /^finish$/i }).click();
+          await page.getByRole('button', { name: /start break/i }).click();
+          await page.getByTestId('now-pill').filter({ hasText: 'Break' }).waitFor({ timeout: 15_000 });
+          await measure('now-break');
+          await ctx.close();
+          continue;
+        }
         // Leave the running state by reloading (the stubbed main timer keeps no state; Cancel after 5 min asks first).
         await page.reload({ waitUntil: 'domcontentloaded' });
         await nav.or(showNav).waitFor({ timeout: 30_000 });

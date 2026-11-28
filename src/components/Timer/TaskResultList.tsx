@@ -14,7 +14,7 @@ interface Props {
   scrollTick: number;
   onHover: (index: number) => void;
   onSelect: (task: PickerTask) => void;
-  /** Task the user already has selected (shows the amber marker). */
+  /** Task the user already has selected (shows the accent marker). */
   currentTaskId?: string;
   /** With `onSourceChange`, the label becomes a Recent tasks | Planned switch. */
   source?: PickerSource;
@@ -28,7 +28,7 @@ export function optionId(listId: string, index: number): string {
 }
 
 function Kbd({ children }: { children: string }) {
-  return <kbd className="font-mono text-[11px] px-1 py-0.5 rounded-[2px] border border-drip-border bg-drip-surface">{children}</kbd>;
+  return <kbd className="font-mono text-[11px] px-1 py-0.5 rounded border border-drip-border bg-drip-surface">{children}</kbd>;
 }
 
 export default function TaskResultList({
@@ -54,7 +54,7 @@ export default function TaskResultList({
       onClick={() => onSourceChange?.(key)}
       aria-pressed={source === key}
       className={`px-2.5 h-6 now-label whitespace-nowrap transition-colors ${extra} ${
-        source === key ? 'bg-focus text-drip-bg' : 'text-txt-muted hover:text-txt-primary hover:bg-focus/5'
+        source === key ? 'bg-accent text-on' : 'text-txt-muted hover:text-txt-primary hover:bg-drip-elevated'
       }`}
     >
       {text}
@@ -66,12 +66,12 @@ export default function TaskResultList({
       {/* Label row - always rendered so its height never pops in or out */}
       <div className="shrink-0 px-3 h-8 flex items-center gap-2.5" aria-live="polite">
         {showSwitch ? (
-          <span className="inline-flex border border-drip-border" role="group" aria-label="Task source">
+          <span className="inline-flex border border-drip-border rounded-md overflow-hidden" role="group" aria-label="Task source">
             {sourceKey('recent', 'Recent tasks')}
             {sourceKey('planned', 'Planned', 'border-l border-drip-border')}
           </span>
         ) : (
-          <span className={`now-label ${trimmed ? 'text-txt-muted' : 'text-focus'}`}>{label}</span>
+          <span className={`now-label ${trimmed ? 'text-txt-muted' : 'text-accent-tx'}`}>{label}</span>
         )}
         <span className="flex-1 border-t border-drip-border" />
         {!trimmed && (
@@ -108,16 +108,16 @@ export default function TaskResultList({
                 // Keep focus in the search input so keyboard nav continues after a click
                 onMouseDown={e => e.preventDefault()}
                 onClick={() => onSelect(task)}
-                className={`relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 py-1.5 pr-3 rounded-[2px] border cursor-pointer transition-colors duration-150 ${
-                  isHighlighted ? 'bg-focus/[0.06] border-focus/30' : 'border-transparent'
+                className={`relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 py-1.5 pr-3 rounded-md border cursor-pointer transition-colors duration-150 ${
+                  isHighlighted ? 'bg-accent/10 border-accent/30' : 'border-transparent'
                 }`}
                 style={{ paddingLeft: isCurrent ? 15 : 12 }}
               >
                 {isCurrent && (
-                  <span aria-hidden className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-7 bg-focus" />
+                  <span aria-hidden className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-7 rounded-full bg-accent" />
                 )}
                 {task.task_id ? (
-                  <span data-task-id={task.task_id} className="font-mono text-[12px] leading-4 text-focus bg-focus/10 rounded-[2px] px-1.5 py-0.5">
+                  <span data-task-id={task.task_id} className="font-mono text-[12px] leading-4 text-accent-tx bg-accent/10 rounded px-1.5 py-0.5">
                     {task.task_id}
                   </span>
                 ) : (

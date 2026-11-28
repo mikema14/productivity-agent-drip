@@ -48,7 +48,7 @@ export default function NowHeader({ state, date = new Date(), nudgePausedUntil =
               type="button"
               onClick={onResumeNudges}
               style={noDrag}
-              className="text-txt-secondary hover:text-focus transition-colors duration-150"
+              className="text-txt-secondary hover:text-accent-tx transition-colors duration-150"
             >
               Resume
             </button>
@@ -62,14 +62,14 @@ export default function NowHeader({ state, date = new Date(), nudgePausedUntil =
       </div>
       <span
         data-testid="now-pill"
-        className={`flex items-center gap-1.5 font-display text-[12px] px-2.5 py-1 border ${
+        className={`flex items-center gap-1.5 font-display text-[12px] px-2.5 py-1 border rounded-full ${
           isBreak || state === 'break-due' ? 'border-break/40 text-break'
           : active ? 'border-focus/40 text-focus'
           : 'border-drip-border text-txt-secondary'
         }`}
       >
         <span
-          className={`w-1.5 h-1.5 ${
+          className={`w-1.5 h-1.5 rounded-full ${
             isBreak || state === 'break-due' ? 'bg-break'
             : state === 'focusing' ? 'bg-focus led-running'
             : active ? 'bg-focus'

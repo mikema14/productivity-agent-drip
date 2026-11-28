@@ -20,8 +20,8 @@ export function Pill({ pressed, onClick, children, className = '', title, disabl
       title={title}
       disabled={disabled}
       onClick={onClick}
-      className={`h-[26px] inline-flex items-center gap-1.5 px-2.5 border rounded-[2px] font-display text-[12px] transition-colors duration-150 disabled:opacity-40 disabled:cursor-not-allowed ${
-        pressed ? 'border-focus/30 bg-focus/10 text-txt-primary' : 'border-drip-border text-txt-secondary hover:text-txt-primary hover:bg-focus/5'
+      className={`h-[26px] inline-flex items-center gap-1.5 px-2.5 border rounded-md font-display text-[12px] transition-colors duration-150 disabled:opacity-40 disabled:cursor-not-allowed ${
+        pressed ? 'border-accent/40 bg-accent/10 text-txt-primary' : 'border-drip-border text-txt-secondary hover:text-txt-primary hover:bg-drip-elevated'
       } ${className}`}
     >
       {children}

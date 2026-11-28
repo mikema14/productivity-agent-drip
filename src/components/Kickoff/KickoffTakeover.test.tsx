@@ -78,7 +78,7 @@ describe('KickoffTakeover — content', () => {
     const pill = screen.getByTestId('kickoff-task-id');
     expect(pill).toHaveTextContent('689742');
     expect(pill.textContent).not.toContain('#');
-    expect(pill).toHaveClass('font-mono', 'text-focus');
+    expect(pill).toHaveClass('font-mono', 'text-accent-tx');
     expect(screen.getByText('Automatizovať dokumentáciu')).toBeInTheDocument();
   });
 
@@ -205,7 +205,7 @@ describe('KickoffTakeover — secondary row (K3 override): the same handlers Now
     for (const name of ['Pause', 'Finish', '+5 min']) {
       const k = screen.getByRole('button', { name });
       expect(row).toContainElement(k);
-      expect(k).toHaveClass('h-7', 'font-mono');
+      expect(k).toHaveClass('h-7', 'font-display');
     }
     expect(row.nextElementSibling).toBe(key(/^Stop/));
   });

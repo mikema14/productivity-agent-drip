@@ -42,7 +42,7 @@ function MergedBlock({ group, height, onExpand }: { group: SessionGroup; height:
       aria-label={`${group.taskId}, ${group.sessions.length} sessions, show each`}
       data-testid="merged-block"
       onClick={onExpand}
-      className="w-full h-full flex text-left bg-drip-surface border border-drip-border rounded-[2px] overflow-hidden hover:border-txt-dim transition-colors"
+      className="w-full h-full flex text-left bg-drip-surface border border-drip-border rounded-md overflow-hidden hover:border-txt-dim transition-colors"
     >
       <span aria-hidden className="relative w-1.5 shrink-0 bg-drip-elevated">
         {group.sessions.map(s => {
@@ -52,17 +52,17 @@ function MergedBlock({ group, height, onExpand }: { group: SessionGroup; height:
             <span
               key={s.id}
               data-testid="lane-segment"
-              className="absolute left-0 right-0 bg-focus"
+              className="absolute left-0 right-0 bg-accent"
               style={{ top: `${(offset / span) * 100}%`, height: `${(length / span) * 100}%` }}
             />
           );
         })}
       </span>
       <span className="flex-1 min-w-0 px-3 py-2 flex flex-col gap-1">
-        <span className="flex items-baseline gap-2 font-mono text-[11px] text-focus">
+        <span className="flex items-baseline gap-2 font-mono text-[11px] text-accent-tx">
           <span data-task-id={group.taskId}>{group.taskId}</span>
           <span className="flex-1" />
-          {allLogged && <span className="text-focus">&#10003;</span>}
+          {allLogged && <span className="text-accent-tx">&#10003;</span>}
           <span className="text-txt-primary">{formatMinutesPadded(group.totalMinutes)}</span>
         </span>
         {height >= 48 && taskName && <span className="font-display text-[13px] text-txt-primary truncate">{taskName}</span>}
@@ -202,10 +202,10 @@ export default function TimerDayTimeline({ sessions, calendarProposals, adhocEnt
 
     if (isBreak) {
       return (
-        <div className="h-full rounded-[2px] border bg-break/15 border-break/40 overflow-hidden">
+        <div className="h-full rounded-md border bg-break/15 border-break/40 overflow-hidden">
           <div className="px-2 py-1 flex items-center gap-2 h-full">
             <span className="font-mono text-[10.5px] font-medium truncate text-break">{session.duration_minutes}m</span>
-            <span className="text-xs text-break/70">Break</span>
+            <span className="text-xs text-break">Break</span>
           </div>
         </div>
       );
@@ -218,10 +218,10 @@ export default function TimerDayTimeline({ sessions, calendarProposals, adhocEnt
         {session.comment && height > 30 && (
           <span className="font-display text-xs text-txt-muted truncate">{session.comment}</span>
         )}
-        {isLogged && <span className="text-focus ml-auto">&#10003;</span>}
+        {isLogged && <span className="text-accent-tx ml-auto">&#10003;</span>}
       </>
     );
-    const frame = 'w-full h-full px-2.5 flex items-center gap-2 bg-drip-surface border border-drip-border rounded-[2px] overflow-hidden font-mono text-[10.5px] text-txt-secondary text-left';
+    const frame = 'w-full h-full px-2.5 flex items-center gap-2 bg-drip-surface border border-drip-border rounded-md overflow-hidden font-mono text-[10.5px] text-txt-secondary text-left';
 
     // One of an expanded run: a click folds the run back into its block.
     if (group) {
@@ -232,7 +232,7 @@ export default function TimerDayTimeline({ sessions, calendarProposals, adhocEnt
           aria-label={`${group.taskId}, ${session.duration_minutes}m at ${hhmm(new Date(session.start_at))}, fold sessions`}
           data-testid="expanded-session"
           onClick={() => toggle(group.id)}
-          className={`${frame} border-l-2 border-l-focus hover:border-txt-dim transition-colors`}
+          className={`${frame} border-l-2 border-l-accent hover:border-txt-dim transition-colors`}
         >
           {content}
         </button>
@@ -362,7 +362,7 @@ export default function TimerDayTimeline({ sessions, calendarProposals, adhocEnt
                 return slot(block.id, top, height, (
                   <div
                     data-testid="running-block"
-                    className="h-full px-3 flex items-center gap-2 border border-dashed border-focus/55 bg-focus/5 rounded-[2px] overflow-hidden font-mono text-[10.5px] text-focus"
+                    className="h-full px-3 flex items-center gap-2 border border-dashed border-accent/50 bg-accent/5 rounded-md overflow-hidden font-mono text-[10.5px] text-focus"
                   >
                     <span aria-hidden className={`w-1.5 h-1.5 shrink-0 ${isPaused ? 'bg-txt-dim' : 'bg-focus shadow-led'}`} />
                     {currentTaskId && <span data-task-id={currentTaskId}>{currentTaskId}</span>}
@@ -375,11 +375,11 @@ export default function TimerDayTimeline({ sessions, calendarProposals, adhocEnt
               if (block.type === 'live') {
                 const elapsedMin = sessionStartTime ? Math.floor((Date.now() - new Date(sessionStartTime).getTime()) / 60000) : 0;
                 return slot(block.id, top, height, (
-                  <div className="h-full rounded-[2px] border border-break/40 hatched-pattern-break bg-break/5 overflow-hidden">
+                  <div className="h-full rounded-md border border-break/40 hatched-pattern-break bg-break/5 overflow-hidden">
                     <div className="px-2 py-1 flex items-center gap-2 h-full">
                       <span className="font-mono text-[10.5px] text-break font-medium">{elapsedMin}m</span>
-                      <span className="text-xs text-break/70">Break</span>
-                      <span className="text-xs text-break/60 ml-auto font-mono animate-pulse-subtle">
+                      <span className="text-xs text-break">Break</span>
+                      <span className="text-xs text-break ml-auto font-mono">
                         On break...
                       </span>
                     </div>
@@ -392,17 +392,17 @@ export default function TimerDayTimeline({ sessions, calendarProposals, adhocEnt
                 const isAccepted = proposal.accepted === 1;
                 return slot(block.id, top, height, (
                   <div
-                    className={`h-full rounded-[2px] border overflow-hidden
+                    className={`h-full rounded-md border overflow-hidden
                       ${isAccepted
-                        ? 'bg-blue-500/10 border-blue-500/40'
-                        : 'bg-transparent border-blue-500/40 border-dashed'
+                        ? 'bg-accent/10 border-accent/40'
+                        : 'bg-transparent border-accent/40 border-dashed'
                       }`}
                   >
                     <div className="px-2 py-1 flex items-center gap-2 h-full">
-                      <span className="font-mono text-[10.5px] text-blue-300 font-medium truncate">
+                      <span className="font-mono text-[10.5px] text-accent-tx font-medium truncate">
                         {proposal.duration_minutes}m
                       </span>
-                      <span className="text-xs text-blue-300/80 truncate">{proposal.title}</span>
+                      <span className="text-xs text-accent-tx truncate">{proposal.title}</span>
                       {proposal.task_id && (
                         <span data-task-id={proposal.task_id} className="font-mono text-[10.5px] text-txt-muted">{proposal.task_id}</span>
                       )}
@@ -415,10 +415,10 @@ export default function TimerDayTimeline({ sessions, calendarProposals, adhocEnt
               const isLogged = entry.logged === 1;
               return slot(block.id, top, height, (
                 <div
-                  className={`h-full rounded-[2px] border overflow-hidden
+                  className={`h-full rounded-md border overflow-hidden
                     ${isLogged
-                      ? 'bg-focus/10 border-focus/30'
-                      : 'bg-transparent border-focus/30 border-dashed'
+                      ? 'bg-accent/10 border-accent/30'
+                      : 'bg-transparent border-accent/30 border-dashed'
                     }`}
                 >
                   <div className="px-2 py-1 flex items-center gap-2 h-full">
@@ -438,16 +438,16 @@ export default function TimerDayTimeline({ sessions, calendarProposals, adhocEnt
             });
           })()}
 
-          {/* Now: amber time chip in the hour gutter + a 1px line behind the blocks */}
+          {/* Now: accent time chip in the hour gutter + a 1px line behind the blocks */}
           {isToday && currentTimeTop >= 0 && currentTimeTop <= totalHours * HOUR_HEIGHT && (
             <div className="absolute left-0 right-0 z-0 pointer-events-none flex items-center gap-1.5 -translate-y-1/2" style={{ top: currentTimeTop }}>
               <span
                 data-testid="now-marker"
-                className="w-[38px] py-px text-center font-mono text-[10.5px] font-semibold text-drip-bg bg-focus"
+                className="w-[38px] py-px text-center font-mono text-[10.5px] font-semibold text-on bg-accent rounded"
               >
                 {hhmm(currentTime)}
               </span>
-              <span className="flex-1 border-t border-focus" />
+              <span className="flex-1 border-t border-accent" />
             </div>
           )}
         </div>
@@ -459,7 +459,7 @@ export default function TimerDayTimeline({ sessions, calendarProposals, adhocEnt
           <p className="now-label text-txt-muted mb-1">Unscheduled</p>
           <div className="space-y-1">
             {dateAdhocEntries.filter(e => !e.start_time).map(entry => (
-              <div key={entry.id} className="flex items-center gap-2 px-2 py-1 rounded-[2px] border border-focus/30 border-dashed">
+              <div key={entry.id} className="flex items-center gap-2 px-2 py-1 rounded-md border border-accent/30 border-dashed">
                 <span className="font-mono text-[10.5px] text-txt-secondary">{entry.duration_minutes}m</span>
                 <span className="text-xs text-txt-muted truncate">{entry.title}</span>
                 {entry.task_id && (

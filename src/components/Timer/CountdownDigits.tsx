@@ -14,7 +14,8 @@ interface Props {
 /** The big `.now-digits` countdown over the ghost `88:88` segments (shared by every timer state). */
 export default function CountdownDigits({ remainingSeconds, running = false, paused = false, tone = 'amber', size = 'md' }: Props) {
   const [mins, secs] = formatTime(remainingSeconds).split(':');
-  const digitColor = tone === 'emerald' ? 'text-break' : paused ? 'text-txt-secondary' : 'text-txt-primary';
+  // Amber (`focus`) marks a running timer: the digits turn amber only while it runs; ready and paused stay neutral, a break is green.
+  const digitColor = tone === 'emerald' ? 'text-break' : paused ? 'text-txt-secondary' : running ? 'text-focus' : 'text-txt-primary';
 
   return (
     <div className={`relative now-digits ${size === 'xl' ? 'now-digits-xl' : ''} -ml-1.5`}>

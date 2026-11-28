@@ -5,18 +5,18 @@ interface Props {
   onChange: (minutes: number) => void;
 }
 
-/** Joined strip of session lengths; the selected key is amber with an LED square above it. */
+/** Joined strip of session lengths; the selected key is accent-coloured with a small marker above it. */
 export default function DurationSegments({ value, onChange }: Props) {
   return (
     <div className="inline-flex flex-col items-start">
       <div aria-hidden className="flex mb-1">
         {OPTIONS.map(opt => (
           <span key={opt} className="w-[52px] flex justify-center">
-            <span className={`w-1 h-1 ${value === opt ? 'bg-focus shadow-led' : 'bg-transparent'}`} />
+            <span className={`w-1 h-1 ${value === opt ? 'bg-accent' : 'bg-transparent'}`} />
           </span>
         ))}
       </div>
-      <div role="group" aria-label="Duration in minutes" className="flex border border-drip-border">
+      <div role="group" aria-label="Duration in minutes" className="flex border border-drip-border rounded-md overflow-hidden">
         {OPTIONS.map((opt, i) => (
           <button
             key={opt}
@@ -27,8 +27,8 @@ export default function DurationSegments({ value, onChange }: Props) {
               i < OPTIONS.length - 1 ? 'border-r border-drip-border' : ''
             } ${
               value === opt
-                ? 'bg-focus text-drip-bg font-semibold'
-                : 'bg-transparent text-txt-secondary font-medium hover:text-txt-primary hover:bg-focus/5'
+                ? 'bg-accent text-on font-semibold'
+                : 'bg-transparent text-txt-secondary font-medium hover:text-txt-primary hover:bg-drip-elevated'
             }`}
           >
             {opt}

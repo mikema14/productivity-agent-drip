@@ -425,7 +425,7 @@ export default function Timer({ onNavigate }: TimerProps) {
   ) : (
     <KeyButton variant="outline" onClick={handleKickoff}>Kickoff 2m</KeyButton>
   );
-  const beginVariant = breakDue ? 'outline' : 'amber';
+  const beginVariant = breakDue ? 'outline' : 'accent';
 
   const readouts = useMemo(
     () => focusReadouts(sessions, currentTaskId, elapsedSeconds),

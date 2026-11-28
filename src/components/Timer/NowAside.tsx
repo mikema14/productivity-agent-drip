@@ -35,7 +35,7 @@ function dayLabel(date: Date): string {
 }
 
 /**
- * 340px aside (280px under 1000px): Timeline | Tasks with a compact day nav, one
+ * 340px aside (280px below the `wide:` content width of 1220px): Timeline | Tasks with a compact day nav, one
  * summary line, and a footer with + Entry and Review day →.
  */
 export default function NowAside({ sessions, calendarProposals, adhocEntries, onRefresh, onSelectTask, onNavigate }: Props) {
@@ -105,7 +105,7 @@ export default function NowAside({ sessions, calendarProposals, adhocEntries, on
       onClick={() => setPanel(id)}
       aria-pressed={panel === id}
       className={`px-2.5 wide:px-3 h-[30px] now-label whitespace-nowrap transition-colors ${extra} ${
-        panel === id ? 'bg-focus text-drip-bg' : 'text-txt-secondary hover:text-txt-primary hover:bg-focus/5'
+        panel === id ? 'bg-accent text-on' : 'text-txt-secondary hover:text-txt-primary hover:bg-drip-elevated'
       }`}
     >
       {label}
@@ -127,14 +127,14 @@ export default function NowAside({ sessions, calendarProposals, adhocEntries, on
     <aside aria-label="Day" className="w-[280px] wide:w-[340px] shrink-0 border-l border-drip-elevated flex flex-col overflow-hidden">
       <div className="px-4 wide:px-5 pt-5 pb-3.5 shrink-0 flex flex-col gap-3.5 border-b border-drip-elevated">
         <div className="flex items-center justify-between gap-2">
-          <span role="group" aria-label="Sidebar view" className="inline-flex border border-drip-border">
+          <span role="group" aria-label="Sidebar view" className="inline-flex border border-drip-border rounded-md overflow-hidden">
             {tab('timeline', 'Timeline')}
             {tab('tasks', 'Tasks', 'border-l border-drip-border')}
           </span>
           {panel === 'timeline' && (
             <span className="flex items-center gap-0.5 font-mono text-[11px] tracking-[1px] whitespace-nowrap">
               {arrow(-1, 'Previous day', '‹')}
-              <span data-testid="aside-day" className={isToday ? 'text-focus' : 'text-txt-secondary'}>{dayLabel(selectedDate)}</span>
+              <span data-testid="aside-day" className={isToday ? 'text-accent-tx' : 'text-txt-secondary'}>{dayLabel(selectedDate)}</span>
               {arrow(1, 'Next day', '›')}
             </span>
           )}
@@ -142,7 +142,7 @@ export default function NowAside({ sessions, calendarProposals, adhocEntries, on
         <span data-testid="day-summary" className="font-mono text-[10.5px] tracking-[0.5px] wide:tracking-[1px] text-txt-muted whitespace-nowrap truncate">
           <span className="text-txt-primary">{focus.length}</span> session{focus.length === 1 ? '' : 's'} ·{' '}
           <span className="text-txt-primary">{formatMinutesPadded(focusMinutes)}</span> focus ·{' '}
-          <span className="text-focus">{unlogged}</span> unlogged
+          <span className="text-accent-tx">{unlogged}</span> unlogged
         </span>
       </div>
 
@@ -159,7 +159,7 @@ export default function NowAside({ sessions, calendarProposals, adhocEntries, on
         <button
           type="button"
           onClick={openReview}
-          className="now-label text-focus hover:text-focus-light transition-colors"
+          className="now-label text-accent-tx hover:underline transition-colors"
         >
           Review day →
         </button>

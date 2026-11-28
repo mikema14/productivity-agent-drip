@@ -40,6 +40,6 @@ describe('TickRuler', () => {
   it('emerald tone in break, dimmed when paused', () => {
     render(<TickRuler totalMinutes={5} elapsedSeconds={120} tone="emerald" dimmed />);
     expect(ticks()[1]).toHaveClass('bg-break');
-    expect(screen.getByTestId('tick-ruler')).toHaveClass('opacity-50');
+    expect(screen.getByTestId('tick-ruler')).toHaveAttribute('data-dimmed', 'true');
   });
 });
