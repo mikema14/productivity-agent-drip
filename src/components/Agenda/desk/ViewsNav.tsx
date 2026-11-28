@@ -1,4 +1,4 @@
-import type { AgendaNow } from './agendaApi';
+import type { AgendaNow, StepRules } from './agendaApi';
 import type { DeskView } from './agendaStore';
 import { VIEW_LABEL, agoText, viewCounts, type DotKind } from './deskLogic';
 
@@ -17,10 +17,12 @@ interface Props {
   onClassic: () => void;
   onRefresh: () => void;
   onFeedback: () => void;
+  rules?: StepRules | null;
+  onRules?: () => void;
 }
 
 /** Left column (B2, B3): the views with counts, freshness of the three sources, the week's suggestions, Classic. */
-export default function ViewsNav({ now, view, error, onView, onClassic, onRefresh, onFeedback }: Props) {
+export default function ViewsNav({ now, view, error, onView, onClassic, onRefresh, onFeedback, rules, onRules }: Props) {
   const counts = viewCounts(now);
   const srv = now?.server;
   const sc = (now?.scores ?? {}) as { good?: number; total?: number };
@@ -44,6 +46,9 @@ export default function ViewsNav({ now, view, error, onView, onClassic, onRefres
           </div>
         ))}
         {sc.total ? <div>Suggestions this week: {sc.good ?? 0} of {sc.total}</div> : null}
+        {rules?.ok && rules.rules?.length && onRules ? (
+          <button type="button" className="ad-linkbtn" onClick={onRules} title="How the suggested step is chosen when the agent does not answer">Step rules · {rules.rules.length}</button>
+        ) : null}
         {problems && <div className="ad-foot-line">{problems}</div>}
         {error && <div className="ad-foot-line" role="alert" style={{ color: 'var(--b-red)' }}>{error}</div>}
       </div>

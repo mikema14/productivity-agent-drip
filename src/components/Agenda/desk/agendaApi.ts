@@ -110,10 +110,14 @@ export interface LaunchPreview {
   };
 }
 
+export interface StepRuleStep { label: string; skill?: string | null; note?: string | null }
+export interface StepRule { id: string; why?: string; when: string[]; step: StepRuleStep | null; alt?: StepRuleStep | null }
+
+/** Answer of /api/rules: the read-only list of step rules from the file. */
 export interface StepRules {
   ok: boolean;
   file?: string;
-  rules: unknown;
+  rules: StepRule[];
 }
 
 export type AgendaResult<T> = { ok: true; data: T } | { ok: false; status: number; error: string };

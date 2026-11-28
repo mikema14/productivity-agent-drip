@@ -3,7 +3,7 @@ import { SOURCE_LABEL, VIEW_LABEL, cardStatus, folderTail, titleOf, type DeskIte
 import type { ActKind } from './deskActions';
 import FeedbackField from './FeedbackField';
 import type { DeskView } from './agendaStore';
-import { DetailLogged, DetailNew, Message, PropsColumn } from './DetailParts';
+import { DetailInfo, DetailLogged, DetailNew, Message, PropsColumn } from './DetailParts';
 import { DetailLogTime } from './TimeParts';
 import type { TimeDraft } from './deskTime';
 import { DetailDraft, DetailQuestion, DetailRunning, DetailStuck } from './DraftParts';
@@ -39,6 +39,8 @@ export interface DetailActions {
   setTime: (id: number, patch: Partial<TimeDraft>) => void;
   onLog: (c: AgendaCard) => void;
   onReview: (id: number) => void;
+  /** Card id waiting for the second 0 (No time by key needs two presses), or null. */
+  noTimeArmed?: number | null;
 }
 
 interface CardDetailProps {
@@ -101,6 +103,7 @@ export default function CardDetail({ item, view, now, onBack, onPrev, onNext, ac
           <Message card={c} />
           {inLog ? <DetailLogTime card={c} actions={actions} /> : null}
           {!inLog && c.state === 'new' ? <DetailNew card={c} actions={actions} /> : null}
+          {!inLog && c.state === 'info' ? <DetailInfo card={c} actions={actions} /> : null}
           {!inLog && (c.state === 'running' || c.state === 'approving') ? <DetailRunning card={c} /> : null}
           {!inLog && c.state === 'waiting' && !c.draft ? <DetailQuestion card={c} actions={actions} /> : null}
           {!inLog && (c.state === 'stuck' || c.state === 'approve_failed') ? <DetailStuck card={c} actions={actions} /> : null}

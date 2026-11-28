@@ -392,6 +392,7 @@
   },
   {
    "id": 9010,
+   "is_test": true,
    "source": "easy8",
    "title": "Fixture: Which environment should the fix go to?",
    "who": null,

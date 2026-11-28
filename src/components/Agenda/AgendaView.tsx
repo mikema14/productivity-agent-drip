@@ -13,18 +13,18 @@ interface Props {
   onNavigate: (view: ViewId) => void;
 }
 
-/** Which look of the Agenda opens: the classic page in the iframe (default for now, M6 flips it) or the new desk. */
+/** Which look of the Agenda opens: the new desk (default since M6) or the classic page in the iframe (frozen, behind a link until Marek's verdict). */
 const LOOK_KEY = 'drip.agenda.look';
 type Look = 'classic' | 'desk';
 const readLook = (): Look => {
-  try { return localStorage.getItem(LOOK_KEY) === 'desk' ? 'desk' : 'classic'; } catch { return 'classic'; }
+  try { return localStorage.getItem(LOOK_KEY) === 'classic' ? 'classic' : 'desk'; } catch { return 'desk'; }
 };
 const writeLook = (look: Look) => {
   try { localStorage.setItem(LOOK_KEY, look); } catch { /* not remembered, still switches */ }
 };
 
 /**
- * Agenda (Drip v2, R38): the finished MVP v2 page, shown as it is. Drip's main process runs its server
+ * Agenda (Drip v2, R38): the new desk (variant B) by default; Classic, the finished MVP v2 page shown as it is, stays behind a link. Drip's main process runs its server
  * (electron/agendaServer.ts); the page is mounted only while Agenda is open, so each visit loads it fresh
  * and the page logs the visit (R37 „používáš to“).
  */
@@ -93,7 +93,7 @@ export default function AgendaView({ onNavigate }: Props) {
     return (
       <div className="flex flex-col w-full h-full">
         <div className="flex items-center justify-end px-3 py-1 border-b border-drip-border bg-drip-surface">
-          <button type="button" className="text-xs text-txt-secondary hover:text-txt-primary" onClick={() => chooseLook('desk')}>Try the new desk</button>
+          <button type="button" className="text-xs text-txt-secondary hover:text-txt-primary" onClick={() => chooseLook('desk')}>New desk</button>
         </div>
         <iframe title="Agenda" src={status.url} allow="clipboard-write" className="block w-full flex-1 min-h-0 border-0 bg-drip-bg" />
       </div>

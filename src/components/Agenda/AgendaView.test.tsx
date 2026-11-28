@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AgendaView from './AgendaView';
@@ -8,6 +8,8 @@ import { todayString } from '../DailyLog/reviewLogic';
 
 const URL = 'http://127.0.0.1:8766/?from=drip';
 
+// since M6 the desk opens first; these five tests are about the Classic page, so they ask for it (the tests themselves are unchanged)
+beforeEach(() => { localStorage.setItem('drip.agenda.look', 'classic'); });
 afterEach(() => {
   delete window.agendaAPI;
   vi.useRealTimers();

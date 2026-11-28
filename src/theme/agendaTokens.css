@@ -224,3 +224,14 @@
 .ad-sugg > div { display: flex; gap: 10px; align-items: baseline; padding: 6px 9px; border-radius: 6px; cursor: pointer; font-size: 13px; min-width: 0; }
 .ad-sugg > div:hover, .ad-sugg > div.on { background: var(--b-sel); }
 .ad-sugg .t { color: var(--b-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* M6: key hints only while the window has focus; step rules list; small link button */
+.agenda-desk.ad-nohints .ad-kbd, .agenda-desk.ad-nohints .ad-btn[data-key]::after { display: none; }
+.ad-linkbtn { background: none; border: 0; padding: 0; text-align: left; font: inherit; color: var(--b-acc-tx); cursor: pointer; }
+.ad-linkbtn:hover { text-decoration: underline; }
+.ad-rules { padding: 12px 18px 6px; max-height: min(60vh, 520px); overflow: auto; display: grid; gap: 8px; }
+.ad-rrow { font-size: 13px; color: var(--b-fg); line-height: 1.45; }
+.ad-rrow .ad-id { margin-right: 8px; }
+.ad-rrow .when { color: var(--b-2); }
+.ad-rrow .arrow { margin: 0 6px; color: var(--b-3); }
+.ad-rrow .alt { margin-left: 4px; font-size: 12px; color: var(--b-2); }

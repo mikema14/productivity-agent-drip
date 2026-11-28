@@ -14,24 +14,24 @@ beforeEach(() => {
 afterEach(() => { useAgendaStore.getState().stopPolling(); });
 
 describe('AgendaView: Classic or desk', () => {
-  it('opens Classic by default and switches to the desk and back; the choice is remembered', async () => {
+  it('opens the desk by default; Classic is one link away and back; the choice is remembered', async () => {
     const user = userEvent.setup();
     window.agendaAPI = { ...window.agendaAPI!, status: vi.fn(async (): Promise<AgendaStatus> => ({ state: 'ready', url: URL })) };
     const first = render(<AgendaView onNavigate={vi.fn()} />);
-    expect(await screen.findByTitle('Agenda')).toHaveAttribute('src', URL);
-    await user.click(screen.getByRole('button', { name: 'Try the new desk' }));
     expect(await screen.findByTestId('agenda-desk')).toBeInTheDocument();
     expect(screen.queryByTitle('Agenda')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Classic' }));
+    expect(await screen.findByTitle('Agenda')).toHaveAttribute('src', URL);
+    expect(localStorage.getItem('drip.agenda.look')).toBe('classic');
     first.unmount();
     render(<AgendaView onNavigate={vi.fn()} />);
-    expect(await screen.findByTestId('agenda-desk')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Classic' }));
     expect(await screen.findByTitle('Agenda')).toBeInTheDocument();
-    expect(localStorage.getItem('drip.agenda.look')).toBe('classic');
+    await user.click(screen.getByRole('button', { name: 'New desk' }));
+    expect(await screen.findByTestId('agenda-desk')).toBeInTheDocument();
+    expect(localStorage.getItem('drip.agenda.look')).toBe('desk');
   });
 
   it('while the server is off the gate is shown whatever the look', async () => {
-    localStorage.setItem('drip.agenda.look', 'desk');
     render(<AgendaView onNavigate={vi.fn()} />);
     expect(await screen.findByText(/runs in the installed Drip/)).toBeInTheDocument();
     expect(screen.queryByTestId('agenda-desk')).toBeNull();

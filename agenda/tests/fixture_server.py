@@ -36,6 +36,10 @@ OVERRIDES = {}
 OVERRIDE_FOR = {"dismiss": "dismissed", "seen": "dismissed", "snooze": "snoozed"}
 # M4: Edit and Save (/api/draft) changes the draft text until the server restarts; the hash follows the text.
 DRAFT_EDITS = {}
+# M6: "To card" (/api/act promote) moves an info item into the cards as a new card, until restart.
+PROMOTED = set()
+# M6: DRIP_FIXTURE_ERRORS=1 shows the collector error line and a notice (made up), to look at them.
+SHOW_ERRORS = os.environ.get("DRIP_FIXTURE_ERRORS") == "1"
 # M5: /api/time moves a card from "Log time" to "Logged" (id -> minutes, task, time); notime just removes it. Until restart.
 TIMED = {}
 NO_TIME = set()
@@ -91,7 +95,13 @@ def now_payload():
             c["state"] = st
         cards.append(c)
     cards.sort(key=lambda c: (not c["client"], -c["urgency"], c["created_at"]))
-    info = [fresh_card(c, now) for c in data["info"]]
+    for c in data["info"]:
+        if c["id"] in PROMOTED:
+            c = fresh_card(c, now)
+            c["state"] = "new"
+            cards.append(c)
+    cards.sort(key=lambda c: (not c["client"], -c["urgency"], c["created_at"]))
+    info = [fresh_card(c, now) for c in data["info"] if c["id"] not in PROMOTED]
     to_log = [fresh_card(c, now) for c in data["to_log"] if c["id"] not in TIMED and c["id"] not in NO_TIME]
     logged = [{"id": i, "title": t["title"], "source": t["source"], "at": iso(t["at"]), "minutes": t["minutes"], "task": t["task"]}
               for i, t in TIMED.items()]
@@ -105,8 +115,8 @@ def now_payload():
                        "info": len(info), "to_log": len(to_log)},
             "sources": {s: {"fetched_at": stamp} for s in ("easy8", "teams", "mail")},
             "cursor": None, "scores": data["scores"],
-            "server": {"collecting": False, "last_collect": stamp, "last_errors": [], "last_counts": None,
-                       "next_collect": iso(now + timedelta(minutes=12)), "notice": "",
+            "server": {"collecting": False, "last_collect": stamp, "last_errors": ["Mail: Outlook did not answer"] if SHOW_ERRORS else [], "last_counts": None,
+                       "next_collect": iso(now + timedelta(minutes=12)), "notice": "Made-up notice from the server" if SHOW_ERRORS else "",
                        "version": "fixture", "fixture": True}}
 
 
@@ -219,6 +229,10 @@ class Handler(BaseHTTPRequestHandler):
                 OVERRIDES[item] = OVERRIDE_FOR[action]
             elif action == "restore":
                 OVERRIDES.pop(item, None)
+            elif action == "promote":
+                if item not in {c["id"] for c in load()["info"]}:
+                    return self._json({"ok": False, "error": "only an info item can become a card"}, 400)
+                PROMOTED.add(item)
             elif action == "notime":
                 NO_TIME.add(item)
         if path == "/api/start":

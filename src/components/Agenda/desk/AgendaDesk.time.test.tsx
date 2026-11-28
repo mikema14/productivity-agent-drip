@@ -144,12 +144,66 @@ describe('AgendaDesk: Log time (M5)', () => {
     expect(screen.getByRole('button', { name: 'Log 45 min to 704212' })).toBeEnabled();
   });
 
-  it('0 is No time: one click line and one /api/act notime, the card leaves; nothing goes to /api/time', async () => {
+  it('0 is No time but needs a second press: the first shows the hint and sends nothing, the second within 2 s sends one /api/act notime; the button stays one click', async () => {
     const { user, srv } = await openLog();
+    await user.keyboard('0');
+    await settle();
+    expect(screen.getByText('Press 0 again for No time')).toBeInTheDocument();
+    expect(srv.posts).toEqual([]);
     await user.keyboard('0');
     await settle();
     expect(srv.writes()).toEqual([{ path: '/api/act', body: { id: 9020, action: 'notime' } }]);
     expect(srv.clicks()).toEqual([{ id: 9020, what: 'No time' }]);
+    expect(srv.of('/api/time')).toHaveLength(0);
+  });
+
+  it('the first 0 expires after 2 s: a later 0 only arms again', async () => {
+    const { user, srv } = await openLog();
+    await user.keyboard('0');
+    await act(async () => { await new Promise(r => setTimeout(r, 2100)); });
+    expect(screen.queryByText('Press 0 again for No time')).toBeNull();
+    await user.keyboard('0');
+    expect(srv.posts).toEqual([]);
+    expect(screen.getByText('Press 0 again for No time')).toBeInTheDocument();
+  });
+
+  it('the No time button is one click', async () => {
+    const { user, srv } = await openLog();
+    await user.click(screen.getByRole('button', { name: 'No time' }));
+    await settle();
+    expect(srv.writes()).toEqual([{ path: '/api/act', body: { id: 9020, action: 'notime' } }]);
+  });
+
+  it('narrow window: on the list alone 0 0, 2 and Enter send nothing; with the detail on screen 2 + Enter sends one /api/time', async () => {
+    const style = document.createElement('style');
+    style.textContent = ".ad-app[data-pane='list'] .ad-detail { display: none; }";
+    try {
+      const { user, srv } = await openLog();
+      document.head.appendChild(style);
+      await user.keyboard('00');
+      await user.keyboard('2');
+      await user.keyboard('{Enter}');
+      await settle();
+      expect(srv.writes()).toEqual([]);
+      await user.click(document.querySelector('.ad-row[data-card-id="9020"]') as HTMLElement);
+      await user.keyboard('2');
+      await user.keyboard('{Enter}');
+      await settle();
+      expect(srv.of('/api/time')).toEqual([{ id: 9020, minutes: 45 }]);
+    } finally { style.remove(); }
+  });
+
+  it('G R on a Logged row opens Review and logs that row\'s id like the button; fresh rows read "just now", never "now ago"', async () => {
+    const onReview = vi.fn();
+    const { user, srv } = await openLog({}, onReview);
+    const row = screen.getByText(/Comment posted on the Acme task/, { selector: '.ad-row *' });
+    await user.click(row);
+    const loggedId = useAgendaStore.getState().selectedId;
+    expect(document.body.textContent).not.toMatch(/now ago/);
+    await user.keyboard('gr');
+    expect(onReview).toHaveBeenCalledTimes(1);
+    expect(srv.clicks().at(-1)).toEqual({ id: loggedId, what: 'Open Review' });
+    expect(loggedId).not.toBeNull();
   });
 
   it('a refused time shows the server reason and keeps the choice; nothing is cleared', async () => {

@@ -125,6 +125,20 @@ class FixtureServer(unittest.TestCase):
         self.assertFalse(m["ok"]); self.assertIn("company rule", m["reason"])
         fs.DRAFT_EDITS.clear()
 
+    def test_promote_moves_info_to_cards_and_only_info(self):
+        before = self.get("/api/now")
+        self.assertIn(9030, [c["id"] for c in before["info"]])
+        code, r = self.post("/api/act", {"id": 9030, "action": "promote"})
+        self.assertTrue(r["ok"])
+        after = self.get("/api/now")
+        self.assertNotIn(9030, [c["id"] for c in after["info"]])
+        moved = [c for c in after["cards"] if c["id"] == 9030]
+        self.assertEqual([c["state"] for c in moved], ["new"])
+        self.assertEqual(after["counts"]["waiting"], before["counts"]["waiting"] + 1)
+        code, r = self.post("/api/act", {"id": 9001, "action": "promote"})  # a card is not an info item
+        self.assertEqual(code, 400)
+        fs.PROMOTED.clear()
+
     def test_refuses_real_port(self):
         old = fs.PORT
         fs.PORT = 8766

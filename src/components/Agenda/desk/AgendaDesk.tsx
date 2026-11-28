@@ -13,6 +13,8 @@ import { KEY_LENGTH, canLog } from './deskTime';
 import { logClick } from './agendaApi';
 import { canApprove, hasOpenDraft, isQuestion } from './deskLogic';
 import { useDeskActions } from './useDeskActions';
+import StepRulesPanel from './StepRulesPanel';
+import { useWindowFocus } from '../../../hooks/useWindowFocus';
 
 interface Props {
   /** Switch to the classic page (the iframe). */
@@ -29,6 +31,10 @@ interface Props {
 export default function AgendaDesk({ onClassic, onReview }: Props) {
   const now = useAgendaStore(s => s.now);
   const error = useAgendaStore(s => s.error);
+  const rules = useAgendaStore(s => s.rules);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  // key hints are only honest while the window has keyboard focus (look rule 6)
+  const focused = useWindowFocus();
   const view = useAgendaStore(s => s.view);
   const search = useAgendaStore(s => s.search);
   const selectedId = useAgendaStore(s => s.selectedId);
@@ -93,6 +99,10 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
   }, [onReview]);
 
   const rootRef = useRef<HTMLDivElement>(null);
+  // No time by key (no Undo, the server closes the card for good): the first 0 arms it for 2 s, the second 0 sends it
+  const [armedZero, setArmedZero] = useState<number | null>(null);
+  const armTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (armTimer.current) clearTimeout(armTimer.current); }, []);
   const detailVisible = () => { const d = rootRef.current?.querySelector('.ad-detail'); return !!d && getComputedStyle(d).display !== 'none'; };
   const paneRef = useRef(pane);
   paneRef.current = pane;
@@ -102,14 +112,26 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
     search: () => { searchRef.current?.focus(); searchRef.current?.select(); },
     refresh: () => { if (!useAgendaStore.getState().now?.server?.collecting) void actions.collect(); },
     idea: () => ideaRef.current?.focus(),
-    review: view === 'log' ? () => openReview(logCard?.id ?? null) : undefined,
+    review: view === 'log' ? () => openReview(logCard?.id ?? (item?.kind === 'logged' ? item.id : null)) : undefined,
     card: {
       length: logCard ? n => {
+        if (!detailVisible()) return;
         actions.setTime(logCard.id, { len: KEY_LENGTH[n] });
         if (n === 4) setTimeout(() => rootRef.current?.querySelector<HTMLInputElement>('[data-time-custom]')?.focus(), 0);
       } : undefined,
-      noTime: logCard ? () => void actions.act(logCard, 'notime') : undefined,
-      log: logCard && draft && canLog(logCard, draft) ? () => void actions.logTime(logCard) : undefined,
+      noTime: logCard ? () => {
+        if (!detailVisible()) return;
+        if (armedZero === logCard.id) {
+          if (armTimer.current) clearTimeout(armTimer.current);
+          setArmedZero(null);
+          void actions.act(logCard, 'notime');
+          return;
+        }
+        setArmedZero(logCard.id);
+        if (armTimer.current) clearTimeout(armTimer.current);
+        armTimer.current = setTimeout(() => setArmedZero(null), 2000);
+      } : undefined,
+      log: logCard && draft && canLog(logCard, draft) ? () => { if (detailVisible()) void actions.logTime(logCard); } : undefined,
       run: btn.run && card ? () => void actions.openLaunch(card, false) : stuck && live ? () => void actions.openLaunch(live, false, LABEL.tryAgain) : undefined,
       other: btn.other && card ? () => void actions.openLaunch(card, true) : undefined,
       seen: btn.seen && card ? () => void actions.act(card, 'seen') : undefined,
@@ -131,14 +153,14 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
 
   return (
     <div
-      className="agenda-desk"
+      className={`agenda-desk${focused ? '' : ' ad-nohints'}`}
       ref={rootRef}
       data-testid="agenda-desk"
       // a mouse click leaves no focus on a button (keys would stop); a keyboard press keeps it
       onClick={e => { const b = (e.target as HTMLElement).closest('button'); if (b && e.detail > 0) b.blur(); }}
     >
       <div className="ad-app" data-pane={pane}>
-        <ViewsNav now={now} view={view} error={error} onView={showView} onClassic={onClassic} onRefresh={() => void actions.collect()} onFeedback={() => actions.openFeedback(null)} />
+        <ViewsNav now={now} view={view} error={error} onView={showView} onClassic={onClassic} onRefresh={() => void actions.collect()} onFeedback={() => actions.openFeedback(null)} rules={rules} onRules={() => { void logClick(null, LABEL.stepRules); setRulesOpen(true); }} />
         <CardList
           ref={searchRef}
           view={view}
@@ -184,6 +206,7 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
             setTime: actions.setTime,
             onLog: c => void actions.logTime(c),
             onReview: openReview,
+            noTimeArmed: armedZero,
           }}
         />
       </div>
@@ -197,6 +220,7 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
           onRun={(text, folder) => void actions.startRun(text, folder)}
         />
       ) : null}
+      {rulesOpen && rules ? <StepRulesPanel rules={rules} onClose={() => setRulesOpen(false)} /> : null}
       <Toast toast={actions.toast} onUndo={id => void actions.undo(id)} onReview={() => openReview(null)} />
     </div>
   );

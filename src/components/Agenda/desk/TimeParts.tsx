@@ -140,6 +140,7 @@ export function DetailLogTime({ card, actions }: { card: AgendaCard; actions: De
         {card.session_id ? <button type="button" className="ad-btn ghost" onClick={() => actions.onChat(card)}>{LABEL.openChat}</button> : null}
         <button type="button" className="ad-btn ghost" data-key="G R" onClick={() => actions.onReview(card.id)}>{LABEL.openReview}</button>
       </div>
+      {actions.noTimeArmed === card.id ? <p className="ad-sub" role="status">Press 0 again for No time</p> : null}
       {hint ? <p className="ad-sub" role="status">{hint}</p> : null}
     </>
   );

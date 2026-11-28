@@ -1,5 +1,5 @@
 import type { AgendaCard, AgendaLogged } from './agendaApi';
-import { SOURCE_LABEL, SOURCE_LETTER, ageText, lastTimeText, messageText } from './deskLogic';
+import { SOURCE_LABEL, SOURCE_LETTER, agoText, lastTimeText, messageText } from './deskLogic';
 import { ACT, LABEL, newCardButtons } from './deskActions';
 import type { DetailActions } from './CardDetail';
 
@@ -13,7 +13,7 @@ export function Message({ card }: { card: AgendaCard }) {
       <div className="ad-who">
         <span className={`ad-src ${card.source}`}>{SOURCE_LETTER[card.source]}</span>
         {card.who ? <b style={{ color: 'var(--b-fg)', fontWeight: 500 }}>{card.who}</b> : null}
-        <span>{SOURCE_LABEL[card.source]}{card.created_at ? ` · ${ageText(card.created_at)} ago` : ''}</span>
+        <span>{SOURCE_LABEL[card.source]}{card.created_at ? ` · ${agoText(card.created_at)}` : ''}</span>
       </div>
       {text}
     </div>
@@ -59,11 +59,20 @@ export function DetailNew({ card, actions }: { card: AgendaCard; actions: Detail
   );
 }
 
+/** A "For info" item (B13): it needs nothing from you; "To card" turns it into a card in Waiting on you (the server's `promote`). */
+export function DetailInfo({ card, actions }: { card: AgendaCard; actions: DetailActions }) {
+  return (
+    <div className="ad-acts">
+      <button type="button" className="ad-btn" disabled={actions.busy} title="Make it a card in Waiting on you" onClick={() => actions.onAct(card, 'promote')}>{LABEL.toCard}</button>
+    </div>
+  );
+}
+
 export function DetailLogged({ logged, onReview }: { logged: AgendaLogged; onReview: (id: number) => void }) {
   return (
     <>
       <div className="ad-note" style={{ color: 'var(--b-gr)' }}>Logged{logged.minutes ? ` ${logged.minutes} min` : ''} to Review in Drip. Nothing went to Easy8.</div>
-      <p className="ad-sub">{logged.task ? `Task ${logged.task} · ` : ''}{ageText(logged.at)} ago</p>
+      <p className="ad-sub">{logged.task ? `Task ${logged.task} · ` : ''}{agoText(logged.at)}</p>
       <div className="ad-acts"><button type="button" className="ad-btn ghost" data-key="G R" onClick={() => onReview(logged.id)}>{LABEL.openReview}</button></div>
     </>
   );
