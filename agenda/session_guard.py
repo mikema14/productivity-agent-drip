@@ -7,6 +7,7 @@ Prints Claude Code's hook JSON; a refusal reaches the session as the reason, so 
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -43,7 +44,7 @@ def decide(tool: str, args: dict, cwd: str | None = None) -> str | None:
                 return f"Command refused ({why})."
         bad = script_with_http(cmd, cwd)
         if bad:
-            return f"Command refused (the script {bad} contains http; python/node scripts that reach the web are not allowed)."
+            return f"Command refused (the script {bad} contains http; scripts that reach the web are not allowed)."
         return None
     if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit", "Read", "Grep", "Glob"):
         path = str(args.get("file_path") or args.get("notebook_path") or args.get("path") or "")
@@ -60,31 +61,68 @@ def decide(tool: str, args: dict, cwd: str | None = None) -> str | None:
     return None
 
 
-def script_with_http(cmd: str, cwd: str | None) -> str | None:
-    """kontrola-6: `python3 file.py` / `node file.js` where the file (relative to the session's folder) holds http:
-    a script the session wrote itself could send around the other rules. Returns the file name, or None."""
+SHELLS = r"(?:python[0-9.]*|node|sh|bash|zsh|dash|ksh)"
+
+
+def script_with_http(cmd: str, cwd: str | None, depth: int = 0) -> str | None:
+    """kontrola-6: `python3 f.py` / `node f.js` / `sh f.sh` / `bash f.sh` / `zsh f.sh` / `source f.sh` / `./f.sh` where the
+    file holds http (a script the session wrote itself could send around the other rules). Paths are resolved after a
+    `cd` in the same command, and the string of `sh -c '…'` / `bash -c '…'` is checked the same way. Returns the file
+    name, or None."""
     import shlex
+    if depth > 3:
+        return None
     try:
-        tokens = shlex.split(cmd.replace(";", " ; ").replace("&&", " && ").replace("|", " | "), posix=True)
+        lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        tokens = list(lex)
     except ValueError:
         return None
     base = Path(cwd or ".")
-    for i, tok in enumerate(tokens):
-        if not re.fullmatch(r"(?:.*/)?(?:python[0-9.]*|node)", tok):
+    start = True  # first word of a command
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        i += 1
+        if tok and set(tok) <= set(";&|()"):
+            start = True
             continue
-        for arg in tokens[i + 1:]:
-            if arg in (";", "&&", "|"):
+        if not start:
+            continue
+        start = False
+        if tok == "cd":
+            if i < len(tokens) and not tokens[i].startswith("-") and not set(tokens[i]) <= set(";&|()"):
+                d = Path(os.path.expandvars(tokens[i])).expanduser()
+                base = d if d.is_absolute() else base / d
+            continue
+        if re.fullmatch(r"(?:.*/)?" + SHELLS, tok) or tok in ("source", "."):
+            interp = True
+        elif "/" in tok:  # ./script.sh run directly
+            interp, args = False, [tok]
+        else:
+            continue
+        if interp:
+            args = []
+            while i < len(tokens) and not (tokens[i] and set(tokens[i]) <= set(";&|()")):
+                args.append(tokens[i])
+                i += 1
+        for n, arg in enumerate(args):
+            if re.fullmatch(r"-[a-zA-Z]*c", arg) and n + 1 < len(args):  # sh -c '…', bash -lc '…'
+                bad = script_with_http(args[n + 1], str(base), depth + 1)
+                if bad:
+                    return bad
                 break
             if arg.startswith("-"):
                 continue
-            f = Path(arg).expanduser()
-            f = f if f.is_absolute() else base / f
-            try:
-                if f.is_file() and f.stat().st_size < 2_000_000 and \
-                        re.search(r"https?:|https?\b", f.read_text(encoding="utf-8", errors="replace"), re.I):
-                    return f.name
-            except OSError:
-                pass
+            f = Path(os.path.expandvars(arg)).expanduser()
+            for root in dict.fromkeys([base, Path(cwd or ".")]):  # after the cd, and (to be safe) the start folder
+                g = f if f.is_absolute() else root / f
+                try:
+                    if g.is_file() and g.stat().st_size < 2_000_000 and \
+                            re.search(r"https?:|https?\b", g.read_text(encoding="utf-8", errors="replace"), re.I):
+                        return g.name
+                except OSError:
+                    pass
             break
     return None
 

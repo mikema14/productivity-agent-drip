@@ -1082,6 +1082,13 @@ def prompt_diff(orig: str, text: str) -> str:
     return "\n".join(d)[:4000]
 
 
+def step_part(text: str) -> str:
+    """The step's own prompt inside the launch preview text ("Step: …" up to the blank line); the whole text if the
+    preview has no such line. For "Other step" only this is kept as Marek's example (kontrola-6)."""
+    m = re.search(r"^Step: (.*?)(?:\n[ \t]*\n|\Z)", text or "", re.M | re.S)
+    return m.group(1).strip() if m else (text or "").strip()
+
+
 def record_score(conn, item, how: str, chose: str | None = None, orig: str = "", text: str = "") -> dict | None:
     """R58: one score per card, on Marek's first decision about the step agent's suggestion. +1 = Spustit with the
     suggested step and an unchanged prompt, or „nothing, seen“ the agent suggested; -1 = Jiný krok, an edited prompt,
@@ -1103,7 +1110,8 @@ def record_score(conn, item, how: str, chose: str | None = None, orig: str = "",
     if score < 0:
         detail["chose"] = chose
         if how in ("edited", "alt") and text:
-            detail["prompt_diff"] = prompt_diff(orig if how == "edited" else step.get("prompt") or "", text)
+            detail["prompt_diff"] = prompt_diff(orig, text) if how == "edited" else \
+                prompt_diff(step.get("prompt") or "", step_part(text))
     add_event(conn, item["id"], item["state"], item["state"], detail, kind="score")
     return detail
 

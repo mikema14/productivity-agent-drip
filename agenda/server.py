@@ -598,6 +598,20 @@ def fixed_rules(card: dict) -> str:
     return "\n".join(lines)
 
 
+SKILL_IN_STEP = re.compile(r"(?<![\w/.:-])(/[a-z][\w-]*(?::[\w.-]+)?)(?![\w:./-])")
+
+
+def skill_line(text: str) -> str:
+    """Item 3 (kontrola-6): Marek may write words before a skill command in the step ("please /inbox …"); the
+    session then skips the skill. Say explicitly which command to run first. "" when the step starts with it or
+    holds none."""
+    step = dv.step_part(text)
+    m = SKILL_IN_STEP.search(step)
+    if not m or step.lstrip().startswith(m.group(1)):
+        return ""
+    return f"Run the skill command {m.group(1)} first (with the Skill tool), then do the rest of the step."
+
+
 def session_prompt(card: dict, step_prompt: str, images: list[str] | None = None) -> str:
     return editable_prompt(card, step_prompt, images) + "\n\n" + fixed_rules(card)
 
@@ -741,7 +755,7 @@ def _start(item_id: int, custom: str | None, reply: bool = False, text: str | No
         return {"ok": False, "error": "Pick the project folder the session should run in."}
     step = card.get("suggested_step") or card.get("alt_step") or {}
     if (text or "").strip():
-        prompt = text.strip() + "\n\n" + fixed_rules(card)
+        prompt = text.strip() + "\n\n" + (skill_line(text) + "\n\n" if skill_line(text) else "") + fixed_rules(card)
         label = " ".join(str(label or "Krok").split())[:40]
     else:
         step_prompt = (custom or "").strip() or step.get("prompt")

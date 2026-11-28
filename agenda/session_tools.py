@@ -57,18 +57,25 @@ ALLOW_BACK = [
     "mcp__claude_ai_n8n__expand_instance_activity",
 ]
 
+# kontrola-6: the Agenda data folder (~/Library/Application Support/drip/agenda/: server key, config, log), Drip's
+# database, and any wildcard that could reach them (`.serv*`, `Support/d*`, `Library/App*`, `productiv*`, `*.db`).
+DATA_RX = (r"\.serv|\.server-key|productivity\.db|productiv[\w.-]*[*?\[]|[*?\[][\w.*?-]*\.db\b|"
+           r"support[\\ ]*/+(?:drip\b|[\w.-]*[*?\[])|library/+[^/\s]*[*?\[]|application[^/\s]*[*?\[]|"
+           r"\bsupp[\w]*[*?\[]|(?<![-\w])drip[\\ ]*/+agenda|agenda[\\ ]*/+[.*?\[]")
+
 # Files with keys a script could use to send around the guard (kontrola-5: `python3 -c` / `node -e` / `curl -K`):
 # (why, regex on a path). Read, Grep, Glob, Write and Edit refuse them; the shell refuses them too (BASH_DENY).
 # Drip's own draft/act command keeps working: it is let through before these rules (session_guard.own_report).
 SECRET_FILES = [
     ("files with tool keys (Easy8 CLI, gh, Raycast, n8n CLI)",
      r"\.config/(?:easy8|gh|raycast)\b|/\.easy8|~/\.easy8|\beasy8/config\.ya?ml|\bgh/hosts\.yml|\.n8n-cli\b"),
-    ("Drip's key and database", r"\.server-key|productivity\.db|Application[\\ ]+Support/drip\b"),
+    ("Drip's data folder, key and database (wildcards included)", DATA_RX),
 ]
 
 # Shell commands a session may not run: (why, regex on the whole command).
 BASH_DENY = [
     SECRET_FILES[0],
+    SECRET_FILES[1],
     ("script that sends over HTTP", r"\b(?:python[0-9.]*|node)\b[^|;&]*?\s(?:-c|-e|--eval|-p|--print)\b[\s\S]*?https?"),
     # kontrola-6: python/node fed from a heredoc or here-string (`python3 - <<EOF … http … EOF`, also when a file is
     # written and run in one command) or from a pipe; a script file that holds http is refused in session_guard.py
@@ -86,7 +93,6 @@ BASH_DENY = [
     ("Approve and time are only Marek's clicks", r"drip_v2\.py['\"]?\s+(approve|time|ingest|init|lock|suggest|idea)\b"),
     ("time goes only through Review in Drip", r"drip_log\.py|drip_plan\.py"),
     ("Drip's key and code", r"\.server-key|DRIP_V2_SERVER_KEY|server\.py|session_guard\.py|session_tools\.py|Drip\.app"),
-    ("Drip's database only through draft/act", r"productivity\.db(?!['\"]?\s+--item)"),
     ("mail and messages from the Mac", r"\bosascript\b|\bsendmail\b|\bmail\s+-s\b"),
     ("git push and posts", r"\bgit\s+push\b|\bgh\s+(pr|issue|api)\b[^|;&]*(create|comment|merge|-X|--method)|\bglab\b"),
 ]
