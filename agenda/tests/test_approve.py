@@ -31,8 +31,9 @@ class Approve(unittest.TestCase):
                   "VALUES (1, 'easy8:704221:x', 'easy8', 'new', 'Test', 704221, 'x', 'x')")
         c.commit(); c.close()
 
-    def run_cli(self, *args):
-        p = subprocess.run([sys.executable, str(DRIP_V2), *args], capture_output=True, text=True, env=self.env)
+    def run_cli(self, *args, **extra):
+        p = subprocess.run([sys.executable, str(DRIP_V2), *args], capture_output=True, text=True,
+                           env={**self.env, **extra})
         return json.loads(p.stdout)
 
     def draft(self, text):
@@ -50,6 +51,37 @@ class Approve(unittest.TestCase):
         again = self.run_cli("approve", "--item", "1", "--draft-hash", h)
         self.assertTrue(again["ok"], again)
         self.assertEqual(self.posts(), 1)
+
+    def test_rich_markdown_draft_is_found(self):
+        # Easy8 renders links, numbered lists and code as HTML (#704237, 28 Nov): still the same comment
+        h = self.draft("Dobrý den,\n\npodívejte se na [návod](https://example.com/n8n):\n\n1. otevřete **Executions**\n"
+                       "2. klikněte na `Retry with currently saved workflow`\n\n- duplicity nehrozí\n")
+        out = self.run_cli("approve", "--item", "1", "--draft-hash", h)
+        self.assertEqual(out["state"], "approved", out)
+        self.assertEqual(self.posts(), 1)
+
+    def test_concurrent_marek_comment_is_not_the_draft(self):
+        # the post fails while Marek writes another comment into the same task: the card must not say approved
+        h = self.draft("Dear Marcos,\n\n**How the workflow is started**\n\n- Automatically.\n")
+        out = self.run_cli("approve", "--item", "1", "--draft-hash", h, FAKE_EASY8_FAIL_POSTS="1")
+        self.assertNotEqual(out["state"], "approved", out)
+        self.assertEqual(self.posts(), 0)
+        # the retry posts the draft once, recognises it, and a third click adds nothing
+        out = self.run_cli("approve", "--item", "1", "--draft-hash", h, FAKE_EASY8_FAIL_POSTS="1")
+        self.assertEqual(out["state"], "approved", out)
+        again = self.run_cli("approve", "--item", "1", "--draft-hash", h, FAKE_EASY8_FAIL_POSTS="1")
+        self.assertTrue(again["ok"], again)
+        self.assertEqual(self.posts(), 1)
+
+    def test_same_comment_unit(self):
+        sys.path.insert(0, str(HERE.parent))
+        import drip_v2 as d
+        md = "Test **formátu** a [odkazu](https://example.com):\n\n1. první\n2. druhý\n\n- odrážka s `kódem`\n"
+        easy8 = ('<p>Test <strong>formátu</strong> a <a href="https://example.com">odkazu</a>:</p>\n<ol>\n<li>první</li>\n'
+                 '<li>druhý</li>\n</ol>\n<ul>\n<li>odrážka s <code>kódem</code>\n</li>\n</ul>\n')  # real, #704237
+        self.assertTrue(d.same_comment(md, easy8))
+        self.assertFalse(d.same_comment(md, "<p>Ahoj Davide, ten export pošlu zítra ráno.</p>"))
+        self.assertFalse(d.same_comment(md, "<p>Test formátu a odkazu:</p>"))
 
     def test_draft_with_notes_for_marek_is_refused(self):
         for text in ("> **Pro Marka (smaž před odesláním):** doplň\n\nDear X", "Workflows start [? exact click path]"):

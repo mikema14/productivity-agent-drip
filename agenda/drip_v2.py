@@ -900,6 +900,41 @@ def _plain(html: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def _skeleton(text: str) -> str:
+    """Letters and digits only, lower case: what survives Markdown -> Easy8 HTML unchanged."""
+    return re.sub(r"[\W_]+", "", text or "").lower()
+
+
+def md_skeleton(md: str) -> str:
+    """The draft (Markdown) reduced to what Easy8 shows as text: no link targets, list numbers, fences, marker."""
+    t = re.sub(r"<!--.*?-->", " ", md or "", flags=re.S)
+    t = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", t)                 # images
+    t = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", t)             # [text](url) -> text
+    t = re.sub(r"^\s*```.*$", " ", t, flags=re.M)              # code fences (with a language tag)
+    t = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", " ", t, flags=re.M)  # list markers ("1." is not shown as text)
+    return _skeleton(t)
+
+
+def html_skeleton(notes: str) -> str:
+    t = re.sub(r"<!--.*?-->", " ", notes or "", flags=re.S)
+    return _skeleton(html.unescape(re.sub(r"<[^>]+>", " ", t)))
+
+
+def same_comment(draft_md: str, journal_notes: str) -> bool:
+    """True when an Easy8 journal shows the draft: equal text after normalising Markdown vs Easy8's HTML.
+
+    A small tolerance (Easy8 may render a mention or an autolink a little differently) keeps a formatted draft
+    recognisable; an unrelated comment is far below it.
+    """
+    a, b = md_skeleton(draft_md), html_skeleton(journal_notes)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    from difflib import SequenceMatcher
+    return min(len(a), len(b)) / max(len(a), len(b)) >= 0.9 and SequenceMatcher(None, a, b).ratio() >= 0.92
+
+
 def approve_started(conn, item_id) -> str | None:
     """When the first approval of the current draft started (a retry must still find the earlier post)."""
     item = get_item(conn, item_id)
@@ -919,13 +954,14 @@ def read_back(issue_id: int, marker: str, draft_text: str | None = None, since: 
     """How many journals carry this approval, plus the issue's current assignee and status ids.
 
     Easy8 strips HTML comments from notes, so the hidden marker does not survive posting. A journal also
-    counts when its text equals the draft and it was written after the approval started (2 min clock slack).
+    counts when it is new (not in `known`, written after the approval started, 2 min clock slack), written by
+    Marek, and shows the draft's text (Markdown vs Easy8 HTML normalised). Another comment Marek writes at the
+    same time does not count (kontrola-3, 5a); the CLI's update response does not name the journal.
     """
     code, data, err = easy8_call(["issue", "show", "-id", str(issue_id), "-include", "journals", "-json"])
     if code != 0 or data is None or data.get("ok") is False:
         raise Fail(f"read-back failed: {err or data}", 3)
     issue, journals = unwrap_issue(data)
-    want = _plain(draft_text) if draft_text else None
     start = parse_time(since) if since else None
     floor = start - timedelta(minutes=2) if start else None
 
@@ -933,14 +969,15 @@ def read_back(issue_id: int, marker: str, draft_text: str | None = None, since: 
         notes = j.get("notes") or ""
         if f"drip:{marker}" in notes:
             return True
-        if not want or floor is None or not j.get("created_on"):
+        if not draft_text or floor is None or not j.get("created_on"):
             return False
         made = parse_time(j["created_on"])
         if made is None or made < floor:
             return False
-        if known is not None:  # every journal Marek wrote with text since the approval started, not seen before it
-            return j.get("id") not in known and (j.get("user") or {}).get("id") == MAREK_ID and bool(notes.strip())
-        return _plain(notes) == want
+        if known is not None and j.get("id") in known:
+            return False
+        author = (j.get("user") or {}).get("id", j.get("author_id"))
+        return author is not None and int(author) == MAREK_ID and same_comment(draft_text, notes)
 
     n = sum(1 for j in journals if ours(j))
     return n, {"assignee_id": (issue.get("assigned_to") or {}).get("id"),

@@ -433,14 +433,19 @@ def open_chat(item_id: int) -> dict:
     if card["state"] == "running":
         return {"ok": False, "error": "Session ještě pracuje. Chat půjde otevřít, až předá výsledek (obvykle do 30 s)."}
     short = sid[3:]
-    row = next((r for r in agents() if r.get("id") == short), None)
+    rows = agents(force=True)
+    row = next((r for r in rows if r.get("id") == short), None)
     if not row:
         return {"ok": False, "error": "Session už v seznamu není."}
+    # Once opened, the Claude app runs the conversation as its own "interactive" row with the same sessionId
+    # (claude agents, 28 Nov: cbfe7162 stopped + interactive pid 22237). A second click only brings it up:
+    # nothing is stopped there, Marek may be typing in it.
+    in_app = any(r.get("kind") == "interactive" and r.get("sessionId") == row.get("sessionId") for r in rows)
     # A live background session can't be opened elsewhere: stop it first (its conversation is kept and
     # continues in the Claude app). Marek asked to open it, so an unfinished turn there is his call.
     # A "done" session can still be alive and idle (28 Nov: "That session is running in the background"), so
     # stop anything not stopped and wait until the list says so.
-    if row.get("state") not in ("failed", "stopped"):
+    if not in_app and row.get("state") not in ("failed", "stopped"):
         subprocess.run([CLAUDE, "stop", short], capture_output=True, text=True, timeout=30, env=env())
         for _ in range(20):
             time.sleep(0.5)
