@@ -27,6 +27,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import unicodedata
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -330,6 +331,10 @@ def fill(step: dict | None, ev: dict) -> dict | None:
     return out
 
 
+MAIL_STEP = {"label": "odpověď", "prompt": "Navrhni odpověď pro {who} na mail „{title}“: {text}",
+             "rule": "mail", "why": "Mail od člověka, žádné pravidlo nesedí: odpověď"}
+
+
 def suggest_step(ev: dict, folder: str | None, cfg: dict) -> tuple[dict | None, dict]:
     """Suggested step by trigger type (test-odhadu-kroku-delky, method B). No rule fits -> None.
     If the step-rules file exists, its first matching rule wins instead of the built-in rules."""
@@ -340,7 +345,12 @@ def suggest_step(ev: dict, folder: str | None, cfg: dict) -> tuple[dict | None, 
     if rules is not None:
         for r in rules:
             if rule_matches(r.get("when") or {}, ev, folder):
-                return fill(r.get("step"), ev), fill(r.get("alt"), ev) or alt
+                step = fill(r.get("step"), ev)
+                if step:  # the launch preview names the rule that chose the step (R47)
+                    step.update(rule=r.get("id"), why=r.get("why"))
+                return step, fill(r.get("alt"), ev) or alt
+        if ev["source"] == "mail":  # mail no rule fits: a reply, which Schválit turns into an Outlook draft (R46)
+            return fill(MAIL_STEP, ev), alt
         return None, alt
     step = None
     if ev.get("routine_skill"):
@@ -397,13 +407,45 @@ def scan_folders(root: Path) -> dict:
         if conn_block["billable"] is not None:
             billable[dirpath] = conn_block["billable"]
     return {"root": str(root), "scanned_at": iso(now_utc()), "issues": issues, "projects": projects,
-            "billable": billable}
+            "billable": billable, "folders": project_folders(root)}
+
+
+# Category levels hold no project (Claude workplace/CLAUDE.md "Structure"); a session never runs there (R48).
+CATEGORY_DIRS = {"", "Consulting", "Consulting/Clients", "Consulting/Clients/Presales", "Consulting/Internal"}
+
+
+def project_folders(root: Path) -> list[str]:
+    """Every project folder under Work/ = a folder with its own CLAUDE.md, minus Work/ and the category levels."""
+    out = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith("."))
+        rel = os.path.relpath(dirpath, root)
+        if "CLAUDE.md" in filenames and (rel if rel != "." else "") not in CATEGORY_DIRS:
+            out.append(dirpath)
+    return out
+
+
+def _words(text: str) -> str:
+    t = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower()
+    return " " + re.sub(r"[^a-z0-9]+", " ", t).strip() + " "
+
+
+def client_by_name(fmap: dict, hay: str) -> str | None:
+    """A client or presales folder whose name appears as whole words in the project, title or sender domain."""
+    words = _words(hay)
+    for f in fmap.get("folders") or []:
+        if "/Consulting/Clients/" not in f + "/":
+            continue
+        key = _words(Path(f).name).strip()
+        if len(key.replace(" ", "")) >= 3 and f" {key} " in words:
+            return f
+    return None
 
 
 def folder_map(conn, force: bool = False) -> dict:
     root = work_root()
     cached = meta_get(conn, "folders")
-    if cached and not force and cached.get("root") == str(root):
+    if cached and not force and cached.get("root") == str(root) and "folders" in cached:
         age = now_utc() - parse_time(cached["scanned_at"])
         if age < timedelta(minutes=FOLDER_CACHE_MIN):
             return cached
@@ -413,12 +455,19 @@ def folder_map(conn, force: bool = False) -> dict:
 
 
 def resolve_folder(fmap: dict, ev: dict, cfg: dict) -> str | None:
+    """The project folder a session for this event runs in (R48: folders by type of work). None = Marek picks one
+    in the launch preview; never Work/ itself."""
     for i in (ev.get("issue_id"), ev.get("parent_id"), *ev.get("linked_issue_ids", [])):
         if i and str(i) in fmap["issues"]:
             return fmap["issues"][str(i)]
     pid = ev.get("project_id")
     if pid and str(pid) in fmap["projects"]:
         return fmap["projects"][str(pid)]
+    if ev.get("test_task"):  # made-up test tasks run in Work/Drip, not in Work/ (R48)
+        return str(Path(fmap["root"]) / "Drip")
+    named = client_by_name(fmap, " ".join(str(ev.get(k) or "") for k in ("project_name", "title", "sender_domain")))
+    if named:
+        return named
     if ev["source"] == "internal" or (pid and pid in cfg.get("internal_project_ids", [])):
         return str(Path(fmap["root"]) / "Drip")
     return None
@@ -484,10 +533,12 @@ def easy8_events(raw: dict, cfg: dict, users: dict | None = None) -> list[dict]:
     parent = issue.get("parent_id") or (issue.get("parent") or {}).get("id")
     project = issue.get("project") or {}
     url = issue.get("html_url") or issue.get("url") or f"{EASY8_URL}{iid}"
+    prefix = cfg.get("test_task_prefix") or ""
+    test_task = bool(prefix) and str(issue.get("subject") or "").startswith(prefix)
     base = {"source": "easy8", "issue_id": iid, "parent_id": parent, "project_id": project.get("id"),
             "title": f"#{iid} {issue.get('subject', '')}".strip(), "thread_key": f"easy8:{iid}",
             "tracker": (issue.get("tracker") or {}).get("name"), "project_name": project.get("name"),
-            "issue_is_marek": assignee == MAREK_ID, "due_date": issue.get("due_date")}
+            "issue_is_marek": assignee == MAREK_ID, "due_date": issue.get("due_date"), "test_task": test_task}
     marek_times = [parse_time(j.get("created_on")) for j in journals
                    if journal_author(j, names)[0] == MAREK_ID]
     events = []
@@ -515,8 +566,6 @@ def easy8_events(raw: dict, cfg: dict, users: dict | None = None) -> list[dict]:
         window = timedelta(days=cfg.get("thread_days", 30))
         ev["marek_in_thread"] = any(t and at and t < at and at - t <= window for t in marek_times)
         events.append(ev)
-    prefix = cfg.get("test_task_prefix") or ""
-    test_task = bool(prefix) and str(issue.get("subject") or "").startswith(prefix)
     if not journals and assignee == MAREK_ID and ((issue.get("author") or {}).get("id") != MAREK_ID or test_task):
         at = parse_time(issue.get("created_on")) or now_utc()
         text = strip_html(issue.get("description"))

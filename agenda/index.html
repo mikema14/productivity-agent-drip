@@ -121,6 +121,21 @@ details.info[open] summary::after { transform: rotate(90deg); }
 .refresh { display: inline-flex; gap: 7px; align-items: center; }
 .refresh .spin { width: 12px; height: 12px; }
 .errline { color: var(--red); font-size: 12px; margin-top: 4px; }
+.preview { margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface-2); font-size: 13px; }
+.preview .lbl { color: var(--text-3); font-size: 11.5px; font-weight: 600; display: block; margin: 8px 0 3px; }
+.preview .lbl:first-child { margin-top: 0; }
+.preview textarea { margin-top: 0; min-height: 160px; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface); }
+.preview pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-2);
+  background: var(--surface); border-radius: 8px; padding: 8px 10px; max-height: 180px; overflow: auto; }
+.preview .kv { margin-top: 4px; color: var(--text-2); overflow-wrap: anywhere; }
+.preview .kv b { color: var(--text); font-weight: 600; }
+.preview select { font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 8px; padding: 5px 8px; max-width: 100%; }
+.rrow { padding: 9px 18px; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
+.rrow .rid { font-weight: 600; color: var(--text-2); margin-right: 6px; }
+.rrow .when { color: var(--text-2); }
+.rrow .alt { color: var(--text-3); font-size: 12px; }
+.chip.src-mail { background: var(--green-soft); color: var(--green); }
 </style>
 </head>
 <body>
@@ -139,7 +154,8 @@ details.info[open] summary::after { transform: rotate(90deg); }
 </div>
 <div class="toast" id="toast"></div>
 <script>
-const ui = { open: {}, busy: {}, infoOpen: false, vals: {}, inflight: {} };
+const ui = { open: {}, busy: {}, infoOpen: false, rulesOpen: false, vals: {}, inflight: {}, preview: {} };
+let rules = null;
 document.addEventListener('input', e => { if (e.target.id) ui.vals[e.target.id] = e.target.value; });   // per-card editors and busy flags
 let data = null, lastJson = '';
 
@@ -164,7 +180,7 @@ async function api(path, body) {
 
 const STATE = { new: 'nová', running: 'běží', waiting: 'čeká na tebe', approving: 'vkládá se', approve_failed: 'nevložilo se',
   stuck: 'zaseklo se', approved: 'vloženo do Easy8', done: 'hotovo', answered: 'odpověděl jsi' };
-const SRC = { easy8: 'Easy8', teams: 'Teams' };
+const SRC = { easy8: 'Easy8', teams: 'Teams', mail: 'Mail' };
 
 function cardHtml(c, kind) {
   const id = c.id, o = ui.open[id] || {}, busy = ui.busy[id];
@@ -182,10 +198,10 @@ function cardHtml(c, kind) {
   if (c.state === 'new') {
     h += step ? `<div class="step"><span class="lbl">Navržený krok</span><b>${esc(step.label)}</b></div>`
               : `<div class="step"><span class="lbl">Navržený krok</span>Žádný jistý krok. Napiš vlastní.</div>`;
-    if (o.custom) h += `<div class="inline"><input type="text" id="custom-${id}" placeholder="Co má session udělat… (Enter spustí)" onkeydown="if(event.key==='Enter')startCard(${id}, true)"><button class="primary" onclick="startCard(${id}, true)">Spustit</button></div>`;
-    h += `<div class="actions">
-      ${step ? `<button class="primary" ${busy ? 'disabled' : ''} onclick="startCard(${id})">${busy ? 'Spouštím…' : 'Spustit krok'}</button>` : ''}
-      <button onclick="toggle(${id}, 'custom')">Jiný krok</button>
+    if (ui.preview[id]) h += previewHtml(id);
+    else h += `<div class="actions">
+      ${step ? `<button class="primary" ${busy ? 'disabled' : ''} onclick="openPreview(${id})">${busy ? 'Připravuji…' : 'Spustit krok'}</button>` : ''}
+      <button ${busy ? 'disabled' : ''} onclick="openPreview(${id}, true)">Jiný krok</button>
       <span class="spacer"></span>
       <button class="ghost" onclick="act(${id}, 'snooze', 'Odloženo na zítra')">Odložit</button>
       <button class="ghost" onclick="act(${id}, 'dismiss', 'Skryto. Napiš zpětnou vazbu, ať se filtr doladí.')">Není pro mě</button></div>`;
@@ -216,8 +232,9 @@ function cardHtml(c, kind) {
         <div class="actions">${c.session_id ? `<button onclick="openChat(${id})">Otevřít chat</button>` : ''}<span class="spacer"></span><button class="ghost" onclick="act(${id}, 'dismiss', 'Skryto')">Ignorovat</button></div>`;
     }
   } else if (c.state === 'stuck') {
-    h += `<div class="reason">${esc(c.reason || 'Zaseklo se.')}</div>
-      <div class="actions"><button class="primary" ${busy ? 'disabled' : ''} onclick="startCard(${id})">${busy ? 'Spouštím…' : 'Zkusit znovu'}</button>${c.session_id ? `<button onclick="openChat(${id})">Otevřít chat</button>` : ''}
+    h += `<div class="reason">${esc(c.reason || 'Zaseklo se.')}</div>`;
+    if (ui.preview[id]) h += previewHtml(id);
+    else h += `<div class="actions"><button class="primary" ${busy ? 'disabled' : ''} onclick="openPreview(${id})">${busy ? 'Připravuji…' : 'Zkusit znovu'}</button>${c.session_id ? `<button onclick="openChat(${id})">Otevřít chat</button>` : ''}
       <span class="spacer"></span><button class="ghost" onclick="act(${id}, 'dismiss', 'Skryto')">Ignorovat</button></div>`;
   }
   if (kind === 'log') {
@@ -234,6 +251,53 @@ function cardHtml(c, kind) {
   }
   h += fbField(id);
   return h + '</div>';
+}
+// Launch preview (R47): the full prompt (editable), Drip's fixed rules, folder, skill and tools, before anything runs.
+function previewHtml(id) {
+  const p = ui.preview[id], busy = ui.busy[id], t = p.tools || {};
+  const folder = p.folder ? `<b>${esc(p.folder_label)}</b>`
+    : `<select id="pvf-${id}" onchange="pvFolder(${id})"><option value="">Vyber složku projektu…</option>${(p.folders || []).map(f =>
+        `<option value="${esc(f.path)}" ${ui.vals['pvf-' + id] === f.path ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select>`;
+  const skill = p.skill ? `<b>${esc(p.skill)}</b>` : 'žádný, session dostane jen text výše';
+  const rule = p.rule ? ` · pravidlo ${esc(p.rule)}${p.why ? ': ' + esc(p.why) : ''}` : '';
+  const ready = p.folder || ui.vals['pvf-' + id];
+  return `<div class="preview">
+    <span class="lbl">Zadání session: ${esc(p.label)} (můžeš upravit; Enter spustí, Shift+Enter nový řádek)</span>
+    <textarea id="pv-${id}" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();launch(${id})}">${esc(p.text)}</textarea>
+    <span class="lbl">Pravidla Dripu, přidají se za zadání vždy a beze změny</span><pre>${esc(p.rules)}</pre>
+    <div class="kv">Složka: ${folder}</div>
+    <div class="kv">Skill: ${skill}${rule}</div>
+    <div class="kv">Smí: ${(t.allow || []).map(g => `<b>${esc(g.label)}</b> (${esc(g.tools.join(', '))})`).join('; ')}</div>
+    <div class="kv">Nesmí: ${esc((t.deny || []).join(', '))}; cokoli dalšího session rovnou odmítne. Ven jde jen tvoje Schválit.</div>
+    <div class="actions"><button class="primary" id="pvgo-${id}" ${busy || !ready ? 'disabled' : ''} title="${ready ? '' : 'Nejdřív vyber složku projektu'}" onclick="launch(${id})">${busy ? 'Spouštím…' : 'Spustit'}</button>
+      <button class="ghost" onclick="closePreview(${id})">Zrušit</button></div></div>`;
+}
+async function openPreview(id, alt) {
+  document.activeElement?.blur();
+  await busyDo(id, async () => { const r = await api('/api/preview', { id, alt: !!alt });
+    if (r.ok) { ui.preview[id] = r; delete ui.vals[`pv-${id}`]; delete ui.vals[`pvf-${id}`]; } else toast(r.error || 'Náhled se nenačetl.', true); });
+  const el = document.getElementById(`pv-${id}`); if (el) { el.focus(); el.setSelectionRange(0, 0); el.scrollTop = 0; }
+}
+function closePreview(id) { delete ui.preview[id]; delete ui.vals[`pv-${id}`]; delete ui.vals[`pvf-${id}`]; lastJson = ''; render(); }
+function pvFolder(id) { const v = document.getElementById(`pvf-${id}`).value; ui.vals[`pvf-${id}`] = v; const b = document.getElementById(`pvgo-${id}`);
+  if (b) { b.disabled = !v; b.title = v ? '' : 'Nejdřív vyber složku projektu'; } }
+async function launch(id) {
+  const p = ui.preview[id]; if (!p) return;
+  const text = (document.getElementById(`pv-${id}`) || {}).value ?? p.text;
+  const folder = p.folder || ui.vals[`pvf-${id}`] || '';
+  if (!folder) return toast('Vyber složku projektu, ve které má session běžet.', true);
+  if (!text.trim()) return toast('Zadání je prázdné.', true);
+  document.activeElement?.blur();
+  await busyDo(id, async () => { const r = await api('/api/start', { id, text, folder, label: p.label });
+    if (r.ok) { closePreview(id); toast('Session běží na pozadí. Karta se sama přepne, až bude hotovo.'); } else toast(r.error || 'Nespustilo se.', true); });
+}
+function rulesHtml() {
+  if (!rules || !rules.ok) return '';
+  const st = s => s ? `${esc(s.label)}${s.skill ? ' (' + esc(s.skill) + ')' : s.kind_skills.length ? ' (skill v mapě: ' + esc(s.kind_skills.join(', ')) + ')' : ''}` : '';
+  return `<section><details class="info" ${ui.rulesOpen ? 'open' : ''} ontoggle="ui.rulesOpen=this.open"><summary>Pravidla kroků · ${rules.rules.length}</summary>
+    ${rules.rules.map(r => `<div class="rrow"><span class="rid">${esc(r.id)}</span><span class="when">${esc(r.when.join('; '))}</span> → <b>${st(r.step)}</b>
+      ${r.alt ? `<div class="alt">Jiný krok: ${st(r.alt)}</div>` : ''}</div>`).join('')}
+    <div class="rrow alt">Jen ke čtení, ze souboru ${esc(rules.file)}. Platí první pravidlo shora, které sedí.</div></details></section>`;
 }
 function fbField(id) {
   if (!(ui.open[id] || {}).fb) return id ? `<div class="actions" style="margin-top:6px"><button class="ghost" style="font-size:12px;padding:3px 8px" onclick="toggle(${id}, 'fb')">Zpětná vazba ke kartě</button></div>` : '';
@@ -271,6 +335,7 @@ function render() {
   if (info.length) h += `<section><details class="info" ${ui.infoOpen ? 'open' : ''} ontoggle="ui.infoOpen=this.open"><summary>Pro info · ${info.length}</summary>
     ${info.map(c => `<div class="irow" data-id="${c.id}"><span class="chip src-${esc(c.source)}">${esc(SRC[c.source] || c.source)}</span><span class="t" title="${esc(c.snippet)}">${esc(c.title)}</span>
       <span class="w">${esc(c.who || '')} · ${ago(c.created_at)}</span><button onclick="act(${c.id}, 'promote', 'Přesunuto mezi karty')">Na kartu</button></div>`).join('')}</details></section>`;
+  h += rulesHtml();
   document.getElementById('fbtop').innerHTML = fbField(0);
   document.getElementById('root').innerHTML = h;
   for (const [k, v] of Object.entries(ui.vals)) { const el = document.getElementById(k); if (el) el.value = v; }
@@ -292,13 +357,6 @@ function toggle(id, key) { ui.open[id] = { ...(ui.open[id] || {}), [key]: !(ui.o
 async function busyDo(id, fn) { if (ui.busy[id]) return; ui.busy[id] = true; render(); try { await fn(); } finally { delete ui.busy[id]; await load(true); showMoved(); } }
 function showMoved() { const id = ui.focus; if (!id) return; delete ui.focus; const el = document.querySelector(`.card[data-id="${id}"]`); if (!el) return;
   el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2200); }
-async function startCard(id, custom) {
-  const prompt = custom ? (document.getElementById(`custom-${id}`) || {}).value : undefined;
-  if (custom && !prompt?.trim()) return toast('Napiš, co má session udělat.', true);
-  document.activeElement?.blur();
-  await busyDo(id, async () => { const r = await api('/api/start', { id, prompt });
-    if (r.ok) { ui.open[id] = {}; delete ui.vals[`custom-${id}`]; toast('Session běží na pozadí. Karta se sama přepne, až bude hotovo.'); } else toast(r.error || 'Nespustilo se.', true); });
-}
 async function once(key, fn) { if (ui.inflight[key]) return; ui.inflight[key] = true; try { await fn(); } finally { delete ui.inflight[key]; } }
 async function act(id, action, msg) { return once('act' + id, async () => { const r = await api('/api/act', { id, action }); r.error ? toast(r.message || r.error, true) : toast(msg); await load(true); }); }
 async function approve(id, hash) {
@@ -339,6 +397,7 @@ document.addEventListener('click', e => {
   api('/api/click', { id, what: (t.textContent || t.getAttribute('aria-label') || t.tagName).trim().slice(0, 60) });
 }, true);
 api('/api/click', { id: null, what: new URLSearchParams(location.search).get('from') === 'drip' ? 'open:drip' : 'open' });
+api('/api/rules').then(r => { rules = r; lastJson = ''; render(); }).catch(() => {});
 load(true);
 </script>
 </body>
