@@ -82,6 +82,8 @@ describe('agenda:request (allow-list and target)', () => {
     expect(send).not.toHaveBeenCalled();
     expect(isAllowedAgendaRequest('GET', '/api/rules')).toBe(true);
     expect(isAllowedAgendaRequest('POST', '/api/time')).toBe(true);
+    expect(isAllowedAgendaRequest('POST', '/api/link')).toBe(true);
+    expect(isAllowedAgendaRequest('GET', '/api/link')).toBe(false);
   });
 
   it('sends allowed requests to 127.0.0.1 with X-Drip, on the fixture port in fixture mode', async () => {

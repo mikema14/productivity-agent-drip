@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { FocusTag } from './DetailParts';
 import { SOURCE_LABEL, SOURCE_LETTER, ageText, cardStatus, titleOf, type DeskItem } from './deskLogic';
 
 interface Props {
@@ -45,6 +46,7 @@ export default function CardRow({ item, selected, onSelect }: Props) {
         {c.who && c.source !== 'easy8' ? <span>{c.who}</span> : null}
         {c.folder_label ? <span className={`ad-tag${c.client ? ' cl' : ''}`}>{c.folder_label}</span> : null}
         {c.is_test ? <span className="ad-tag">Test</span> : null}
+        <FocusTag cardId={c.id} />
         {step ? <span className="ad-step">{step}</span> : c.state === 'new' && !c.suggested_step && c.step_source !== 'pending' ? <span>no step</span> : null}
         {c.state !== 'new' ? <span className={tone}>{st.label}</span> : c.step_source === 'pending' ? <span>{st.label}…</span> : null}
       </span>

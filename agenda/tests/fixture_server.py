@@ -12,6 +12,8 @@ Every POST adds exactly one line to posts.log (next to this file, or $DRIP_FIXTU
 one: `<UTC time>\t<path>\t<body as compact JSON>`. Reads (GET) write nothing. The server refuses to start on the
 real port 8766.
 
+C2: POST /api/link {id, kind, ref} is answered like the real one (answers `added` once per card, kind and ref; nothing stored
+beyond this process) and every card carries `focus_minutes_today` / `focus_sessions_today` (0 unless made up).
 C0 (phase "Whole Drip", additive only): /api/now also carries one card with focus today (`focus_minutes_today`, in `cards`)
 and `later` = two deferred cards (state snoozed, empty `snooze_until`) each linked to a plan item (`plan`); GET /api/history
 answers for one populated week (the week before the current one) with 5 closed cards, any other week with zeros.
@@ -48,6 +50,9 @@ SHOW_ERRORS = os.environ.get("DRIP_FIXTURE_ERRORS") == "1"
 # M5: /api/time moves a card from "Log time" to "Logged" (id -> minutes, task, time); notime just removes it. Until restart.
 TIMED = {}
 NO_TIME = set()
+# C2: /api/link answers `added` only the first time for one (card, kind, ref), like agenda_links' UNIQUE.
+LINKS = set()
+LINK_KINDS = ("plan_item", "focus_session", "time_entry")
 NOT_FOR_EASY8 = re.compile(r"\[\?|smaž před odesláním|pro marka|delete before sending|\bTODO\b|\bTBD\b", re.I)
 MAIL_RULE = ("Easy8's company rule needs a human confirmation for the Outlook draft tool (outlook_create_reply_draft). "
              "Confirm it in the Claude app, then approve again.")
@@ -115,6 +120,8 @@ def fresh_card(c, now):
     c = json.loads(json.dumps(c))
     c["created_at"] = iso(now - timedelta(minutes=c.pop("created_ago_min", 0)))
     c.setdefault("state_since", c["created_at"])
+    c.setdefault("focus_minutes_today", 0)
+    c.setdefault("focus_sessions_today", 0)
     d = c.get("draft")
     if d and c["id"] in DRAFT_EDITS:
         d["text"] = DRAFT_EDITS[c["id"]]["text"]
@@ -301,10 +308,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path == "/api/feedback":
             return self._json({"ok": True})
-        if path not in ("/api/preview", "/api/start", "/api/open", "/api/act", "/api/approve", "/api/draft", "/api/time"):
+        if path not in ("/api/preview", "/api/start", "/api/open", "/api/act", "/api/approve", "/api/draft", "/api/time", "/api/link"):
             return self._json({"error": "not found"}, 404)
         if item is None:
             return self._json({"ok": False, "error": "card id missing"}, 400)
+        if path == "/api/link":
+            kind, ref = body.get("kind"), body.get("ref")
+            if kind not in LINK_KINDS:
+                return self._json({"ok": False, "error": "unknown link kind"}, 400)
+            if isinstance(ref, int) and not isinstance(ref, bool):
+                ref = str(ref)
+            if not isinstance(ref, str) or not 1 <= len(ref.strip()) <= 80:
+                return self._json({"ok": False, "error": "link ref missing"}, 400)
+            added = (item, kind, ref.strip()) not in LINKS
+            LINKS.add((item, kind, ref.strip()))
+            return self._json({"ok": True, "item": item, "kind": kind, "ref": ref.strip(), "added": added})
         if path == "/api/preview":
             return self._json(preview_payload(item, bool(body.get("alt"))))
         if path == "/api/act" and body.get("action") not in ACT_ACTIONS:

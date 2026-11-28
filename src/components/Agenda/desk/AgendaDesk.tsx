@@ -15,6 +15,7 @@ import { canApprove, hasOpenDraft, isQuestion } from './deskLogic';
 import { useDeskActions } from './useDeskActions';
 import StepRulesPanel from './StepRulesPanel';
 import { useWindowFocus } from '../../../hooks/useWindowFocus';
+import { watchFocusLink } from './focusLink';
 
 interface Props {
   /** Switch to the classic page (the iframe). */
@@ -43,6 +44,8 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
   const ideaRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { void useAgendaStore.getState().connect(); }, []);
+  // a card's focus that was saved while the desk was closed (Now) still gets its link
+  useEffect(() => { watchFocusLink(); }, []);
 
   const groups = useMemo(() => buildGroups(now, view, search), [now, view, search]);
   const items = useMemo(() => flatItems(groups), [groups]);
@@ -187,6 +190,7 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
             onOther: c => void actions.openLaunch(c, true),
             onAct: (c, kind) => void actions.act(c, kind),
             onFeedback: c => actions.openFeedback(c.id),
+            onFocus: c => void actions.focus(c),
             feedbackOpenFor: actions.feedback?.id ?? null,
             onFeedbackSave: (c, text) => actions.sendFeedback(c.id, text),
             onFeedbackClose: actions.closeFeedback,

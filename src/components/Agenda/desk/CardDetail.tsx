@@ -3,7 +3,7 @@ import { SOURCE_LABEL, VIEW_LABEL, cardStatus, folderTail, titleOf, type DeskIte
 import type { ActKind } from './deskActions';
 import FeedbackField from './FeedbackField';
 import type { DeskView } from './agendaStore';
-import { DetailInfo, DetailLogged, DetailNew, Message, PropsColumn } from './DetailParts';
+import { DetailInfo, DetailLogged, DetailNew, FocusButton, Message, PropsColumn } from './DetailParts';
 import { DetailLogTime } from './TimeParts';
 import type { TimeDraft } from './deskTime';
 import { DetailDraft, DetailQuestion, DetailRunning, DetailStuck } from './DraftParts';
@@ -16,6 +16,8 @@ export interface DetailActions {
   onOther: (c: AgendaCard) => void;
   onAct: (c: AgendaCard, kind: ActKind) => void;
   onFeedback: (c: AgendaCard) => void;
+  /** Focus: start the timer on the card's task (the server never hears of it until the session is saved). */
+  onFocus: (c: AgendaCard) => void;
   /** Card id whose feedback field is open (null = none or the general one). */
   feedbackOpenFor: number | null;
   onFeedbackSave: (c: AgendaCard, text: string) => Promise<boolean>;
@@ -85,6 +87,8 @@ export default function CardDetail({ item, view, now, onBack, onPrev, onNext, ac
   const c = item.card;
   const st = cardStatus(c);
   const inLog = view === 'log';
+  // a finished card (Log time) or one being posted has nothing left to work on
+  const canFocus = !inLog && c.state !== 'approving';
   const crumb = [c.folder_label, c.task_id ? `${SOURCE_LABEL[c.source]} ${c.task_id}` : SOURCE_LABEL[c.source]].filter(Boolean);
   return (
     <section className="ad-detail" aria-label="Detail">
@@ -111,7 +115,10 @@ export default function CardDetail({ item, view, now, onBack, onPrev, onNext, ac
           {actions.feedbackOpenFor === c.id ? (
             <FeedbackField key={c.id} cardId={c.id} onSave={t => actions.onFeedbackSave(c, t)} onClose={actions.onFeedbackClose} />
           ) : (
-            <div className="ad-acts"><button type="button" className="ad-btn ghost" data-key="F" onClick={() => actions.onFeedback(c)}>Feedback on the card</button></div>
+            <div className="ad-acts">
+              {canFocus ? <FocusButton card={c} actions={actions} /> : null}
+              <button type="button" className="ad-btn ghost" data-key="F" onClick={() => actions.onFeedback(c)}>Feedback on the card</button>
+            </div>
           )}
         </div>
         <PropsColumn card={c} folder={folderTail(c.folder)} />

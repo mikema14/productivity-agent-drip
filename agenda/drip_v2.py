@@ -5,18 +5,19 @@ Copied from drip-v2-web/drip_v2.py (MVP v2); tables renamed agenda_* so the park
 Every command takes --db (default: env DRIP_V2_DB, else Drip's real DB) and prints exactly one JSON object.
 Errors print {"ok": false, "error": "..."} and exit non-zero.
 
-  init                                   create agenda_items / agenda_events / agenda_meta if missing
+  init                                   create agenda_items / agenda_events / agenda_meta / agenda_links if missing
   ingest [--dry-run] < payload.json      filter Easy8 + Teams, create or update items
   now                                    cards, info rows, counts, source freshness
   act --item ID --action dismiss|snooze|start|running|done|notime|promote|stuck|retry|waiting|seen|feedback
       [--session-id S] [--text T] [--check]   (--check: only say whether it is allowed now)        (feedback without --item = panel-level note)
+  link --item ID --kind plan_item|focus_session|time_entry --ref R [--detail JSON]   one row in agenda_links, never twice
   draft --item ID --text-file F [--assignee-id N --assignee-name S] [--status-id N --status-name S]
   approve --item ID --draft-hash H       post the draft to Easy8 exactly once (marker + read-back)
   time --item ID --minutes N --comment T [--task ID] [--billable 0|1]   via drip-plan/drip_log.py apply
   suggest --item ID < answer.json        R53: the step agent's answer (server only); logged, shown while pending
   lock --owner X [--release]             collector lock, stale after 20 min
 
-Only the three agenda_* tables are written. Existing Drip tables are read only; time goes in only
+Only the four agenda_* tables are written. Existing Drip tables are read only; time goes in only
 through drip_log.py. Nothing is ever posted to Easy8 except by `approve`.
 """
 import argparse
@@ -98,10 +99,20 @@ SCHEMA = {
         key TEXT PRIMARY KEY,
         value TEXT,
         updated_at TEXT NOT NULL)""",
+    # Whole Drip C2: what a card is joined to (a focus session now, a plan item and a time entry later). Additive.
+    "agenda_links": """CREATE TABLE agenda_links (
+        id INTEGER PRIMARY KEY,
+        item_id INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        ref TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '{}',
+        at TEXT NOT NULL,
+        UNIQUE(item_id, kind, ref))""",
 }
 INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_agenda_items_thread ON agenda_items(thread_key, state)",
     "CREATE INDEX IF NOT EXISTS idx_agenda_events_item ON agenda_events(item_id)",
+    "CREATE INDEX IF NOT EXISTS idx_agenda_links_item ON agenda_links(item_id)",
 ]
 
 
@@ -1499,6 +1510,19 @@ def last_time(conn, task_id) -> str | None:
     return f"{fmt_minutes(row['total'])}, naposledy {d.day}. {d.month}."
 
 
+def focus_today(conn, item_id) -> tuple[int, int]:
+    """Minutes and sessions of focus saved today on this card (agenda_links 'focus_session' → pomodoro_sessions)."""
+    try:
+        row = conn.execute(
+            """SELECT COALESCE(SUM(s.duration_minutes), 0) AS m, COUNT(s.id) AS n FROM agenda_links l
+               JOIN pomodoro_sessions s ON s.id = l.ref
+               WHERE l.item_id = ? AND l.kind = 'focus_session' AND COALESCE(s.source, 'pomodoro') != 'break'
+                 AND date(s.start_at, 'localtime') = ?""", (item_id, local_today().isoformat())).fetchone()
+    except sqlite3.OperationalError:  # a scratch DB without Drip's tables, or before the first init
+        return 0, 0
+    return int(row["m"]), int(row["n"])
+
+
 def state_since(conn, r) -> str:
     """When the card last changed state (a real transition, not a merged message or a note); creation time if none."""
     e = conn.execute("SELECT at FROM agenda_events WHERE item_id = ? AND kind = 'state' AND to_state IS NOT NULL "
@@ -1527,6 +1551,7 @@ def card_out(conn, r) -> dict:
            "facts": json.loads(r["card_facts"]) if "card_facts" in r.keys() and r["card_facts"] else None,
            "last_time": last_time(conn, r["issue_id"]),
            "state_since": state_since(conn, r)}
+    out["focus_minutes_today"], out["focus_sessions_today"] = focus_today(conn, r["id"])
     if r["draft_text"] is not None and r["state"] in ("waiting", "approving", "approve_failed"):
         out["draft"] = {"text": r["draft_text"], "hash": r["draft_hash"],
                         "assignee_id": r["draft_assignee_id"], "assignee_name": r["draft_assignee_name"],
@@ -1582,6 +1607,24 @@ def now_view(conn, cfg: dict) -> dict:
                         "teams": sources.get("teams", {"fetched_at": None}),
                         "mail": sources.get("mail", {"fetched_at": None})},
             "cursor": meta_get(conn, "cursor"), "scores": week_scores(conn)}
+
+
+# ---------- links (Whole Drip C2) ----------
+
+LINK_KINDS = ("plan_item", "focus_session", "time_entry")
+
+
+def add_link(conn, item_id, kind, ref, detail=None) -> dict:
+    """One row per (card, kind, ref); the same call again adds nothing. Only agenda_links is written."""
+    if kind not in LINK_KINDS:
+        raise Fail(f"unknown link kind {kind}")
+    ref = str(ref or "").strip()
+    if not ref or len(ref) > 80:
+        raise Fail("link needs a ref of 1 to 80 characters")
+    get_item(conn, item_id)
+    cur = conn.execute("INSERT OR IGNORE INTO agenda_links(item_id, kind, ref, detail, at) VALUES (?,?,?,?,?)",
+                       (item_id, kind, ref, json.dumps(detail or {}, ensure_ascii=False), iso(now_utc())))
+    return {"ok": True, "item": item_id, "kind": kind, "ref": ref, "added": cur.rowcount == 1}
 
 
 # ---------- act / draft ----------
@@ -2215,6 +2258,11 @@ def main(argv=None) -> int:
     s.add_argument("--session-id")
     s.add_argument("--text")
     s.add_argument("--check", action="store_true", help="only say whether the action is allowed now; write nothing")
+    s = sub.add_parser("link", parents=[common])
+    s.add_argument("--item", type=int, required=True)
+    s.add_argument("--kind", required=True)
+    s.add_argument("--ref", required=True)
+    s.add_argument("--detail", default="{}")
     s = sub.add_parser("draft", parents=[common])
     s.add_argument("--item", type=int, required=True)
     s.add_argument("--text-file", type=Path, required=True)
@@ -2253,13 +2301,13 @@ def main(argv=None) -> int:
         return int(e.code or 0)
     try:
         cfg = load_config()
-        if a.cmd in ("draft", "act"):
+        if a.cmd in ("draft", "act", "link"):
             # Cards and drafts go only into the database the Agenda server runs on (DATA/items-db) = Drip's
             # real DB in the installed app (R38), its agenda_* tables only. Any other --db is refused.
             pinned = DATA / "items-db"
             target = Path(pinned.read_text().strip()) if pinned.exists() else None
             if target is None or Path(a.db).resolve() != target.resolve():
-                raise Fail("draft/act run only on the database of the Drip v2 page's server", 1)
+                raise Fail("draft/act/link run only on the database of the Drip v2 page's server", 1)
         if a.cmd in ("approve", "time", "suggest", "idea", "score", "lessons"):  # only the Agenda server
             key_file = DATA / ".server-key"
             given = os.environ.get("DRIP_V2_SERVER_KEY", "")
@@ -2304,6 +2352,8 @@ def main(argv=None) -> int:
                 conn.execute("COMMIT")
             elif a.cmd == "act":
                 out = act(conn, a.item, a.action, a.session_id, a.text, a.check)
+            elif a.cmd == "link":
+                out = add_link(conn, a.item, a.kind, a.ref, json.loads(a.detail))
             elif a.cmd == "draft":
                 out = save_draft(conn, a.item, a.text_file, a.assignee_id, a.assignee_name,
                                  a.status_id, a.status_name)

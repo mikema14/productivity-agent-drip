@@ -36,6 +36,7 @@ export const LABEL = {
   openReview: 'Open Review',
   toCard: 'To card',
   stepRules: 'Step rules',
+  focus: 'Focus',
 } as const;
 
 export type ActKind = 'seen' | 'snooze' | 'dismiss' | 'ignore' | 'done' | 'sent' | 'notime' | 'promote';

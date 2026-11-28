@@ -5,6 +5,7 @@ import { ACT, LABEL, type ActKind } from './deskActions';
 import { replyPrompt } from './deskLogic';
 import type { ToastState } from './Toast';
 import { useDeskTime } from './useDeskTime';
+import { startCardFocus } from './focusLink';
 
 interface Reply { ok?: boolean; error?: string; message?: string; reason?: string | null; item?: unknown; list?: string; link?: string | null; already_open?: boolean; hash?: string }
 
@@ -135,6 +136,14 @@ export function useDeskActions(onUndone: (id: number) => void) {
     void logClick(l.card.id, LABEL.cancel);
     setLaunch(null);
   }, []);
+
+  /** Focus: one `/api/click`, then the timer starts on the card's task. No request to the server follows until the session is saved (then the link, from `focusLink`). */
+  const focus = useCallback((card: AgendaCard) => once(`focus${card.id}`, card.id, async () => {
+    await logClick(card.id, LABEL.focus);
+    const r = await startCardFocus(card);
+    if (r.ok) say(card.task_id ? `Focus started on task ${card.task_id}. Pause or finish it in Now.` : 'Focus started. Pause or finish it in Now.');
+    else say(r.error, { error: true });
+  }), [once, say]);
 
   /** The idea line: true = saved. */
   const addIdea = useCallback(async (text: string, to: 'now' | 'backlog'): Promise<boolean> => {
@@ -280,7 +289,7 @@ export function useDeskActions(onUndone: (id: number) => void) {
 
   return {
     toast, launch, feedback, busyIds, mode, texts, notices, setMode, setText,
-    act, undo, openLaunch, startRun, closeLaunch, addIdea, collect, openFeedback, closeFeedback, sendFeedback,
+    act, undo, focus, openLaunch, startRun, closeLaunch, addIdea, collect, openFeedback, closeFeedback, sendFeedback,
     approve, saveDraft, cancelEdit, reply, openChat, copy, timeOf, setTime, logTime,
   };
 }

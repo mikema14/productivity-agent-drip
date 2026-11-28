@@ -4,7 +4,7 @@
 Drip (electron/agendaServer.ts) starts it on 127.0.0.1:8766 and stops it on quit; it also exits by itself as
 soon as Drip is gone (DRIP_AGENDA_PARENT_PID). Copied from drip-v2-web/server.py (MVP v2, passed 28 Nov).
 
-Cards and click events live in Drip's own DB, only in the new agenda_* tables (additive). A time entry goes
+Cards and click events live in Drip's own DB, only in the new agenda_* tables (additive, agenda_links since Whole Drip C2). A time entry goes
 into the same DB through drip-plan/drip_log.py, exactly as /log does, and reaches Easy8 only from Review.
 Easy8 is written only by drip_v2.py `approve` (issue ids in DATA/config.json), only from Marek's click.
 """
@@ -1093,6 +1093,15 @@ class Handler(BaseHTTPRequestHandler):
                 if card and card["state"] == "stuck":
                     return self._json(start(item, None))
             return self._json(drip(["act", "--item", str(item), "--action", action]))
+        if p == "/api/link":  # Whole Drip C2: the screen joins a saved focus session to its card (agenda_links only)
+            kind, ref = body.get("kind"), body.get("ref")
+            if kind not in ("plan_item", "focus_session", "time_entry"):
+                return self._json({"ok": False, "error": "unknown link kind"}, 400)
+            if isinstance(ref, int) and not isinstance(ref, bool):
+                ref = str(ref)
+            if not isinstance(ref, str) or not 1 <= len(ref.strip()) <= 80:
+                return self._json({"ok": False, "error": "link ref missing"}, 400)
+            return self._json(drip(["link", "--item", str(item), "--kind", kind, "--ref", ref.strip()]))
         if p == "/api/feedback":
             args = ["act", "--action", "feedback", "--text", " ".join(str(body.get("text") or "").split())]
             if item is not None:

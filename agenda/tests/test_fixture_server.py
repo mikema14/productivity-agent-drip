@@ -172,6 +172,19 @@ class FixtureServer(unittest.TestCase):
         self.post("/api/click", {"id": 9050, "what": "Later"})              # a POST still adds exactly one line
         self.assertEqual(len(self.lines()), n + 1)
 
+    def test_c2_link_is_answered_like_the_real_one_and_every_card_has_focus_fields(self):
+        d = self.get("/api/now")
+        for c in d["cards"] + d["to_log"]:
+            self.assertIsInstance(c["focus_minutes_today"], int); self.assertIsInstance(c["focus_sessions_today"], int)
+        n = len(self.lines())
+        body = {"id": 9001, "kind": "focus_session", "ref": "s1"}
+        code, out = self.post("/api/link", body)
+        self.assertEqual((code, out["ok"], out["added"]), (200, True, True))
+        self.assertFalse(self.post("/api/link", body)[1]["added"])             # the same link again adds nothing
+        self.assertEqual(self.post("/api/link", {**body, "kind": "banana"})[0], 400)
+        self.assertEqual(self.post("/api/link", {"id": 9001, "kind": "focus_session"})[0], 400)
+        self.assertEqual(len(self.lines()), n + 4)                              # still exactly one line per POST
+
     def test_refuses_real_port(self):
         old = fs.PORT
         fs.PORT = 8766

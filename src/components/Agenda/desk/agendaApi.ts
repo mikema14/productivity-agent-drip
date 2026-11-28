@@ -59,6 +59,9 @@ export interface AgendaCard {
   step_source: string | null;
   facts: Record<string, unknown> | null;
   last_time: string | null;
+  /** Focus saved today on this card (sessions joined to it by `agenda_links`); the running one is not in it yet. */
+  focus_minutes_today?: number;
+  focus_sessions_today?: number;
   /** The background session of the card, when it has one. */
   session?: { id: string; state: string | null; label: string | null; name?: string | null } | null;
   /** Made-up card (fixture or test task). */

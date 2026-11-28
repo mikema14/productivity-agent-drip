@@ -2,6 +2,7 @@ import type { AgendaCard, AgendaLogged } from './agendaApi';
 import { SOURCE_LABEL, SOURCE_LETTER, agoText, lastTimeText, messageText } from './deskLogic';
 import { ACT, LABEL, newCardButtons } from './deskActions';
 import type { DetailActions } from './CardDetail';
+import { clockText, useFocusLook, useRemainingSeconds, useTimerPaused } from './focusLink';
 
 /** Parts of the detail: the message, the suggested step (with the new card's buttons, M3), time. Session work and drafts are in DraftParts. */
 
@@ -18,6 +19,36 @@ export function Message({ card }: { card: AgendaCard }) {
       {text}
     </div>
   );
+}
+
+/** `Focusing 24:31` counting with the timer; only this small part re-renders every second. */
+export function FocusClock() {
+  const seconds = useRemainingSeconds();
+  const paused = useTimerPaused();
+  return <>{paused ? 'Paused' : 'Focusing'} {clockText(seconds)}</>;
+}
+
+/** On the card's row: shown only on the card whose focus is running. */
+export function FocusTag({ cardId }: { cardId: number }) {
+  const look = useFocusLook();
+  if (look.cardId !== cardId) return null;
+  return <span className="ad-or" data-testid="focus-tag"><FocusClock /></span>;
+}
+
+/**
+ * Focus in the detail (no key, so a typo cannot start a timer). It starts the timer at once on the length the timer
+ * had last. While a focus or a break runs the button is disabled and says why; on the card that owns the focus it
+ * shows the clock.
+ */
+export function FocusButton({ card, actions }: { card: AgendaCard; actions: DetailActions }) {
+  const look = useFocusLook();
+  if (look.cardId === card.id) {
+    return <button type="button" className="ad-btn" disabled title="The timer is running on this card. Pause or finish it in Now."><FocusClock /></button>;
+  }
+  const why = look.status === 'focus' ? 'A focus session is already running. Finish it in Now first.'
+    : look.status === 'break' ? 'A break is running. Skip it in Now first.' : null;
+  const title = why ?? `Start a ${look.minutes}-minute focus timer${card.task_id ? ` on task ${card.task_id}` : ' with no task'}`;
+  return <button type="button" className="ad-btn" disabled={!!why || actions.busy} title={title} onClick={() => actions.onFocus(card)}>{LABEL.focus}</button>;
 }
 
 export function DetailNew({ card, actions }: { card: AgendaCard; actions: DetailActions }) {
@@ -88,6 +119,7 @@ export function PropsColumn({ card, folder }: { card: AgendaCard; folder: string
       {card.client && card.folder_label ? <div><div className="k">Client</div><div className="v"><span className="ad-tag cl">{card.folder_label}</span></div></div> : null}
       {folder ? <div><div className="k">Folder</div><div className="v ad-id">{folder}</div></div> : null}
       {last ? <div><div className="k">Last time on this task</div><div className="v">{last}</div></div> : null}
+      {card.focus_minutes_today ? <div><div className="k">Focus today</div><div className="v">{card.focus_minutes_today} min{card.focus_sessions_today && card.focus_sessions_today > 1 ? ` · ${card.focus_sessions_today} sessions` : ''}</div></div> : null}
       {card.url ? <div><div className="k">Link</div><div className="v"><a href={card.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--b-acc-tx)' }}>Open the source</a></div></div> : null}
     </aside>
   );

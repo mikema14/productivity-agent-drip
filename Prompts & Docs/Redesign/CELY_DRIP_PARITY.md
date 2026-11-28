@@ -161,7 +161,7 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 | W2 | Ikona v liště (volitelná) a její menu | zůstává | `trayMenu.test` (6) |
 | W3 | Navigace: lišta ikon `Rail` s počtem u Agendy | stěhuje se do jednoho panelu (C5) | `Rail.test` (8); `App.test › each rail item renders its view` |
 | W4 | Databáze se jen rozšiřuje (`agenda_links` přibude), `drip_v2_*` se nedotýká nikdo | zůstává | `.schema` skutečné DB před a po (viz „Výchozí čísla“); test **Dluh D11** |
-| G1 | Agenda: jediné IPC `agenda:request` s povolenými cestami (dnes GET 2, POST 11) | zůstává (C2, C11 přidají cesty) | `agendaServer.test › agenda:request (allow-list and target)` (6) |
+| G1 | Agenda: jediné IPC `agenda:request` s povolenými cestami (dnes GET 2, POST 11; po C2 POST 12 s `/api/link`) | zůstává (C2 přidal `/api/link`, C11 přidá `/api/history`) | `agendaServer.test › agenda:request (allow-list and target)` (6); `refuses a method that does not belong to the path` hlídá i `/api/link` |
 | G2 | Agenda: režim fixture (`DRIP_AGENDA_FIXTURE=1`, port 8799), nikdy skutečný server pod testy | zůstává | `agendaServer.test › fixture mode` (3); `shouldStartAgenda › never starts under tests or the e2e smoke` |
 | G3 | Agenda: rytmus obnovy 2,5 s / 10 s / 60 s, jen čtení | zůstává | `agendaStore.test › agendaStore refresh rhythm` (5) |
 | G4 | Agenda: klávesy nic nespouštějí v poli, na tlačítku, v dialogu, při Kickoff; držená klávesa jednou | zůstává | `AgendaDesk.actions.test › E, H, ⌫, S, F, J, K, N, Enter trigger nothing with the focus in a field…`; `a held key (auto-repeat) acts once` |
@@ -170,7 +170,7 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 | G7 | Agenda: světlé / tmavé barvy podle macOS, kontrast ≥ 4,5 : 1 | stěhuje se: stejná sada pro celý Drip (C4) | `agendaTokens.test` (4) |
 | G8 | Agenda: stejný počet `Waiting on you` v panelu, seznamu a liště | stěhuje se do nového panelu (C5) | `AgendaDesk.actions.test › the view nav and the list header show the same number…`; `Rail.test › Rail Agenda badge` (3) |
 
-## B. Agenda „Pracovní stůl“ (plán „Pracovní stůl“, 34 řádků)
+## B. Agenda „Pracovní stůl“ (plán „Pracovní stůl“, 34 řádků; od C2 přibývají A35 a další)
 
 Řádky 1–20 = tabulka „Každá funkce v obou variantách“ z návrhu; 21–34 = funkce, které návrh vynechal a plán je doplnil (části B a C plánu). Testy jsou ve složce `src/components/Agenda/desk/`.
 
@@ -210,6 +210,11 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 | A32 | Stav „agent navrhuje krok“ (`step_source: pending`) | zůstává | `AgendaDesk.test › every card state of the fixture has a detail (no crash, a status line each)` |
 | A33 | Každý klik a každá klávesa se zapisuje (`/api/click` se jménem tlačítka) | zůstává (nové akce C2, C3 to dodrží) | `AgendaDesk.actions.test › every key action adds exactly one /api/click with the card id and the button text`; `a mouse click on a button logs the same name` |
 | A34 | `To card` (info → karta) | zůstává | `AgendaDesk.m6.test › To card sends one click line and one act promote, and the item moves to the cards` |
+| A35 | `Focus` na kartě (C2): spustí timer hned na úkolu karty, poznámka = titulek karty, délka naposledy použitá, jeden `/api/click` `Focus`, žádný `/api/start`, žádná klávesa; vypnuté při běžícím fokusu nebo přestávce s důvodem v `title` | nové (C2) | `AgendaDesk.focus.test › Focus on the card of task 704221 starts the timer …`; `while a focus runs, Focus on another card is disabled …`; `during a break Focus is disabled too …`; `the Focus button has no key …` |
+| A36 | Řádek i detail běžící karty ukazují `Focusing mm:ss` (`Paused mm:ss` při pauze), po znovunačtení okna je to pořád ta samá karta; fokus spuštěný v Now na stejném úkolu se kartě nepřipisuje | nové (C2) | `AgendaDesk.focus.test › the row and the detail show Focusing mm:ss …`; `a focus started in Now on the same task is not shown as the card's` |
+| A37 | Uložená session se spojí s kartou: jeden `/api/link {id, kind: 'focus_session', ref}`, zrušený fokus nic neuloží ani nespojí, z Agendy žádné `postTimeEntry` | nové (C2) | `AgendaDesk.focus.test › the saved session sends exactly one /api/link …`; `a cancelled focus saves nothing and links nothing`; `when the bridge refuses the wrapper (frozen) …`; `test_links.py` (6) |
+| A38 | Karta bez úkolu spustí fokus bez úkolu, nic dalšího se neodešle | nové (C2) | `AgendaDesk.focus.test › a card without a task starts a focus without one and sends nothing else` |
+| A39 | Karta v `/api/now` nese `focus_minutes_today` a `focus_sessions_today` (z `agenda_links` a `pomodoro_sessions`), detail ukazuje `Focus today` | nové (C2) | `test_links.py › test_a_card_carries_its_focus_of_today`; fixture: `test_fixture_server › test_c2_link_is_answered_like_the_real_one_and_every_card_has_focus_fields` |
 
 ## Dluh: co dnes nehlídá žádný automatický test
 
