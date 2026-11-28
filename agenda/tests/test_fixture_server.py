@@ -1,0 +1,91 @@
+"""M0: the fixture server answers in the real shape, covers every state/source, and logs every POST once."""
+import json, os, sys, tempfile, threading, unittest, urllib.request, urllib.error
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+LOG = Path(tempfile.mkdtemp()) / "posts.log"
+os.environ["DRIP_FIXTURE_POSTS_LOG"] = str(LOG)
+import fixture_server as fs  # noqa: E402
+
+
+class FixtureServer(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.srv = fs.ThreadingHTTPServer(("127.0.0.1", 0), fs.Handler)
+        cls.base = f"http://127.0.0.1:{cls.srv.server_address[1]}"
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+
+    def get(self, path):
+        with urllib.request.urlopen(self.base + path) as r:
+            return json.load(r)
+
+    def post(self, path, body, header=True):
+        req = urllib.request.Request(self.base + path, json.dumps(body).encode(), {"X-Drip": "1"} if header else {})
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.load(r)
+        except urllib.error.HTTPError as e:
+            return e.code, json.load(e)
+
+    def lines(self):
+        return LOG.read_text().splitlines() if LOG.exists() else []
+
+    def test_now_covers_states_and_sources(self):
+        d = self.get("/api/now")
+        cards = d["cards"]
+        by = lambda **kw: [c for c in cards if all(c.get(k) == v for k, v in kw.items())]
+        self.assertTrue(by(state="new", step_source="pending"))                       # agent suggesting
+        self.assertTrue([c for c in by(state="new") if c["suggested_step"] is None and c["step_source"] != "pending"])
+        self.assertTrue([c for c in by(state="new") if c["suggested_step"]])           # new with step
+        for st in ("running", "stuck", "approve_failed", "approving"):
+            self.assertTrue(by(state=st), st)
+        self.assertTrue([c for c in by(state="waiting") if c["draft"]])                # draft
+        self.assertTrue([c for c in by(state="waiting") if not c["draft"] and c["reason"]])  # session question
+        for src in ("easy8", "teams", "mail", "idea"):
+            self.assertTrue(by(source=src), src)
+        self.assertEqual(len(d["to_log"]), 2)
+        self.assertEqual(sorted(bool(c["task_id"]) for c in d["to_log"]), [False, True])
+        self.assertEqual(len(d["logged"]), 1)
+        self.assertEqual(len(d["info"]), 3)
+        self.assertEqual(d["counts"]["waiting"], sum(c["state"] in ("new", "waiting") for c in cards))
+        self.assertEqual(set(d["sources"]), {"easy8", "teams", "mail"})
+        for c in cards:
+            if c["draft"]:
+                self.assertRegex(c["draft"]["hash"], r"^[0-9a-f]{64}$")
+
+    def test_rules_and_preview_shape(self):
+        r = self.get("/api/rules")
+        self.assertTrue(r["ok"]); self.assertTrue(r["rules"][0]["when"])
+        n = len(self.lines())
+        _, p = self.post("/api/preview", {"id": 9001, "alt": False})
+        for k in ("ok", "text", "rules", "label", "skill", "folder", "folder_label", "folders", "tools"):
+            self.assertIn(k, p)
+        self.assertEqual(len(self.lines()), n + 1)
+
+    def test_every_post_one_line(self):
+        n = len(self.lines())
+        self.post("/api/click", {"id": 9001, "what": "open:drip"})
+        self.post("/api/act", {"id": 9001, "action": "bogus"})          # refused, still one line
+        self.post("/api/click", {"what": "x"}, header=False)             # forbidden, still one line
+        self.post("/api/nowhere", {})
+        self.assertEqual(len(self.lines()), n + 4)
+        self.get("/api/now"); self.get("/api/rules")
+        self.assertEqual(len(self.lines()), n + 4)                       # GET writes nothing
+
+    def test_refuses_real_port(self):
+        old = fs.PORT
+        fs.PORT = 8766
+        try:
+            with self.assertRaises(SystemExit):
+                fs.main()
+        finally:
+            fs.PORT = old
+
+
+if __name__ == "__main__":
+    unittest.main()
