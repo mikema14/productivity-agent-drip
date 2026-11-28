@@ -182,14 +182,15 @@ READ_PROMPT = """Call {M}read_resource once for each of these uris, nothing else
 {U}"""
 
 
-NOTIF_LOOKUP_BUDGET_S = 90  # all subject searches together; the rest stay unresolved and are listed as skipped
+NOTIF_LOOKUP_BUDGET_S = 150  # all subject searches together; the rest stay unresolved and are listed as skipped
+TASK_READ_MAX = 80  # Easy8 tasks read per load; notification tasks go first
 NOTIF_LOOKUP_MAX = 40  # distinct task subjects searched per run (~1-2 s each)
 
 
 def easy8_search_subject(subject: str) -> list:
     """Read-only Easy8 search by free text; the tasks it found (the caller keeps the exact subject match)."""
-    r = subprocess.run([EASY8, "issue", "list", "-q", subject, "-limit", "25", "-json"],
-                       capture_output=True, text=True, timeout=30, env=env())
+    r = subprocess.run([EASY8, "issue", "list", "-q", subject, "-limit", "100", "-json"],
+                       capture_output=True, text=True, timeout=60, env=env())
     d = json.loads(r.stdout)
     return ((d.get("data") or {}).get("issues")) or []
 
@@ -325,9 +326,11 @@ def collect() -> dict:
             if time.monotonic() > deadline:
                 raise TimeoutError("lookup budget used")
             return easy8_search_subject(subject)
-        resolved = dv.resolve_notifications(notif_mails, read_objs, search, max_lookups=NOTIF_LOOKUP_MAX)
-        issue_ids += list(dict.fromkeys(resolved.values()))
-        skipped += dv.notification_skips(notif_mails, read_objs, resolved)
+        lookup = {}
+        resolved = dv.resolve_notifications(notif_mails, read_objs, search, max_lookups=NOTIF_LOOKUP_MAX, info=lookup)
+        notif_first = list(dict.fromkeys(resolved.values()))  # tasks named by a notification are read before the rest
+        issue_ids = notif_first + issue_ids
+        skipped += dv.notification_skips(notif_mails, read_objs, resolved, lookup["searched"])
         for c in notif + by("read_resource"):
             blob = json.dumps(c.get("response"))
             if "reaction has been added" in blob.lower():
@@ -337,8 +340,8 @@ def collect() -> dict:
         for iid in issue_ids:
             if iid in seen:
                 continue
-            if len(seen) >= 40:
-                skipped.append({"key": f"easy8:{iid}", "title": f"#{iid}", "reason": "over the 40-task limit per load"})
+            if len(seen) >= TASK_READ_MAX:
+                skipped.append({"key": f"easy8:{iid}", "title": f"#{iid}", "reason": "over the task limit per load"})
                 continue
             seen.add(iid)
             try:
@@ -374,7 +377,12 @@ def collect() -> dict:
         if res.get("error"):
             errors.append(f"Saving: {res['error']}")
         elif lists and searches:
-            st["cursor"] = started
+            # a notification whose task could not be looked up or read this run is tried again next run
+            read_ids = {int(i["data"]["issue"]["id"]) for i in easy8_issues if isinstance(i, dict) and (i.get("data") or {}).get("issue")}
+            retry = [m["receivedDateTime"] for m in notif_mails if m.get("id") in lookup["failed"]
+                     or (resolved.get(m.get("id")) and resolved[m["id"]] not in read_ids)]
+            floor = iso(utcnow() - timedelta(hours=72))
+            st["cursor"] = max(min([started] + [t[:19] + "Z" for t in retry if t]), floor) if retry else started
             save_state(st)
         counts = {"easy8": len(easy8_issues), "teams": len(teams_msgs), "mail": len(mail_messages),
                   "new_cards": res.get("added", 0), "info": res.get("info", 0)}

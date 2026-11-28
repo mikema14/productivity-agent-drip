@@ -104,14 +104,31 @@ class NotificationLookup(unittest.TestCase):
         self.assertIsNone(d.notification_ref("A reaction has been added: Thing, Project: P"))
         self.assertIsNone(d.notification_ref("Weekly digest"))
 
-    def test_pick_task_prefers_project_then_latest(self):
-        c = [{"id": 1, "subject": "Same", "project": {"name": "A"}, "updated_on": "2026-11-01T00:00:00Z"},
-             {"id": 2, "subject": "same", "project": {"name": "B"}, "updated_on": "2026-11-02T00:00:00Z"},
-             {"id": 3, "subject": "Same", "project": {"name": "B"}, "updated_on": "2026-11-03T00:00:00Z"},
-             {"id": 4, "subject": "Same and more", "project": {"name": "B"}}]
-        self.assertEqual(d.pick_task(c, "Same", "A"), 1)
-        self.assertEqual(d.pick_task(c, "Same", "B"), 3)
-        self.assertIsNone(d.pick_task(c, "Nothing", "B"))
+    def test_renewal_same_name_three_projects(self):
+        c = [{"id": 515983, "subject": "Renewal", "project": {"name": "Cancelled"}, "updated_on": "2026-11-27T00:00:00Z"},
+             {"id": 499486, "subject": "Renewal", "project": {"name": "P2"}, "updated_on": "2026-11-01T00:00:00Z"},
+             {"id": 514930, "subject": "Renewal", "project": {"name": "P4"}, "updated_on": "2026-11-02T00:00:00Z"},
+             {"id": 4, "subject": "Renewal and more", "project": {"name": "P2"}}]
+        self.assertEqual(d.pick_task(c, "Renewal", "P2"), 499486)
+        self.assertEqual(d.pick_task(c, "Renewal", "p4"), 514930)
+        self.assertIsNone(d.pick_task(c, "Renewal", "P9"))  # never an equal name in another project
+        self.assertIsNone(d.pick_task(c, "Nothing", "P2"))
+
+    def test_project_without_match_is_skipped_with_reason(self):
+        notif = [{"id": "a", "subject": "Task updated: Renewal, project: P9", "summary": ""}]
+        c = [{"id": 1, "subject": "Renewal", "project": {"name": "P2"}}]
+        info = {}
+        res = d.resolve_notifications(notif, [], lambda s: c, info=info)
+        self.assertEqual(res, {})
+        self.assertEqual(info["failed"], set())
+        sk = d.notification_skips(notif, [], res, info["searched"])
+        self.assertEqual(sk[0]["reason"], "no task with this subject in project P9")
+
+    def test_failed_and_over_limit_lookups_are_marked_for_retry(self):
+        notif = [{"id": f"m{i}", "subject": f"Task updated: T{i}, project: P", "summary": ""} for i in range(3)]
+        info = {}
+        d.resolve_notifications(notif, [], lambda s: (_ for _ in ()).throw(TimeoutError()), max_lookups=2, info=info)
+        self.assertEqual(info["failed"], {"m0", "m1", "m2"})
 
     def test_replay_28_nov_capture(self):
         fx = json.loads((HERE / "fixtures/notif_2026-11-28.json").read_text())
