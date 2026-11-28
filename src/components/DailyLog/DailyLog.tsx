@@ -349,7 +349,7 @@ export default function DailyLog({ onNavigate }: DailyLogProps) {
         <button
           type="button"
           onClick={() => setShowAddModal(true)}
-          className="h-8 px-3 rounded-[2px] font-display text-[13px] text-focus hover:bg-focus/10 transition-colors"
+          className="h-8 px-3 rounded-md font-display text-[13px] text-accent-tx hover:bg-accent/10 transition-colors"
         >
           Add your first entry
         </button>
@@ -363,7 +363,7 @@ export default function DailyLog({ onNavigate }: DailyLogProps) {
       <div data-testid="entries-empty" className="flex-1 flex flex-col items-center justify-center gap-2 py-10 text-txt-muted">
         <p className="font-display text-[14px]">{allLogged ? 'Everything is logged' : filter === 'logged' ? 'Nothing logged yet' : 'No work entries'}</p>
         {allLogged && (
-          <button type="button" onClick={() => setFilter('all')} className="h-8 px-3 rounded-[2px] font-display text-[13px] text-focus hover:bg-focus/10 transition-colors">
+          <button type="button" onClick={() => setFilter('all')} className="h-8 px-3 rounded-md font-display text-[13px] text-accent-tx hover:bg-accent/10 transition-colors">
             Show logged
           </button>
         )}
@@ -436,7 +436,7 @@ export default function DailyLog({ onNavigate }: DailyLogProps) {
         {/* Logging is the main job: summary, filter, then the table takes the remaining height and scrolls its rows. */}
         <div data-testid="review-main" className="flex-1 min-w-0 min-h-0 overflow-y-auto px-5 wide:px-7 py-6 gap-4 flex flex-col">
           {authError && (
-            <div role="alert" data-testid="auth-banner" className="shrink-0 h-9 px-3 flex items-center justify-between gap-3 border border-alert/40 rounded-[2px] font-display text-[12.5px] text-alert">
+            <div role="alert" data-testid="auth-banner" className="shrink-0 h-9 px-3 flex items-center justify-between gap-3 border border-alert/40 rounded-md font-display text-[12.5px] text-alert">
               <span className="truncate">Easy8 rejected the request: {authError}</span>
               {openSettings && (
                 <button type="button" onClick={openSettings} className="shrink-0 underline hover:text-txt-primary">Open Settings</button>
@@ -496,7 +496,7 @@ export default function DailyLog({ onNavigate }: DailyLogProps) {
 
       {/* Success Toast */}
       {showSuccessToast && (
-        <div className="fixed bottom-4 right-4 bg-drip-elevated border border-break/40 text-break px-4 py-3 rounded-[2px] shadow-glass-sm flex items-center gap-4 z-50 font-display text-[13px]">
+        <div className="fixed bottom-4 right-4 bg-drip-elevated border border-break/40 text-break px-4 py-3 rounded-lg shadow-lg flex items-center gap-4 z-50 font-display text-[13px]">
           <span>✓ {successCount} {successCount === 1 ? 'entry' : 'entries'} logged</span>
           <button
             type="button"

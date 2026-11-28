@@ -5,6 +5,7 @@ import DailyLog from './DailyLog';
 import { useLogStore, type LogEntry } from '../../stores/logStore';
 import { makeEntry, FIXTURE_DATE } from '../../test/logFixtures';
 import { forceSyncCalendar, invalidateCalendarCache } from '../../services/calendar';
+import { getCurrentDate } from '../../utils/time';
 
 vi.mock('../../services/calendar', () => ({
   syncCalendarProposals: vi.fn(async () => undefined),
@@ -37,7 +38,7 @@ vi.mock('./TimelineView', () => ({
   default: ({ entries }: { entries: LogEntry[] }) => <div data-testid="timeline-view">{entries.length} timeline entries</div>,
 }));
 
-const today = new Date().toISOString().split('T')[0];
+const today = getCurrentDate();
 
 type Actions = Pick<ReturnType<typeof useLogStore.getState>,
   'loadDay' | 'addManualEntry' | 'updateEntry' | 'deleteEntry' | 'toggleLogMark' | 'toggleSelectAll' | 'logSelected' | 'moveEntries'>;

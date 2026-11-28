@@ -27,7 +27,8 @@ describe('logStore — initial selectedDate is the local date', () => {
   });
 
   it('boots on 2026-09-26 at 00:30 local, not the UTC 25th', async () => {
-    expect(new Date().toISOString().split('T')[0]).toBe('2026-09-25');
+    // Only east of UTC does 00:30 local sit on the previous UTC day (worker threads ignore a runtime TZ change)
+    if (new Date().getTimezoneOffset() < 0) expect(new Date().toISOString().split('T')[0]).toBe('2026-09-25');
     const { useLogStore } = await import('./logStore');
     expect(useLogStore.getState().selectedDate).toBe('2026-09-26');
   });

@@ -20,7 +20,7 @@ interface Props {
 const dragRegion = { WebkitAppRegion: 'drag' } as CSSProperties;
 const noDrag = { WebkitAppRegion: 'no-drag' } as CSSProperties;
 
-const ICON_KEY = 'w-[26px] h-[26px] flex items-center justify-center rounded-[2px] text-txt-muted hover:text-txt-primary hover:bg-focus/5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
+const ICON_KEY = 'w-[26px] h-[26px] flex items-center justify-center rounded-md text-txt-muted hover:text-txt-primary hover:bg-drip-elevated transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
 
 /**
  * 52px Review header (mockup Review.dc.html): `Review` + `‹ Fri 25 Sep ›` with
@@ -47,7 +47,7 @@ export default function ReviewHeader({ date, today, onPrev, onNext, onSelectDate
               onClick={() => setShowCalendar(v => !v)}
               aria-expanded={showCalendar}
               data-testid="review-date"
-              className="h-[26px] px-2 rounded-[2px] font-display text-[13px] text-txt-secondary hover:text-txt-primary hover:bg-focus/5 transition-colors whitespace-nowrap"
+              className="h-[26px] px-2 rounded-md font-display text-[13px] text-txt-secondary hover:text-txt-primary hover:bg-drip-elevated transition-colors whitespace-nowrap"
             >
               {label.text}
               {label.isToday && <span className="text-txt-muted"> · Today</span>}

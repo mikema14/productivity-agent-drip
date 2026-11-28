@@ -183,7 +183,7 @@ export default function TimerTaskList({ onSelectTask }: TimerTaskListProps) {
                 <span className="text-xs text-txt-dim">{active.length}</span>
               </div>
               {groupTotal > 0 && (
-                <div className="h-0.5 rounded-full bg-focus/10 overflow-hidden mb-2 ml-3">
+                <div className="h-0.5 rounded-full bg-drip-elevated overflow-hidden mb-2 ml-3">
                   <div className="h-full rounded-full transition-all duration-300" style={{ width: `${progressPct}%`, backgroundColor: list.color }} />
                 </div>
               )}

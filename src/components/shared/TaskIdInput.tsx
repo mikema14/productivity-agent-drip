@@ -118,13 +118,13 @@ export default function TaskIdInput({ value, onChange, onTaskSelect, placeholder
         onBlur={handleBlur}
         onKeyDown={handleKeyDown}
         placeholder={placeholder}
-        className="w-full px-3 py-2 bg-transparent border border-focus/30 rounded-xl
+        className="w-full px-3 py-2 bg-transparent border border-drip-border rounded-md
                    text-txt-primary text-sm placeholder-txt-dim
-                   focus:ring-2 focus:ring-focus/30 focus:border-focus/30 transition-all"
+                   focus:ring-2 focus:ring-accent/30 focus:border-accent/50 transition-all"
       />
 
       {isOpen && filteredTasks.length > 0 && (
-        <div className="absolute z-10 min-w-80 w-max max-w-lg mt-1 bg-drip-elevated border border-focus/30 rounded-xl shadow-glass max-h-64 overflow-auto">
+        <div className="absolute z-10 min-w-80 w-max max-w-lg mt-1 bg-drip-surface border border-drip-border rounded-lg shadow-lg max-h-64 overflow-auto">
           {filteredTasks.map((task) => (
             <div
               key={task.task_id}
@@ -132,10 +132,10 @@ export default function TaskIdInput({ value, onChange, onTaskSelect, placeholder
                 e.preventDefault();
                 handleSelectTask(task);
               }}
-              className="px-3 py-2.5 hover:bg-focus/5 cursor-pointer transition-colors first:rounded-t-xl last:rounded-b-xl"
+              className="px-3 py-2.5 hover:bg-drip-elevated cursor-pointer transition-colors first:rounded-t-lg last:rounded-b-lg"
             >
               <div className="flex items-center gap-3">
-                <span data-task-id={task.task_id} className="text-focus font-mono shrink-0 w-20">
+                <span data-task-id={task.task_id} className="text-accent-tx font-mono shrink-0 w-20">
                   #{task.task_id}
                 </span>
                 <span className="text-txt-secondary flex-1 truncate min-w-0">

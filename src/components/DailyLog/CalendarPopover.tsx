@@ -137,7 +137,7 @@ export default function CalendarPopover({ selectedDate, onSelectDate, onClose, a
     <div
       ref={popoverRef}
       data-testid="calendar-popover"
-      className={`absolute top-full ${align === 'left' ? 'left-0' : 'right-0'} mt-2 z-50 w-72 bg-drip-elevated border border-focus/30 rounded-[2px] shadow-glass p-4 animate-scale-in`}
+      className={`absolute top-full ${align === 'left' ? 'left-0' : 'right-0'} mt-2 z-50 w-72 bg-drip-elevated border border-drip-border rounded-lg shadow-xl p-4 animate-scale-in`}
       style={noDrag}
       onMouseDown={(e) => e.stopPropagation()}
     >
@@ -145,7 +145,7 @@ export default function CalendarPopover({ selectedDate, onSelectDate, onClose, a
       <div className="flex items-center justify-between mb-3">
         <button
           onClick={handlePrevMonth}
-          className="w-7 h-7 flex items-center justify-center rounded-[2px] text-txt-muted hover:text-txt-primary hover:bg-focus/5 transition-all"
+          className="w-7 h-7 flex items-center justify-center rounded-md text-txt-muted hover:text-txt-primary hover:bg-drip-elevated transition-all"
         >
           <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             <path d="M9 3L5 7L9 11" />
@@ -163,7 +163,7 @@ export default function CalendarPopover({ selectedDate, onSelectDate, onClose, a
           {!isOnToday && (
             <button
               onClick={() => onSelectDate(todayStr)}
-              className="px-2 py-0.5 text-[10px] text-txt-muted border border-focus/20 rounded-[2px] hover:bg-focus/5 hover:text-txt-secondary transition-all"
+              className="px-2 py-0.5 text-[10px] text-txt-muted border border-drip-border rounded-md hover:bg-drip-elevated hover:text-txt-secondary transition-all"
             >
               Today
             </button>
@@ -171,7 +171,7 @@ export default function CalendarPopover({ selectedDate, onSelectDate, onClose, a
           <button
             onClick={handleNextMonth}
             disabled={!canGoNext}
-            className="w-7 h-7 flex items-center justify-center rounded-[2px] text-txt-muted hover:text-txt-primary hover:bg-focus/5 transition-all disabled:opacity-20 disabled:cursor-not-allowed"
+            className="w-7 h-7 flex items-center justify-center rounded-md text-txt-muted hover:text-txt-primary hover:bg-drip-elevated transition-all disabled:opacity-20 disabled:cursor-not-allowed"
           >
             <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
               <path d="M5 3L9 7L5 11" />
@@ -193,7 +193,7 @@ export default function CalendarPopover({ selectedDate, onSelectDate, onClose, a
       <div className="grid grid-cols-7 gap-1">
         {isLoading ? (
           <div className="col-span-7 flex items-center justify-center py-8">
-            <div className="w-4 h-4 border-2 border-focus/20 border-t-focus rounded-full animate-spin" />
+            <div className="w-4 h-4 border-2 border-drip-border border-t-accent rounded-full animate-spin" />
           </div>
         ) : (
           cells.map((cell, i) => {
@@ -211,16 +211,16 @@ export default function CalendarPopover({ selectedDate, onSelectDate, onClose, a
               <button
                 key={cell.day}
                 onClick={() => handleDayClick(cell.day!)}
-                className={`cal-cell relative rounded-[2px] flex flex-col items-center justify-center aspect-square transition-colors
-                  ${isSelected ? 'bg-focus/20 text-txt-primary' : 'hover:bg-focus/10 text-txt-secondary'}
-                  ${isToday ? 'ring-1 ring-focus ring-offset-1 ring-offset-drip-elevated' : ''}
+                className={`cal-cell relative rounded-md flex flex-col items-center justify-center aspect-square transition-colors
+                  ${isSelected ? 'bg-accent/20 text-txt-primary' : 'hover:bg-accent/10 text-txt-secondary'}
+                  ${isToday ? 'ring-1 ring-accent ring-offset-1 ring-offset-drip-elevated' : ''}
                 `}
               >
                 <span className={`text-[11px] font-mono leading-none ${isSelected ? 'font-semibold text-txt-primary' : ''}`}>
                   {cell.day}
                 </span>
                 {hasActivity && (
-                  <span className="w-1 h-1 rounded-full bg-focus mt-0.5" />
+                  <span className="w-1 h-1 rounded-full bg-accent mt-0.5" />
                 )}
               </button>
             );

@@ -36,7 +36,7 @@ export default function EntriesTable(props: Props) {
   }, [some]);
 
   return (
-    <section aria-label="Time entries" className="flex-1 min-h-[260px] flex flex-col border border-drip-elevated rounded-[2px]">
+    <section aria-label="Time entries" className="flex-1 min-h-[260px] flex flex-col border border-drip-elevated rounded-lg">
       <div data-testid="entries-body" className="flex-1 min-h-0 flex flex-col overflow-x-auto overflow-y-hidden">
         <div className="flex-1 min-h-0 min-w-[680px] wide:min-w-0 flex flex-col">
           {viewMode === 'list' && (
@@ -49,7 +49,7 @@ export default function EntriesTable(props: Props) {
                 disabled={busy || summary.selectableCount === 0}
                 aria-label="Select all loggable entries"
                 title={summary.selectableCount === 0 ? 'Nothing to select' : undefined}
-                className="w-4 h-4 m-0 accent-focus cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+                className="w-4 h-4 m-0 accent-accent cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
               />
               <span>Time</span><span>Dur</span><span>Task</span><span>Comment → Easy8</span><span>Billable</span><span />
             </div>
@@ -60,7 +60,7 @@ export default function EntriesTable(props: Props) {
               type="button"
               onClick={onAddEntry}
               disabled={busy}
-              className="shrink-0 h-11 mx-4 my-2 flex items-center justify-center gap-2.5 border border-dashed border-drip-border rounded-[2px] now-label text-txt-muted hover:text-txt-primary hover:border-txt-dim transition-colors disabled:opacity-40 disabled:pointer-events-none"
+              className="shrink-0 h-11 mx-4 my-2 flex items-center justify-center gap-2.5 border border-dashed border-drip-border rounded-md now-label text-txt-muted hover:text-txt-primary hover:border-txt-dim transition-colors disabled:opacity-40 disabled:pointer-events-none"
             >
               + Add entry
               {windowFocused && <kbd className="border border-drip-border px-1.5 font-mono text-[10.5px]">N</kbd>}
@@ -73,12 +73,12 @@ export default function EntriesTable(props: Props) {
         <span className="min-w-0 truncate">
           <span className="text-txt-primary">{summary.selected.count}</span> selected
           {summary.selected.count > 0 && <> · <span className="text-txt-primary">{formatMinutesPadded(summary.selected.minutes)}</span></>}
-          {summary.needsTask > 0 && <> · <span className="text-focus">{summary.needsTask} blocked: needs a task</span></>}
+          {summary.needsTask > 0 && <> · <span className="text-accent-tx">{summary.needsTask} blocked: needs a task</span></>}
         </span>
         {summary.logged.count > 0 && (
           <span className="shrink-0">
             {summary.logged.count} logged{isToday ? ' today' : ''} ·{' '}
-            <button type="button" onClick={onToggleLogged} className="text-focus hover:text-focus-light">
+            <button type="button" onClick={onToggleLogged} className="text-accent-tx hover:underline">
               {showingLogged ? 'hide' : 'show'}
             </button>
           </span>

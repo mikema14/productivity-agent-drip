@@ -6,6 +6,7 @@ import PlanBoard, { SHOW_DONE_KEY, SHOW_TASK_IDS_KEY } from './PlanBoard';
 import { useListsStore } from '../../stores/listsStore';
 import { useTimerStore } from '../../stores/timerStore';
 import type { ListItem, PomodoroSession, TaskList } from '../../types';
+import { getCurrentDate } from '../../utils/time';
 
 type DragHandlers = {
   onDragStart?: (e: { active: { id: string } }) => void;
@@ -513,9 +514,9 @@ describe('PlanBoard — list scope', () => {
 });
 
 describe('PlanBoard — Today extras', () => {
-  const today = new Date().toISOString().split('T')[0];
+  const today = getCurrentDate();
   const session = (i: number, minutes: number, source: 'pomodoro' | 'break' = 'pomodoro'): PomodoroSession => ({
-    id: `s${i}`, start_at: `${today}T09:00:00.000Z`, end_at: null, duration_minutes: minutes, task_id: '689742', source,
+    id: `s${i}`, start_at: new Date(`${today}T09:00:00`).toISOString(), end_at: null, duration_minutes: minutes, task_id: '689742', source,
     comment: null, logged: 0, log_sent_at: null, server_entry_id: null,
   } as PomodoroSession);
 

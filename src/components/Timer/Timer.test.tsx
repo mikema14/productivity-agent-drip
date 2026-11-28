@@ -21,7 +21,7 @@ const today = getCurrentDate();
 
 function makeSession(i: number, overrides: Partial<PomodoroSession> = {}): PomodoroSession {
   return {
-    id: `s${i}`, start_at: `${today}T09:0${i}:00.000Z`, end_at: `${today}T09:3${i}:00.000Z`,
+    id: `s${i}`, start_at: new Date(`${today}T09:0${i}:00`).toISOString(), end_at: new Date(`${today}T09:3${i}:00`).toISOString(),
     duration_minutes: 25, task_id: '600001', source: 'pomodoro', comment: null,
     logged: 0, log_sent_at: null, server_entry_id: null, billable: 1, ...overrides,
   } as PomodoroSession;

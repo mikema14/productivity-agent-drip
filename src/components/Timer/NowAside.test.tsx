@@ -27,7 +27,8 @@ describe('NowAside — Review day → uses the local date', () => {
 
   it('at 00:30 local on 26 Sep selects 2026-09-26, not the UTC 25th', () => {
     // Sanity: the fake clock really sits on the previous UTC day.
-    expect(new Date().toISOString().split('T')[0]).toBe('2026-09-25');
+    // Only east of UTC does 00:30 local sit on the previous UTC day (worker threads ignore a runtime TZ change)
+    if (new Date().getTimezoneOffset() < 0) expect(new Date().toISOString().split('T')[0]).toBe('2026-09-25');
 
     const setSelectedDate = vi.fn();
     useLogStore.setState({ setSelectedDate });

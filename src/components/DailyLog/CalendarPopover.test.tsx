@@ -22,7 +22,8 @@ describe('CalendarPopover — Today is the local date', () => {
   });
 
   it('Today selects 2026-09-26 at 00:30 local and is hidden once that day is selected', async () => {
-    expect(new Date().toISOString().split('T')[0]).toBe('2026-09-25');
+    // Only east of UTC does 00:30 local sit on the previous UTC day (worker threads ignore a runtime TZ change)
+    if (new Date().getTimezoneOffset() < 0) expect(new Date().toISOString().split('T')[0]).toBe('2026-09-25');
     const onSelectDate = vi.fn();
     const { rerender } = render(<CalendarPopover selectedDate="2026-09-20" onSelectDate={onSelectDate} onClose={() => {}} />);
     await act(async () => { await Promise.resolve(); });

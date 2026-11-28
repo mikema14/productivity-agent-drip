@@ -38,6 +38,7 @@ const arg = (name, dflt) => {
 const OUT = arg('out', 'cely-c0-before');
 const SCHEMES = arg('schemes', 'dark').split(',');
 const ONLY_NOW = arg('only', '') === 'now'; // C6: just the four Now states (ready, running, paused, break)
+const ONLY_REVIEW = arg('only', '') === 'review'; // C7: Review list, timeline, new entry, templates
 const SIZES = arg('sizes', '1200x800,800x600').split(',').map(s => s.split('x').map(Number));
 
 function fail(msg) {
@@ -150,7 +151,9 @@ function bridgeInit() {
     getRankedRecentTasks: async () => rank,
     searchTasks: async () => tasks,
     getTaskMinutesByRange: async () => ({ 990001: 75, 990002: 25 }),
-    getTemplates: async () => [],
+    getTemplates: async () => [
+      { id: 't1', name: 'Weekly sync', task_id: '990003', default_duration: 30, billable: 1, comment: 'Weekly sync with the client', created_at: at(7, 0) },
+    ],
     addAdhocEntry: async () => 'new-adhoc',
   });
   window.listsAPI = bridge({
@@ -281,12 +284,33 @@ async function main() {
           await nav.getByRole('button', { name: label }).click();
         };
 
-        if (!ONLY_NOW) {
+        if (!ONLY_NOW && !ONLY_REVIEW) {
           await go('Waiting on you');
           await page.getByText('Fixture: Acme export fails on large files').first().waitFor({ timeout: 20_000 });
           await measure('agenda');
         }
 
+        if (ONLY_REVIEW) {
+          // C7: all on stubbed bridges; nothing is ticked, typed or logged, the new-entry window is left with Cancel.
+          await go('Review');
+          await page.getByTestId('review-date').waitFor();
+          await measure('review-list');
+          await page.getByRole('button', { name: 'Timeline', exact: true }).click();
+          await page.getByTestId('review-date').waitFor();
+          // the day starts at 00:00; bring the fixture's morning rows into view (a scroll only)
+          await page.getByText('09:00', { exact: true }).first().evaluate(el => el.scrollIntoView({ block: 'start' })).catch(() => {});
+          await measure('review-timeline');
+          await page.getByRole('button', { name: 'List', exact: true }).click();
+          await page.getByRole('button', { name: '+ Add entry' }).click();
+          await page.getByText('Duration (minutes)').waitFor();
+          await measure('review-new');
+          await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+          await page.getByRole('button', { name: 'Templates', exact: true }).click();
+          await page.getByText('Weekly sync with the client').or(page.getByText('Weekly sync').first()).first().waitFor();
+          await measure('review-templates');
+          await ctx.close();
+          continue;
+        }
         await go('Now');
         await page.getByTestId('now-pill').filter({ hasText: 'Ready' }).waitFor();
         await measure('now-ready');

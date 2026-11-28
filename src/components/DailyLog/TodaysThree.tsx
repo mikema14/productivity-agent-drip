@@ -43,22 +43,22 @@ export default function TodaysThree() {
         const taskId = idOf(item);
         const carried = carriedDays(item.today_since, now);
         return (
-          <div key={item.id} data-testid="today-item" className="flex flex-col gap-1.5 px-3 py-2.5 border border-drip-border rounded-[2px]">
+          <div key={item.id} data-testid="today-item" className="flex flex-col gap-1.5 px-3 py-2.5 border border-drip-border rounded-lg">
             <span className="flex items-baseline gap-2 min-w-0 font-display text-[13px] text-txt-primary">
               {taskId
-                ? <span data-task-id={taskId} className="shrink-0 font-mono text-[11px] text-focus">{taskId}</span>
+                ? <span data-task-id={taskId} className="shrink-0 font-mono text-[11px] text-accent-tx">{taskId}</span>
                 : <span className="shrink-0 font-display text-[11px] text-txt-dim">No task ID</span>}
               <span title={item.title} className="min-w-0 truncate">{item.title}</span>
             </span>
             <div className="flex items-center justify-between gap-2">
               {carried >= 2
-                ? <span data-testid="carried" className="font-mono text-[10px] tracking-[1px] uppercase text-focus whitespace-nowrap">Carried {carried}×</span>
+                ? <span data-testid="carried" className="font-mono text-[10px] tracking-[1px] uppercase text-accent-tx whitespace-nowrap">Carried {carried}×</span>
                 : <span />}
-              <div role="group" aria-label="Outcome" className="shrink-0 inline-flex border border-drip-border font-mono text-[9.5px] tracking-[1px] uppercase">
-                <button type="button" aria-pressed={false} onClick={() => void updateItem(item.id, { completed: 1 })} className={`${SEGMENT} text-txt-secondary hover:text-txt-primary hover:bg-focus/5`}>Done</button>
-                <button type="button" aria-pressed title="Stays in Today" className={`${SEGMENT} border-l border-drip-border bg-focus text-drip-bg font-semibold`}>Carry</button>
-                <button type="button" aria-pressed={false} onClick={() => void moveItem(item.id, 'this_week', nextOrder('this_week'))} title="Moves to This week" className={`${SEGMENT} border-l border-drip-border text-txt-secondary hover:text-txt-primary hover:bg-focus/5`}>Week</button>
-                <button type="button" aria-pressed={false} onClick={() => void moveItem(item.id, 'backlog', nextOrder('backlog'))} title="Moves to Backlog" className={`${SEGMENT} border-l border-drip-border text-txt-secondary hover:text-txt-primary hover:bg-focus/5`}>Drop</button>
+              <div role="group" aria-label="Outcome" className="shrink-0 inline-flex border border-drip-border rounded-md overflow-hidden font-mono text-[9.5px] tracking-[1px] uppercase">
+                <button type="button" aria-pressed={false} onClick={() => void updateItem(item.id, { completed: 1 })} className={`${SEGMENT} text-txt-secondary hover:text-txt-primary hover:bg-drip-elevated`}>Done</button>
+                <button type="button" aria-pressed title="Stays in Today" className={`${SEGMENT} border-l border-drip-border bg-accent text-on font-semibold`}>Carry</button>
+                <button type="button" aria-pressed={false} onClick={() => void moveItem(item.id, 'this_week', nextOrder('this_week'))} title="Moves to This week" className={`${SEGMENT} border-l border-drip-border text-txt-secondary hover:text-txt-primary hover:bg-drip-elevated`}>Week</button>
+                <button type="button" aria-pressed={false} onClick={() => void moveItem(item.id, 'backlog', nextOrder('backlog'))} title="Moves to Backlog" className={`${SEGMENT} border-l border-drip-border text-txt-secondary hover:text-txt-primary hover:bg-drip-elevated`}>Drop</button>
               </div>
             </div>
           </div>

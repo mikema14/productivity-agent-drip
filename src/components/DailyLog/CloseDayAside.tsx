@@ -42,7 +42,7 @@ export default function CloseDayAside({ isToday, locked, savedReflection }: Clos
       <div className="flex-1" />
 
       {locked && (
-        <div className="h-[44px] shrink-0 flex items-center justify-center border border-drip-elevated rounded-[2px] font-display text-[13px] text-txt-muted">
+        <div className="h-[44px] shrink-0 flex items-center justify-center border border-drip-elevated rounded-md font-display text-[13px] text-txt-muted">
           Day ended
         </div>
       )}
