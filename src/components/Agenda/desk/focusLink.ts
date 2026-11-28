@@ -136,15 +136,17 @@ function armSaveWrapper(rec: FocusRecord): void {
  * The timer left focus while the record was still there: either the focus was cancelled (nothing was saved) or the
  * bridge would not take the wrapper. Look for the session this focus saved; no session, no link.
  */
-async function afterFocus(): Promise<void> {
+async function afterFocus(watched: TimerLook): Promise<void> {
   const rec = parse(raw());
   if (!rec) return;
   write(null);
   disarm();
+  // the record must belong to the focus that was just watched; a stale one (a reload cut its focus off) never links
+  if (focusingCardId(rec, watched) !== rec.cardId) return;
   try {
     const sessions = await window.timerAPI.getSessions(getCurrentDate());
     const mine = sessions
-      .filter(s => s.source === 'pomodoro' && String(s.task_id ?? '') === String(rec.taskId ?? '') && new Date(s.start_at).getTime() >= rec.startedAt - 5000)
+      .filter(s => s.source === 'pomodoro' && String(s.task_id ?? '') === String(rec.taskId ?? '') && Math.abs(new Date(s.start_at).getTime() - rec.startedAt) <= SAME_START_MS)
       .sort((a, b) => b.start_at.localeCompare(a.start_at))[0];
     if (mine) send(rec.cardId, String(mine.id));
   } catch (e) {
@@ -156,8 +158,10 @@ async function afterFocus(): Promise<void> {
 export function watchFocusLink(): void {
   if (watching) return;
   watching = true;
+  // a record left by a focus that a reload or restart cut off: no focus runs now, so it belongs to nobody
+  if (useTimerStore.getState().status !== 'focus') write(null);
   useTimerStore.subscribe((s, prev) => {
-    if (prev.status === 'focus' && s.status !== 'focus') void afterFocus();
+    if (prev.status === 'focus' && s.status !== 'focus') void afterFocus(prev);
   });
 }
 

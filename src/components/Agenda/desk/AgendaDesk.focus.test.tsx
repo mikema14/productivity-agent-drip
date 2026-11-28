@@ -186,4 +186,44 @@ describe('AgendaDesk: Focus from a card (C2)', () => {
     expect(useTimerStore.getState().status).toBe('idle');
     expect(timer().startMainTimer).not.toHaveBeenCalled();
   });
+
+  const stale = (taskId: string | null) => localStorage.setItem('drip.agenda.focusCard', JSON.stringify({ cardId: 9101, taskId, startedAt: Date.now() - 3600_000 }));
+  const nowFocus = async (taskId?: string) => {
+    window.timerAPI.getSessions = vi.fn(async () => [{ id: 's9', start_at: new Date(Date.now() - 120_000).toISOString(), source: 'pomodoro', task_id: taskId ?? null, duration_minutes: 2 }]) as unknown as Window['timerAPI']['getSessions'];
+    await act(async () => { await useTimerStore.getState().startFocus(taskId); setTimer({ sessionStartTime: new Date(Date.now() - 120_000) }); await useTimerStore.getState().finishEarly(); });
+    await settle();
+  };
+
+  it('a stale record from a cut-off focus never links a later Now focus on the same task', async () => {
+    const { srv } = await open();
+    stale('704221');
+    await nowFocus('704221');
+    expect(srv.of('/api/link')).toHaveLength(0);
+    expect(localStorage.getItem('drip.agenda.focusCard')).toBeNull();
+  });
+
+  it('a stale no-task record never links a later no-task Now focus', async () => {
+    const { srv } = await open();
+    stale(null);
+    await nowFocus();
+    expect(srv.of('/api/link')).toHaveLength(0);
+  });
+
+  it('the fallback search only takes a session that started within 15 s of the card focus', async () => {
+    window.timerAPI = Object.freeze({ ...window.timerAPI, saveSession: vi.fn(async () => 's7'), getSessions: vi.fn(async () => [{ id: 's8', start_at: new Date(Date.now() + 600_000).toISOString(), source: 'pomodoro', task_id: '704221', duration_minutes: 5 }]) }) as unknown as Window['timerAPI'];
+    const { user, srv } = await open();
+    await user.click(screen.getByRole('button', { name: 'Focus' }));
+    await waitFor(() => expect(useTimerStore.getState().status).toBe('focus'));
+    await act(async () => { await useTimerStore.getState().finishEarly(); });
+    await settle();
+    expect(srv.of('/api/link')).toHaveLength(0);
+  });
+
+  it('on startup a leftover record is dropped when no focus runs', async () => {
+    vi.resetModules();
+    stale('704221');
+    const fresh = await import('./focusLink');
+    fresh.watchFocusLink();
+    expect(localStorage.getItem('drip.agenda.focusCard')).toBeNull();
+  });
 });
