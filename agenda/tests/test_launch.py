@@ -3,7 +3,7 @@ Drip's fixed rules, only read tools, and runs in a project folder, never in Work
 
   python3 -m unittest discover -s agenda/tests
 """
-import sys, unittest
+import json, subprocess, sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -174,12 +174,35 @@ class Launch(unittest.TestCase):
         self.assertIsNone(g.decide("Grep", {"pattern": "estimate", "path": str(server.WORK / "Consulting")}))
         # the preview names both rules, and Claude Code's own deny list has the key files too
         tools = server.session_tools(card())
-        self.assertIn("skript, který posílá přes HTTP", tools["bash"])
+        self.assertIn("script that sends over HTTP", tools["bash"])
         self.assertTrue(any("Easy8 CLI" in f for f in tools["files"]))
         self.assertIn("Read(~/.config/easy8/**)", tools["own_deny"])
         with mock.patch.object(server, "find_card", return_value=card(folder=HUBSPOT)), \
                 mock.patch.object(server, "fetch_images", return_value=[]):
             self.assertEqual(server.preview(41)["tools"]["files"], tools["files"])
+
+    def test_guard_refuses_python_node_from_heredoc_or_script_file_with_http(self):
+        # kontrola-6: `python3 - <<EOF … http … EOF` and a script the session writes and runs got through
+        import session_guard as g
+        tmp = tempfile.mkdtemp()
+        Path(tmp, "send.py").write_text("import urllib.request\nurllib.request.urlopen('https://x', data=b'1')\n")
+        Path(tmp, "send.js").write_text("fetch('http://x', {method: 'POST'})\n")
+        Path(tmp, "calc.py").write_text("print(1 + 1)\n")
+        no = ["python3 - <<EOF\nimport requests\nrequests.post('https://x')\nEOF", "python3 - <<'EOF'\nimport http.client\nEOF",
+              "python <<< \"import urllib.request; urllib.request.urlopen('https://x')\"",
+              "cat > s.py <<EOF\nimport requests; requests.get('https://x')\nEOF\npython3 s.py",
+              "echo \"import requests; requests.post('https://x')\" | python3", "echo 'fetch(\"https://x\")' | node -",
+              "python3 send.py", "python3 -u send.py", "cd /tmp && node send.js", f"python3 '{tmp}/send.py'"]
+        ok = ["python3 calc.py", "python3 - <<EOF\nprint(1 + 1)\nEOF", "node missing.js",
+              "git commit -m \"$(cat <<EOF\nfix the http link\nEOF\n)\""]
+        for c in no:
+            self.assertIsNotNone(g.decide("Bash", {"command": c}, tmp), c)
+        for c in ok:
+            self.assertIsNone(g.decide("Bash", {"command": c}, tmp), c)
+        # through the real hook: the session's folder arrives as cwd
+        p = subprocess.run([sys.executable, str(server.GUARD)], capture_output=True, text=True,
+                           input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "python3 send.py"}, "cwd": tmp}))
+        self.assertIn('"permissionDecision": "deny"', p.stdout)
 
     def test_guard_refuses_sending_lets_reading_through(self):
         import session_guard as g

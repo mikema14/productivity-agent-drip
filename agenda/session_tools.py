@@ -4,7 +4,7 @@ A session from the Agenda has the same tools, skills, connectors and settings as
 in that folder (his settings, permission mode bypassPermissions, his CLAUDE.md files, skills, Easy8, Outlook,
 Teams, Leexi, n8n, writing files in the project folder). The one difference: nothing goes to people or outside
 on its own (Easy8 comment or task change, mail, Teams message, time entry, change to an n8n workflow). It
-prepares a draft for Schválit on the card, or asks in the chat.
+prepares a draft for Approve on the card, or asks in the chat.
 
 Enforced twice: DENY goes to --disallowedTools, and session_guard.py (a PreToolUse hook) refuses
   - any connector tool (mcp__…) whose name has a sending or changing verb (WRITE_VERBS), or no reading verb
@@ -18,16 +18,16 @@ Kept as a .py file because Drip packages only *.py, index.html and config.defaul
 
 # Named sending tools (claude.ai connectors; names from `claude mcp list` / the tools, 28 Nov).
 DENY = {
-    "Easy8: komentář, změna úkolu, čas": [
+    "Easy8: comment, task change, time": [
         "mcp__claude_ai_Easy8_MCP__easy8_issues_comments_create", "mcp__claude_ai_Easy8_MCP__easy8_issues_update",
         "mcp__claude_ai_Easy8_MCP__easy8_issues_create", "mcp__claude_ai_Easy8_MCP__easy8_time_entries_create",
         "mcp__claude_ai_Easy8_MCP__easy8_time_entries_update"],
-    "Outlook: odeslání a koncepty mimo Schválit": [
+    "Outlook: sending and drafts outside Approve": [
         "mcp__claude_ai_Microsoft_365__outlook_create_draft", "mcp__claude_ai_Microsoft_365__outlook_create_reply_draft",
         "mcp__claude_ai_Microsoft_365__outlook_create_reply_all_draft", "mcp__claude_ai_Microsoft_365__outlook_update_draft",
         "mcp__claude_ai_Microsoft_365__outlook_send_draft", "mcp__claude_ai_Microsoft_365__outlook_create_event",
         "mcp__claude_ai_Microsoft_365__outlook_update_event"],
-    "n8n: změna, publikace, spuštění": [
+    "n8n: change, publish, run": [
         "mcp__claude_ai_n8n__update_workflow", "mcp__claude_ai_n8n__publish_workflow",
         "mcp__claude_ai_n8n__execute_workflow", "mcp__claude_ai_n8n__create_workflow_from_code",
         "mcp__n8n-vars__update_workflow", "mcp__n8n-vars__publish_workflow", "mcp__n8n-vars__execute_workflow"],
@@ -61,28 +61,32 @@ ALLOW_BACK = [
 # (why, regex on a path). Read, Grep, Glob, Write and Edit refuse them; the shell refuses them too (BASH_DENY).
 # Drip's own draft/act command keeps working: it is let through before these rules (session_guard.own_report).
 SECRET_FILES = [
-    ("soubory s klíči nástrojů (Easy8 CLI, gh, Raycast, n8n CLI)",
+    ("files with tool keys (Easy8 CLI, gh, Raycast, n8n CLI)",
      r"\.config/(?:easy8|gh|raycast)\b|/\.easy8|~/\.easy8|\beasy8/config\.ya?ml|\bgh/hosts\.yml|\.n8n-cli\b"),
-    ("klíč a databáze Dripu", r"\.server-key|productivity\.db|Application[\\ ]+Support/drip\b"),
+    ("Drip's key and database", r"\.server-key|productivity\.db|Application[\\ ]+Support/drip\b"),
 ]
 
 # Shell commands a session may not run: (why, regex on the whole command).
 BASH_DENY = [
     SECRET_FILES[0],
-    ("skript, který posílá přes HTTP", r"\b(?:python[0-9.]*|node)\b[^|;&]*?\s(?:-c|-e|--eval|-p|--print)\b[\s\S]*?https?"),
-    ("zápis do Easy8 přes CLI", r"\beasy8\b[^|;&]*\b(create|update|delete|comment|post|upload|close|assign|log|time)\b"),
+    ("script that sends over HTTP", r"\b(?:python[0-9.]*|node)\b[^|;&]*?\s(?:-c|-e|--eval|-p|--print)\b[\s\S]*?https?"),
+    # kontrola-6: python/node fed from a heredoc or here-string (`python3 - <<EOF … http … EOF`, also when a file is
+    # written and run in one command) or from a pipe; a script file that holds http is refused in session_guard.py
+    ("script from a heredoc or a pipe with http", r"(?=[\s\S]*\b(?:python[0-9.]*|node)\b)[\s\S]*<<[\s\S]*https?|"
+                                               r"https?[\s\S]*\|\s*(?:python[0-9.]*|node)\s*(?:-\s*)?(?:$|[;&|])"),
+    ("writing to Easy8 through the CLI", r"\beasy8\b[^|;&]*\b(create|update|delete|comment|post|upload|close|assign|log|time)\b"),
     # curl: a method other than GET (-X POST, -XPOST, -sX POST, --request POST, --request=POST), a body (-d, -d@file,
     # --data*, --json), a form (-F, --form*) or an upload (-T, --upload-file); short flags are case-sensitive (-f is
     # fail, -F is form). kontrola-4: --request POST, -d@file and -T got through.
-    ("odeslání přes HTTP", r"\bcurl\b[^|;&]*(?:(?-i:\s-[a-zA-Z]*X)\s*['\"]?(?:POST|PUT|PATCH|DELETE)|"
+    ("sending over HTTP", r"\bcurl\b[^|;&]*(?:(?-i:\s-[a-zA-Z]*X)\s*['\"]?(?:POST|PUT|PATCH|DELETE)|"
                           r"--request[\s=]+['\"]?(?:POST|PUT|PATCH|DELETE)|--data|--json|--form|--upload-file|"
                           r"(?-i:\s-[a-zA-Z]*[dFT]))"),
-    ("odeslání přes HTTP", r"\b(?:wget|http|httpie|xh)\b[^|;&]*(?:--post-data|--post-file|--body-data|--body-file|"
+    ("sending over HTTP", r"\b(?:wget|http|httpie|xh)\b[^|;&]*(?:--post-data|--post-file|--body-data|--body-file|"
                           r"--method[\s=]+['\"]?(?:POST|PUT|PATCH|DELETE)|(?-i:\s(?:POST|PUT|PATCH|DELETE)\b)|--form)"),
-    ("Schválit a čas jsou jen Markovy kliky", r"drip_v2\.py['\"]?\s+(approve|time|ingest|init|lock|suggest|idea)\b"),
-    ("čas jde jen přes Review v Dripu", r"drip_log\.py|drip_plan\.py"),
-    ("klíč a kód Dripu", r"\.server-key|DRIP_V2_SERVER_KEY|server\.py|session_guard\.py|session_tools\.py|Drip\.app"),
-    ("databáze Dripu jen přes draft/act", r"productivity\.db(?!['\"]?\s+--item)"),
-    ("pošta a zprávy z Macu", r"\bosascript\b|\bsendmail\b|\bmail\s+-s\b"),
-    ("push a příspěvky do Gitu", r"\bgit\s+push\b|\bgh\s+(pr|issue|api)\b[^|;&]*(create|comment|merge|-X|--method)|\bglab\b"),
+    ("Approve and time are only Marek's clicks", r"drip_v2\.py['\"]?\s+(approve|time|ingest|init|lock|suggest|idea)\b"),
+    ("time goes only through Review in Drip", r"drip_log\.py|drip_plan\.py"),
+    ("Drip's key and code", r"\.server-key|DRIP_V2_SERVER_KEY|server\.py|session_guard\.py|session_tools\.py|Drip\.app"),
+    ("Drip's database only through draft/act", r"productivity\.db(?!['\"]?\s+--item)"),
+    ("mail and messages from the Mac", r"\bosascript\b|\bsendmail\b|\bmail\s+-s\b"),
+    ("git push and posts", r"\bgit\s+push\b|\bgh\s+(pr|issue|api)\b[^|;&]*(create|comment|merge|-X|--method)|\bglab\b"),
 ]
