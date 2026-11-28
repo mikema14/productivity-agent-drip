@@ -16,7 +16,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
 import { _electron as electron } from 'playwright';
-import { prepare, verifyAndClean, USER_DATA } from './db-guard.mjs';
+import { prepare, verifyAndClean, USER_DATA, DB_PATH } from './db-guard.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SIZES = [[1200, 800], [800, 600]];
@@ -47,6 +47,22 @@ async function preflight() {
     // pgrep exits 1 when nothing matches
   }
   if (!(await portFree(5173))) fail('port 5173 is in use; stop `npm run dev` first');
+  // Agenda sessions run in the background and outlive Drip (they are Marek's work, never killed). One that
+  // is still working may write its card into the real DB during the walk, so wait until none is.
+  const working = agendaSessionsWorking();
+  if (working.length) fail(`Agenda session(s) still working on card(s) ${working.join(', ')}; wait until they finish, then rerun`);
+}
+
+/** Card ids in agenda_items whose background session is still working ([] when the table does not exist). */
+function agendaSessionsWorking() {
+  const q = "SELECT id FROM agenda_items WHERE state IN ('running', 'approving') AND session_id LIKE 'bg:%'";
+  try {
+    const has = execFileSync('/usr/bin/sqlite3', ['-readonly', DB_PATH, "SELECT 1 FROM sqlite_master WHERE name = 'agenda_items'"], { encoding: 'utf8' }).trim();
+    if (!has) return [];
+    return execFileSync('/usr/bin/sqlite3', ['-readonly', DB_PATH, q], { encoding: 'utf8' }).split('\n').filter(Boolean);
+  } catch (e) {
+    fail(`cannot read Agenda sessions from ${DB_PATH}: ${e.message}`);
+  }
 }
 
 async function waitFor(check, timeoutMs, what) {

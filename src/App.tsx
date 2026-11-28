@@ -65,7 +65,7 @@ function App() {
   const renderView = () => {
     switch (currentView) {
       case 'agenda':
-        return <AgendaView />;
+        return <AgendaView onNavigate={setCurrentView} />;
       case 'timer':
         return <Timer onNavigate={setCurrentView} />;
       case 'daily-log':

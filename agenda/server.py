@@ -105,8 +105,15 @@ def drip(args: list[str], stdin: str | None = None, **extra) -> dict:
 def setup():
     for d in (DATA, DRAFTS, CAPTURES):
         d.mkdir(parents=True, exist_ok=True)
-    if not CONFIG.exists():  # Marek's own settings (approve_issue_ids, …) survive app updates
-        CONFIG.write_text((HERE / "config.default.json").read_text())
+    # Marek's own settings (approve_issue_ids, …) survive app updates; keys new in the default are added,
+    # his values are never changed.
+    default = json.loads((HERE / "config.default.json").read_text())
+    try:
+        mine = json.loads(CONFIG.read_text()) if CONFIG.exists() else {}
+    except ValueError:
+        mine = None  # a broken file is Marek's to fix; never overwrite it
+    if mine is not None and (not CONFIG.exists() or set(default) - set(mine)):
+        CONFIG.write_text(json.dumps({**default, **mine}, ensure_ascii=False, indent=2) + "\n")
     KEY_FILE.write_text(SERVER_KEY)
     os.chmod(KEY_FILE, 0o600)
     ITEMS_DB_FILE.write_text(str(ITEMS_DB))
@@ -558,12 +565,21 @@ class Handler(BaseHTTPRequestHandler):
             m = body.get("minutes")
             if not isinstance(m, int) or isinstance(m, bool) or not 1 <= m <= 600:
                 return self._json({"ok": False, "error": "Délka musí být 1 až 600 minut."}, 400)
+            task = body.get("task")
+            task = str(task).strip() if task not in (None, "") else None
+            if task is not None and not re.fullmatch(r"[0-9]{1,9}", task):
+                return self._json({"ok": False, "error": "Číslo úkolu Easy8 musí být jen číslice."}, 400)
             with time_lock:
                 card = find_card(item)
                 if not card or item not in [c["id"] for c in drip(["now"]).get("to_log", [])]:
                     return self._json({"ok": False, "error": "Čas u této karty už je zapsaný nebo karta není hotová."})
-                return self._json(drip(["time", "--item", str(item), "--minutes", str(m), "--comment", card["title"]],
-                                       DRIP_V2_LOG_DB=ITEMS_DB))
+                args = ["time", "--item", str(item), "--minutes", str(m), "--comment", card["title"]]
+                if task:
+                    args += ["--task", task]
+                out = drip(args, DRIP_V2_LOG_DB=ITEMS_DB)
+                if not out.get("ok") and "no Easy8 task" in str(out.get("error")):
+                    out["error"] = "Karta nemá úkol Easy8. Napiš jeho číslo do pole vedle tlačítek času."
+                return self._json(out)
         self._json({"error": "not found"}, 404)
 
 
@@ -580,9 +596,10 @@ def watch_parent():
 
 def main():
     threading.Thread(target=watch_parent, daemon=True).start()
+    # Bind first: a second instance must fail before it rewrites the server key the running one uses.
+    srv = ThreadingHTTPServer((HOST, PORT), Handler)
     setup()
     threading.Thread(target=scheduler, daemon=True).start()
-    srv = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"Drip v2 on http://{HOST}:{PORT}", flush=True)
     srv.serve_forever()
 

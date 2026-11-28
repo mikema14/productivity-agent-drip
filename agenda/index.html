@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Drip · Teď</title>
+<title>Agenda</title>
+<script>/* inside Drip (dark-only) the page always uses its own dark colours */
+if (new URLSearchParams(location.search).get('from') === 'drip') document.documentElement.classList.add('dark');</script>
 <style>
 :root {
   --bg: #f5f4ef; --surface: #ffffff; --surface-2: #f0efe9; --text: #1f1e1c; --text-2: #6b6964; --text-3: #9a978f;
@@ -23,6 +25,15 @@
     --shadow: 0 1px 2px rgba(0,0,0,.25), 0 4px 16px rgba(0,0,0,.18);
     --shadow-hover: 0 2px 4px rgba(0,0,0,.3), 0 10px 28px rgba(0,0,0,.28);
   }
+}
+:root.dark {
+  --bg: #262624; --surface: #30302e; --surface-2: #3a3a37; --text: #f2f0ea; --text-2: #b1aea6; --text-3: #85827b;
+  --line: rgba(255,255,255,.07); --accent: #d97757; --accent-soft: rgba(217,119,87,.16);
+  --green: #5cc28a; --green-soft: rgba(92,194,138,.15); --amber: #e0a84a; --amber-soft: rgba(224,168,74,.15);
+  --red: #ef7b7b; --red-soft: rgba(239,123,123,.14); --blue: #7aa2f7; --blue-soft: rgba(122,162,247,.15);
+  --shadow: 0 1px 2px rgba(0,0,0,.25), 0 4px 16px rgba(0,0,0,.18);
+  --shadow-hover: 0 2px 4px rgba(0,0,0,.3), 0 10px 28px rgba(0,0,0,.28);
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
@@ -74,6 +85,7 @@ button { font: inherit; font-size: 13px; font-weight: 600; border: 0; border-rad
   background: var(--surface-2); color: var(--text); transition: transform .12s ease, filter .15s ease, background .15s ease; white-space: nowrap; }
 button:hover { filter: brightness(.97); }
 @media (prefers-color-scheme: dark) { button:hover { filter: brightness(1.12); } }
+:root.dark button:hover { filter: brightness(1.12); }
 button:active { transform: scale(.97); }
 button.primary { background: var(--accent); color: var(--accent-text); }
 button.green { background: var(--green); color: #fff; }
@@ -115,7 +127,7 @@ details.info[open] summary::after { transform: rotate(90deg); }
 <div class="wrap">
   <header>
     <div>
-      <h1>Teď</h1>
+      <h1>Agenda</h1>
       <div class="sub" id="sub">Načítám…</div>
       <div class="errline" id="errline"></div>
     </div>
@@ -215,6 +227,7 @@ function cardHtml(c, kind) {
         <button ${busy ? 'disabled' : ''} onclick="logTime(${id}, 45)">45 min</button>
         <button ${busy ? 'disabled' : ''} onclick="logTime(${id}, 60)">1 h</button></div>
         <input type="number" class="min" id="min-${id}" min="1" max="600" placeholder="min" onkeydown="if(event.key==='Enter')logTime(${id})">
+        ${c.task_id ? '' : `<input type="text" class="min" style="width:120px" inputmode="numeric" id="task-${id}" placeholder="úkol Easy8" title="Karta nemá úkol Easy8: napiš jeho číslo, čas se zapíše k němu">`}
         <button onclick="logTime(${id})">Zapsat</button><span class="spacer"></span>
         ${c.session_id ? `<button class="ghost" onclick="openChat(${id})">Otevřít chat</button>` : ''}
         <button class="ghost" onclick="act(${id}, 'notime', 'Bez času')">Bez času</button></div>`;
@@ -251,7 +264,10 @@ function render() {
   h += `<section><h2>Čeká na tebe <span class="n">${wait.length}</span></h2><div class="cards">${wait.length ? wait.map(c => cardHtml(c)).join('') :
     '<div class="empty"><div class="big">Nic nečeká</div>Nové věci z Easy8 a Teams se načtou každých 15 minut.</div>'}</div></section>`;
   if (run.length) h += `<section><h2>Běží <span class="n">${run.length}</span></h2><div class="cards">${run.map(c => cardHtml(c)).join('')}</div></section>`;
-  if (log.length) h += `<section><h2>Zapsat čas <span class="n">${log.length}</span></h2><div class="cards">${log.map(c => cardHtml(c, 'log')).join('')}</div></section>`;
+  const logged = data.logged || [];
+  if (log.length || logged.length) h += `<section><h2>Zapsat čas <span class="n">${log.length}</span></h2><div class="cards">${log.map(c => cardHtml(c, 'log')).join('')}
+    ${logged.map(c => `<div class="irow" data-id="${c.id}"><span class="chip st-done">Zapsáno ${esc(c.minutes)} min</span><span class="t">${esc(c.title)}</span>
+      <span class="w">${c.task ? esc(c.task) + ' · ' : ''}${ago(c.at)}</span><button onclick="toReview()">Review</button></div>`).join('')}</div></section>`;
   if (info.length) h += `<section><details class="info" ${ui.infoOpen ? 'open' : ''} ontoggle="ui.infoOpen=this.open"><summary>Pro info · ${info.length}</summary>
     ${info.map(c => `<div class="irow" data-id="${c.id}"><span class="chip src-${esc(c.source)}">${esc(SRC[c.source] || c.source)}</span><span class="t" title="${esc(c.snippet)}">${esc(c.title)}</span>
       <span class="w">${esc(c.who || '')} · ${ago(c.created_at)}</span><button onclick="act(${c.id}, 'promote', 'Přesunuto mezi karty')">Na kartu</button></div>`).join('')}</details></section>`;
@@ -304,11 +320,14 @@ async function redo(id) {
   await busyDo(id, async () => { const r = await api('/api/start', { id, reply: true, prompt: `${(c?.suggested_step || {}).prompt || ''}\n\nMarkův pokyn: ${text}${prev}` });
     r.ok ? (ui.open[id] = {}, delete ui.vals[`redo-${id}`], toast('Posláno, session přepracovává.')) : toast(r.error, true); });
 }
+function toReview() { window.parent !== window ? window.parent.postMessage({ type: 'drip:navigate', view: 'review' }, '*') : toast('Review je v Dripu.'); }
 async function logTime(id, minutes) {
+  const task = ((document.getElementById(`task-${id}`) || {}).value || '').trim();
+  if (task && !/^[0-9]{1,9}$/.test(task)) return toast('Číslo úkolu Easy8 jsou jen číslice.', true);
   if (minutes === undefined) minutes = parseInt((document.getElementById(`min-${id}`) || {}).value, 10);
   if (!(minutes >= 1 && minutes <= 600)) return toast('Zadej délku v minutách, 1 až 600.', true);
   document.activeElement?.blur();
-  await busyDo(id, async () => { const r = await api('/api/time', { id, minutes });
+  await busyDo(id, async () => { const r = await api('/api/time', task ? { id, minutes, task } : { id, minutes });
     r.ok ? toast(`Zapsáno do Review v Dripu: ${minutes} min. Do Easy8 nic neodešlo.`) : toast(r.error, true); });
 }
 async function openChat(id) { return once('open' + id, async () => { const r = await api('/api/open', { id }); r.ok ? toast('Chat se otevírá v Claude aplikaci.') : toast(r.error, true); }); }

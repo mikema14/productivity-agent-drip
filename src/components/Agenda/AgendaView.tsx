@@ -1,16 +1,37 @@
 import { useEffect, useState } from 'react';
 import type { AgendaStatus } from '../../types';
+import type { ViewId } from '../Layout/views';
 import KeyButton from '../Timer/KeyButton';
+import { useLogStore } from '../../stores/logStore';
+import { todayString } from '../DailyLog/reviewLogic';
 
 const POLL_MS = 1000;
+export const AGENDA_ORIGIN = 'http://127.0.0.1:8766';
+
+interface Props {
+  onNavigate: (view: ViewId) => void;
+}
 
 /**
  * Agenda (Drip v2, R38): the finished MVP v2 page, shown as it is. Drip's main process runs its server
  * (electron/agendaServer.ts); the page is mounted only while Agenda is open, so each visit loads it fresh
  * and the page logs the visit (R37 „používáš to“).
  */
-export default function AgendaView() {
+export default function AgendaView({ onNavigate }: Props) {
   const [status, setStatus] = useState<AgendaStatus | null>(null);
+
+  // A logged card's „Review“ asks Drip to open Review on today (R1), like Now's „Review day →“.
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== AGENDA_ORIGIN) return;
+      const data = e.data as { type?: string; view?: string } | null;
+      if (data?.type !== 'drip:navigate' || data.view !== 'review') return;
+      useLogStore.getState().setSelectedDate(todayString());
+      onNavigate('daily-log');
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [onNavigate]);
 
   useEffect(() => {
     const api = window.agendaAPI;

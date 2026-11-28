@@ -727,8 +727,18 @@ def now_view(conn, cfg: dict) -> dict:
             AND NOT EXISTS (SELECT 1 FROM agenda_events e WHERE e.item_id = i.id AND e.to_state = 'answered'
                             AND e.from_state = 'info')
             ORDER BY updated_at DESC""", (*TIME_STATES, since)).fetchall()]
+    # Logged today: the card stays as one line „Zapsáno N min → Review“ (Marek, deník ř. 49: „klikl jsem na 30 min a
+    # rovnou to zmizelo“) until a history view exists.
+    midnight = datetime.combine(local_today(), datetime.min.time()).astimezone().astimezone(timezone.utc)
+    logged = []
+    for r in conn.execute(
+            """SELECT i.id, i.title, i.source, e.at, e.detail FROM agenda_events e JOIN agenda_items i ON i.id = e.item_id
+               WHERE e.kind = 'time' AND e.at >= ? ORDER BY e.at DESC""", (iso(midnight),)).fetchall():
+        t = (json.loads(r["detail"] or "{}") or {}).get("time") or {}
+        logged.append({"id": r["id"], "title": r["title"], "source": r["source"], "at": r["at"],
+                       "minutes": t.get("minutes"), "task": t.get("task")})
     sources = meta_get(conn, "sources", {})
-    return {"cards": cards, "info": info, "to_log": to_log,
+    return {"cards": cards, "info": info, "to_log": to_log, "logged": logged,
             "counts": {"waiting": sum(c["state"] in WAITING_STATES for c in cards), "cards": len(cards),
                        "info": len(info), "to_log": len(to_log)},
             "sources": {"easy8": sources.get("easy8", {"fetched_at": None}),
