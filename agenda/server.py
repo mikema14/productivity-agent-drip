@@ -341,7 +341,10 @@ def session_tools(card: dict) -> dict:
     tools in session_tools.py (--disallowedTools) and, by verb, by session_guard.py (PreToolUse hook)."""
     deny = [{"label": g, "tools": list(ts)} for g, ts in session_tools_cfg.DENY.items()]
     own_deny = [f"Bash(python3 '{DRIP_V2}' approve *)", f"Bash(python3 '{DRIP_V2}' time *)", f"Read(/{KEY_FILE})"]
-    hook = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
+    # bgIsolation none: Claude Code would otherwise move a background session's file writes into a git worktree
+    # (Consulting/ is a git folder; 28 Nov card 18 wrote to .claude/worktrees/...), while Marek's own sessions
+    # write in the project folder itself (R48).
+    hook = {"worktree": {"bgIsolation": "none"}, "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
         {"type": "command", "command": f"'{sys.executable}' '{GUARD}'"}]}]}}
     return {"deny": deny, "own_deny": own_deny, "settings": json.dumps(hook),
             "bash": [why for why, _ in session_tools_cfg.BASH_DENY],
