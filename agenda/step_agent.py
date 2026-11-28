@@ -10,8 +10,10 @@ tests/test_step_agent.py checks that. Kept as a .py file because Drip packages o
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+from pathlib import Path
 
 SOURCE_FINGERPRINT = "b2f7b40e94de7b57"
 EDITS = [
@@ -60,17 +62,101 @@ STEPS = {
 SEEN = "nothing, seen"
 
 
-def card_message(facts: dict) -> str:
-    """The card as the test sent it: '## The card' + JSON with the fields of the test's point 5.2."""
-    return "## The card\n" + json.dumps(facts, ensure_ascii=False, indent=1)
+def card_message(facts: dict, examples: list | None = None, project: dict | None = None) -> str:
+    """The card as the test sent it: '## The card' + JSON with the fields of the test's point 5.2. R58: up to 5 of
+    Marek's choices on similar cards where he did not take the suggestion; R59: what the card's project folder
+    already holds (none without a folder)."""
+    out = "## The card\n" + json.dumps(facts, ensure_ascii=False, indent=1)
+    if project:
+        out += "\n\n## The project folder of this card (use what exists; base the step and the prompt on it)\n"
+        if project.get("ssot"):
+            out += "### SSOT.md (top summary)\n" + project["ssot"] + "\n"
+        if project.get("state"):
+            out += "### PROJECT_STATE.md (last entries)\n" + "\n".join(project["state"]) + "\n"
+        for k in ("inputs", "outputs"):
+            if project.get(k):
+                out += f"### {k.capitalize()}/ (file names)\n" + ", ".join(project[k]) + "\n"
+    if examples:
+        out += ("\n\n## Marek's choices on similar cards where he did not take the suggestion (learn from them)\n"
+                + "\n".join(f"- {e}" for e in examples[:5]))
+    return out
 
 
-def command_line(claude: str, facts: dict) -> list[str]:
+# ---------- R59: what the card's project folder already holds ----------
+
+def _first_section(text: str, limit: int = 1500) -> str:
+    """The top summary of SSOT.md: from the start to the second level-2 heading (or the first one after text)."""
+    lines, seen_body = [], False
+    for ln in text.splitlines():
+        if ln.startswith("## ") and seen_body:
+            break
+        if ln.strip() and not ln.startswith("#"):
+            seen_body = True
+        lines.append(ln)
+    out = "\n".join(lines).strip()
+    return out if len(out) <= limit else out[: limit - 1].rstrip() + "…"
+
+
+def _last_entries(text: str, n: int = 5) -> list[str]:
+    """The last n dated entries of PROJECT_STATE.md: headings or bullets that start with a date (2026-11-28 …)."""
+    date = re.compile(r"^\s*(?:#+\s*|[-*]\s*(?:\*\*)?)\[?(\d{4}-\d{2}-\d{2})")
+    entries, cur = [], None
+    for ln in text.splitlines():
+        if date.match(ln):
+            cur = [ln.strip()]
+            entries.append(cur)
+        elif cur is not None and ln.strip() and not ln.startswith("#"):
+            cur.append(ln.strip())
+        elif ln.startswith("#"):
+            cur = None
+    entries.sort(key=lambda e: date.match(e[0]).group(1))
+    return [" ".join(e)[:400] for e in entries[-n:]]
+
+
+def project_extract(folder: str | None) -> dict | None:
+    """R59: SSOT.md top summary (≤ ~1,500 characters), the last 5 entries of PROJECT_STATE.md and the file names in
+    Inputs/ and Outputs/ (no content). No folder (or nothing there), no extract."""
+    if not folder:
+        return None
+    root = Path(folder)
+    if not root.is_dir():
+        return None
+    out = {}
+    try:
+        if (root / "SSOT.md").is_file():
+            out["ssot"] = _first_section((root / "SSOT.md").read_text(encoding="utf-8", errors="replace"))
+        if (root / "PROJECT_STATE.md").is_file():
+            out["state"] = _last_entries((root / "PROJECT_STATE.md").read_text(encoding="utf-8", errors="replace"))
+        for k, d in (("inputs", "Inputs"), ("outputs", "Outputs")):
+            if (root / d).is_dir():
+                out[k] = sorted(f.name for f in (root / d).iterdir() if not f.name.startswith("."))[:60]
+    except OSError:
+        pass
+    return {k: v for k, v in out.items() if v} or None
+
+
+# ---------- R58: lessons (prepared, off unless config agent_lessons is true) ----------
+
+def active_prompt(lessons: dict | None = None) -> str:
+    """The system prompt: the frozen PROMPT plus Marek's approved lessons, when lessons are switched on."""
+    items = [str(x) for x in ((lessons or {}).get("lessons") or [])][:20]
+    if not items:
+        return PROMPT
+    return PROMPT + "\n## Lessons from Marek's corrections (approved by him)\n" + "\n".join(f"- {x}" for x in items) + "\n"
+
+
+def prompt_version(lessons: dict | None = None) -> str:
+    """The version stored with every suggestion and score (R58): fingerprint of the system prompt in use."""
+    return hashlib.sha256(active_prompt(lessons).encode()).hexdigest()[:16]
+
+
+def command_line(claude: str, facts: dict, examples: list | None = None, project: dict | None = None,
+                 lessons: dict | None = None) -> list[str]:
     """No tools, no MCP, no skills, no settings or CLAUDE.md of Marek's: the prompt and the card only (R53).
     Runs on his Claude subscription like the collector (R52)."""
-    return [claude, "-p", card_message(facts), "--model", MODEL, "--system-prompt", PROMPT, "--tools", "",
-            "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "", "--output-format", "json",
-            "--no-session-persistence"]
+    return [claude, "-p", card_message(facts, examples, project), "--model", MODEL, "--system-prompt",
+            active_prompt(lessons), "--tools", "", "--strict-mcp-config", "--disable-slash-commands",
+            "--setting-sources", "", "--output-format", "json", "--no-session-persistence"]
 
 
 def parse(stdout: str, source: str) -> dict:

@@ -870,7 +870,7 @@ def take_suggestion(conn, item_id, res: dict) -> dict:
         item = get_item(conn, item_id)
         detail = {"method": "agent", "model": sa.MODEL, "prompt_fp": sa.PROMPT_FINGERPRINT,
                   **{k: res.get(k) for k in ("ok", "error", "first_step", "backup_step", "chain", "prompt", "reason",
-                                             "seconds")}}
+                                             "seconds", "prompt_version", "examples", "project_extract")}}
         # a message joined the card while the agent worked: the answer is logged, not shown; the server asks again
         stale = bool(res.get("facts_fp")) and res["facts_fp"] != facts_fp(json.loads(item["card_facts"] or "{}"))
         if stale:
@@ -1060,6 +1060,241 @@ def add_idea(conn, text: str, cfg: dict) -> dict:
     return {"ok": True, "item": cur.lastrowid, "key": key, "step": (step or {}).get("label")}
 
 
+# ---------- R58: does the step agent's suggestion hold? ----------
+
+SEEN_LABEL = "nic, viděno"
+
+
+def has_score(conn, item_id) -> bool:
+    return bool(conn.execute("SELECT 1 FROM agenda_events WHERE item_id = ? AND kind = 'score'", (item_id,)).fetchone())
+
+
+def last_agent_suggestion(conn, item_id) -> dict:
+    row = conn.execute("SELECT detail FROM agenda_events WHERE item_id = ? AND kind = 'suggest' AND "
+                       "detail LIKE '%\"method\": \"agent\"%' AND detail LIKE '%\"ok\": true%' ORDER BY id DESC LIMIT 1",
+                       (item_id,)).fetchone()
+    return json.loads(row["detail"]) if row else {}
+
+
+def prompt_diff(orig: str, text: str) -> str:
+    import difflib
+    d = difflib.unified_diff((orig or "").splitlines(), (text or "").splitlines(), "suggested", "Marek", lineterm="", n=0)
+    return "\n".join(d)[:4000]
+
+
+def record_score(conn, item, how: str, chose: str | None = None, orig: str = "", text: str = "") -> dict | None:
+    """R58: one score per card, on Marek's first decision about the step agent's suggestion. +1 = Spustit with the
+    suggested step and an unchanged prompt, or „nic, viděno“ the agent suggested; -1 = Jiný krok, an edited prompt,
+    or „nic, viděno“ against the suggestion (then what he chose and the prompt diff are stored)."""
+    if (item["step_source"] or "") != "agent" or has_score(conn, item["id"]):
+        return None
+    step = json.loads(item["suggested_step"] or "{}")
+    suggested = step.get("label")
+    if how == "seen":
+        score, chose = (1, SEEN_LABEL) if step.get("agent_step") == "nothing, seen" else (-1, SEEN_LABEL)
+    elif how == "alt":
+        score = -1
+    else:
+        edited = (text or "").strip() != (orig or "").strip()
+        score, how = (-1, "edited") if edited else (1, "start")
+        chose = chose or suggested
+    detail = {"score": score, "how": how, "suggested": suggested, "agent_step": step.get("agent_step"),
+              "prompt_version": last_agent_suggestion(conn, item["id"]).get("prompt_version")}
+    if score < 0:
+        detail["chose"] = chose
+        if how in ("edited", "alt") and text:
+            detail["prompt_diff"] = prompt_diff(orig if how == "edited" else step.get("prompt") or "", text)
+    add_event(conn, item["id"], item["state"], item["state"], detail, kind="score")
+    return detail
+
+
+def score_start(conn, item_id, info: dict) -> dict:
+    """Called by the server when Spustit launched a session from the preview (Marek's click)."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        item = get_item(conn, item_id)
+        d = record_score(conn, item, "alt" if info.get("alt") else "start", info.get("label"),
+                         str(info.get("orig") or ""), str(info.get("text") or ""))
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return {"ok": True, "item": item_id, "score": d}
+
+
+def week_start_utc() -> str:
+    today = local_today()
+    monday = today - timedelta(days=today.weekday())
+    return iso(datetime.combine(monday, datetime.min.time()).astimezone().astimezone(timezone.utc))
+
+
+def week_scores(conn) -> dict:
+    rows = [json.loads(r["detail"]) for r in conn.execute(
+        "SELECT detail FROM agenda_events WHERE kind = 'score' AND at >= ?", (week_start_utc(),))]
+    return {"good": sum(1 for d in rows if d.get("score", 0) > 0), "total": len(rows)}
+
+
+KEYWORD = re.compile(r"[a-z0-9]{4,}")
+
+
+def card_words(facts: dict) -> set:
+    task = facts.get("task") or {}
+    return set(KEYWORD.findall(norm_text(f"{facts.get('title') or ''} {task.get('subject') or ''} "
+                                         f"{facts.get('latest_text') or ''}")))
+
+
+def similarity(a: dict, b: dict) -> float:
+    """R58: how alike two cards are: source, tracker, keywords, sender."""
+    ta, tb = (a.get("task") or {}).get("tracker"), (b.get("task") or {}).get("tracker")
+    wa, wb = card_words(a), card_words(b)
+    return (2.0 * (a.get("source") == b.get("source")) + 1.5 * bool(ta and ta == tb)
+            + 3.0 * (len(wa & wb) / len(wa | wb) if wa and wb else 0.0)
+            + 1.0 * bool(a.get("sender") and a.get("sender") == b.get("sender")))
+
+
+def agent_examples(conn, item_id, limit: int = 5, days: int = 60) -> list[str]:
+    """R58: the 5 most similar recent -1 cards, each as „card → suggested → Marek chose“, for the agent's input."""
+    item = get_item(conn, item_id)
+    facts = json.loads(item["card_facts"] or "{}")
+    since = iso(now_utc() - timedelta(days=days))
+    cand = []
+    for r in conn.execute("""SELECT e.detail, i.card_facts FROM agenda_events e JOIN agenda_items i ON i.id = e.item_id
+                             WHERE e.kind = 'score' AND e.at >= ? AND e.item_id != ? ORDER BY e.id DESC""",
+                          (since, item_id)).fetchall():
+        d = json.loads(r["detail"])
+        if d.get("score", 0) >= 0:
+            continue
+        f = json.loads(r["card_facts"] or "{}")
+        sim = similarity(facts, f)
+        if sim <= 2.0:  # the same source alone is not similar enough
+            continue
+        task = f.get("task") or {}
+        what = f"{f.get('source')}{' ' + str(task.get('tracker')) if task.get('tracker') else ''}, " \
+               f"{f.get('sender') or '?'}: \"{snippet(f.get('title') or '', 90)}\" – \"{snippet(f.get('latest_text') or '', 220)}\""
+        how = {"alt": "chose another step", "edited": "kept the step but edited the prompt",
+               "seen": "marked it „nothing, seen“"}.get(d.get("how"), d.get("how"))
+        ex = f"{what} → suggested {d.get('suggested')} → Marek {how}: {d.get('chose')}"
+        if d.get("prompt_diff"):
+            added = [ln[1:].strip() for ln in d["prompt_diff"].splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+            if added:
+                ex += f" (his prompt: \"{snippet(' '.join(added), 300)}\")"
+        cand.append((sim, ex))
+    cand.sort(key=lambda x: -x[0])
+    return [ex for _, ex in cand[:limit]]
+
+
+# ---------- R58: lessons for the agent (prepared; off unless config agent_lessons is true) ----------
+
+def lessons_file() -> Path:
+    return DATA / "agent-lessons.json"
+
+
+def load_lessons() -> dict:
+    try:
+        return json.loads(lessons_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def lessons_on(cfg: dict) -> bool:
+    return bool(cfg.get("agent_lessons", False))
+
+
+def week_minus_cards(conn, days: int = 7) -> list[dict]:
+    since = iso(now_utc() - timedelta(days=days))
+    out = []
+    for r in conn.execute("""SELECT e.detail, i.card_facts FROM agenda_events e JOIN agenda_items i ON i.id = e.item_id
+                             WHERE e.kind = 'score' AND e.at >= ?""", (since,)):
+        d = json.loads(r["detail"])
+        if d.get("score", 0) < 0:
+            out.append({"card": json.loads(r["card_facts"] or "{}"), **d})
+    return out
+
+
+def propose_lessons(conn, lessons: list[str], cfg: dict) -> dict:
+    """A weekly session proposed (at most 3) lessons: they wait on a card „Lekce pro agenta“; Schválit = Marek's ok."""
+    if not lessons_on(cfg):
+        raise Fail("agent lessons are off (config agent_lessons)", 1)
+    lessons = [" ".join(str(x).split()) for x in lessons if str(x).strip()][:3]
+    if not lessons:
+        return {"ok": True, "item": None}
+    key, at_s = f"lesson:{local_today().isoformat()}", iso(now_utc())
+    text = "\n".join(f"- {x}" for x in lessons)
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if conn.execute("SELECT 1 FROM agenda_items WHERE key = ?", (key,)).fetchone():
+            conn.execute("ROLLBACK")
+            return {"ok": True, "item": None, "already": True}
+        h = draft_hash(text)
+        cur = conn.execute(
+            """INSERT INTO agenda_items (key, source, thread_key, state, title, who, snippet, urgency, trigger,
+               draft_text, draft_hash, event_at, last_event_at, created_at, updated_at, step_source)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (key, "lesson", key, "waiting", "Lekce pro agenta", "Drip", f"{len(lessons)} lessons from this week's -1 cards",
+             0, "weekly lessons", text, h, at_s, at_s, at_s, at_s, "rules"))
+        add_event(conn, cur.lastrowid, None, "waiting", {"lessons": lessons})
+        conn.execute("COMMIT")
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    return {"ok": True, "item": cur.lastrowid, "hash": h}
+
+
+def apply_lessons(conn, item_id, given_hash) -> dict:
+    """Marek's ok on „Lekce pro agenta“: the lessons go into the agent's prompt as a new version; the version
+    before is kept for a rollback."""
+    import step_agent as sa
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        item = get_item(conn, item_id)
+        if item["state"] != "waiting" or item["draft_hash"] != given_hash:
+            raise Fail("the lessons changed or are already applied; reload the page", 1)
+        new = [ln[2:].strip() for ln in (item["draft_text"] or "").splitlines() if ln.startswith("- ")]
+        cur = load_lessons()
+        nxt = {"version": int(cur.get("version") or 0) + 1, "lessons": (cur.get("lessons") or []) + new,
+               "since": iso(now_utc()), "previous": {k: cur.get(k) for k in ("version", "lessons", "since")} if cur else None}
+        nxt["prompt_version"] = sa.prompt_version(nxt)
+        lessons_file().write_text(json.dumps(nxt, ensure_ascii=False, indent=1), encoding="utf-8")
+        set_state(conn, item, "done", {"lessons_version": nxt["version"], "prompt_version": nxt["prompt_version"]})
+        add_event(conn, item_id, "done", "done", {"action": "lessons applied"}, kind="notime")
+        conn.execute("COMMIT")
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    return {"ok": True, "item": item_id, "state": "done", "version": nxt["version"]}
+
+
+def success_rate(conn, prompt_version: str | None, since: str, until: str | None = None) -> tuple[int, int]:
+    rows = [json.loads(r["detail"]) for r in conn.execute(
+        "SELECT detail FROM agenda_events WHERE kind = 'score' AND at >= ? AND at < ?", (since, until or "9999"))]
+    rows = [d for d in rows if d.get("prompt_version") == prompt_version]
+    return sum(1 for d in rows if d.get("score", 0) > 0), len(rows)
+
+
+def check_rollback(conn, cfg: dict, min_cards: int = 5) -> dict:
+    """Weekly: if the current lessons version's success (last 7 days) is lower than the previous version's in its
+    last week, the previous version comes back."""
+    import step_agent as sa
+    cur = load_lessons()
+    prev = cur.get("previous")
+    if not lessons_on(cfg) or not prev or not cur.get("since"):
+        return {"ok": True, "rolled_back": False}
+    now = now_utc()
+    g1, n1 = success_rate(conn, sa.prompt_version(cur), iso(now - timedelta(days=7)))
+    since = parse_time(cur["since"])
+    g0, n0 = success_rate(conn, sa.prompt_version(prev), iso(since - timedelta(days=7)), cur["since"])
+    if n1 < min_cards or n0 < min_cards or g1 / n1 >= g0 / n0:
+        return {"ok": True, "rolled_back": False, "current": [g1, n1], "previous": [g0, n0]}
+    back = dict(prev, since=iso(now), previous=None, rolled_back_from=cur.get("version"))
+    back["prompt_version"] = sa.prompt_version(back)
+    lessons_file().write_text(json.dumps(back, ensure_ascii=False, indent=1), encoding="utf-8")
+    add_event(conn, None, None, None, {"rolled_back_from": cur.get("version"), "to": prev.get("version"),
+                                       "current": [g1, n1], "previous": [g0, n0]}, kind="lessons")
+    return {"ok": True, "rolled_back": True, "current": [g1, n1], "previous": [g0, n0]}
+
+
 # ---------- now ----------
 
 def fmt_minutes(m: int) -> str:
@@ -1156,7 +1391,7 @@ def now_view(conn, cfg: dict) -> dict:
             "sources": {"easy8": sources.get("easy8", {"fetched_at": None}),
                         "teams": sources.get("teams", {"fetched_at": None}),
                         "mail": sources.get("mail", {"fetched_at": None})},
-            "cursor": meta_get(conn, "cursor")}
+            "cursor": meta_get(conn, "cursor"), "scores": week_scores(conn)}
 
 
 # ---------- act / draft ----------
@@ -1234,6 +1469,8 @@ def act(conn, item_id, action, session_id=None, text=None, check=False) -> dict:
             fields["reason"] = None
         if action == "snooze":
             fields["snooze_until"] = (local_today() + timedelta(days=1)).isoformat()
+        if action == "seen":  # R58: „nic, viděno“ scores the agent's suggestion
+            record_score(conn, item, "seen")
         if action == "promote" and needs_agent(conn, item):
             fields["step_source"] = "pending"
         if action in ("start", "running") and session_id is not None:
@@ -1596,6 +1833,8 @@ def approve_mail(conn, item_id, given_hash) -> dict:
 
 def approve(conn, item_id, given_hash, cfg) -> dict:
     pre = get_item(conn, item_id)
+    if pre["source"] == "lesson":  # R58: Marek's „ok“ on „Lekce pro agenta“
+        return apply_lessons(conn, item_id, given_hash)
     if pre["source"] == "mail":
         if pre["draft_text"] and pre["state"] in ("waiting", "approve_failed") and NOT_FOR_EASY8.search(pre["draft_text"]):
             raise Fail("Koncept ještě obsahuje poznámky pro tebe nebo mezery [?]. Uprav ho, pak schval.", 1)
@@ -1791,6 +2030,12 @@ def main(argv=None) -> int:
     s.add_argument("--billable", type=int, choices=[0, 1])
     s = sub.add_parser("suggest", parents=[common])
     s.add_argument("--item", type=int, required=True)
+    s = sub.add_parser("score", parents=[common])
+    s.add_argument("--item", type=int, required=True)
+    s = sub.add_parser("examples", parents=[common])
+    s.add_argument("--item", type=int, required=True)
+    s = sub.add_parser("lessons", parents=[common])
+    s.add_argument("--rollback-check", action="store_true")
     s = sub.add_parser("idea", parents=[common])
     s.add_argument("--text", required=True)
     s = sub.add_parser("lock", parents=[common])
@@ -1812,7 +2057,7 @@ def main(argv=None) -> int:
             target = Path(pinned.read_text().strip()) if pinned.exists() else None
             if target is None or Path(a.db).resolve() != target.resolve():
                 raise Fail("draft/act run only on the database of the Drip v2 page's server", 1)
-        if a.cmd in ("approve", "time", "suggest", "idea"):  # only the Agenda server: approve, time, step, idea
+        if a.cmd in ("approve", "time", "suggest", "idea", "score", "lessons"):  # only the Agenda server
             key_file = DATA / ".server-key"
             given = os.environ.get("DRIP_V2_SERVER_KEY", "")
             if not given or not key_file.exists() or given != key_file.read_text().strip():
@@ -1863,6 +2108,15 @@ def main(argv=None) -> int:
                 out = approve(conn, a.item, a.draft_hash, cfg)
             elif a.cmd == "idea":
                 out = add_idea(conn, a.text, cfg)
+            elif a.cmd == "score":
+                out = score_start(conn, a.item, json.loads(sys.stdin.read() or "{}"))
+            elif a.cmd == "examples":
+                out = {"ok": True, "examples": agent_examples(conn, a.item)}
+            elif a.cmd == "lessons":
+                if a.rollback_check:
+                    out = check_rollback(conn, cfg)
+                else:
+                    out = propose_lessons(conn, json.loads(sys.stdin.read() or "[]"), cfg)
             elif a.cmd == "time":
                 out = log_time(conn, a.db, a.item, a.minutes, a.comment, a.task, a.billable)
             elif a.cmd == "suggest":
