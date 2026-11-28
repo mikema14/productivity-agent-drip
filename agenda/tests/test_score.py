@@ -100,6 +100,18 @@ class Score(unittest.TestCase):
         self.cli("act", "--db", str(self.db), "--item", str(c), "--action", "restore")
         self.assertEqual(len(self.scores()), 1)
 
+    def test_undo_of_a_later_seen_keeps_an_earlier_valid_score(self):
+        b = self.card(10, "Můžeš se podívat na export?")
+        self.cli("act", "--db", str(self.db), "--item", str(b), "--action", "seen")
+        self.assertEqual(len(self.scores()), 1)
+        c = sqlite3.connect(self.db)
+        c.execute("UPDATE agenda_items SET state = 'new' WHERE id = ?", (b,))  # the card came back by another way
+        c.commit(); c.close()
+        self.cli("act", "--db", str(self.db), "--item", str(b), "--action", "seen")  # no second score (one per card)
+        self.assertEqual(len(self.scores()), 1)
+        self.assertTrue(self.cli("act", "--db", str(self.db), "--item", str(b), "--action", "restore")["ok"])
+        self.assertEqual(len(self.scores()), 1)  # the first, valid score stays
+
     def test_project_extract(self):
         root = self.tmp / "proj"; (root / "Inputs").mkdir(parents=True); (root / "Outputs").mkdir()
         (root / "SSOT.md").write_text("# P\n\nKlient chce jen CSV.\n\n## Register\nx\n")

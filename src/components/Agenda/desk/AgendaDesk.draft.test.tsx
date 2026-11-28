@@ -101,6 +101,40 @@ describe('AgendaDesk: the draft (M4)', () => {
     });
   }
 
+  it('while the card is in Edit, ⌘↵ approves nothing, also after clicking beside the field; after Cancel it works again', async () => {
+    const { user, srv } = await open();
+    await select(9006);
+    await user.keyboard('e');
+    const field = await screen.findByRole('textbox', { name: 'Edit the draft' });
+    await user.type(field, ' changed');
+    await user.click(screen.getByRole('heading', { name: /Comment for the Acme task/ })); // beside the field: focus leaves it
+    expect(field).not.toHaveFocus();
+    await user.keyboard(cmdEnter);
+    await settle();
+    expect(srv.of('/api/approve')).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.keyboard(cmdEnter);
+    await settle();
+    expect(srv.of('/api/approve')).toEqual([{ id: 9006, hash: 'hash-9006-v1' }]);
+  });
+
+  it('narrow window: ⌘↵ on the list (draft not on screen) approves nothing; with the detail on screen it approves once', async () => {
+    const style = document.createElement('style');
+    style.textContent = ".ad-app[data-pane='list'] .ad-detail { display: none; }"; // what the container query does below 1000 px
+    document.head.appendChild(style);
+    try {
+      const { user, srv } = await open();
+      await select(9006);
+      await user.keyboard(cmdEnter);
+      await settle();
+      expect(srv.of('/api/approve')).toHaveLength(0);
+      await user.click(document.querySelector('.ad-row[data-card-id="9006"]') as HTMLElement); // opens the detail
+      await user.keyboard(cmdEnter);
+      await settle();
+      expect(srv.of('/api/approve')).toEqual([{ id: 9006, hash: 'hash-9006-v1' }]);
+    } finally { style.remove(); }
+  });
+
   it('Teams and idea cards have no Approve and ⌘↵ sends nothing; Copy text puts draft.plain on the clipboard', async () => {
     const { user, srv } = await open();
     const writeText = vi.fn(async () => undefined);

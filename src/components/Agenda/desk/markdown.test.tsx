@@ -31,6 +31,8 @@ describe('Markdown (drafts)', () => {
     expect(container.querySelector('img')).toBeNull();
     expect(container.querySelector('[onerror], [onclick]')).toBeNull();
     expect(container.querySelector('a')).toBeNull();
+    expect(container.textContent).toContain('click (javascript:alert(1))'); // Marek sees the label and the raw address
+    expect(container.textContent).toContain('pic (javascript:alert(2))');
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
     expect(container.textContent).toContain('<script>window.__pwned = 1</script>');
     expect(container.textContent).toContain('onerror=');

@@ -79,6 +79,8 @@ export default function AgendaDesk({ onClassic }: Props) {
   const stuck = !!live && live.state === 'stuck';
   const chatOk = !!live && !!live.session_id && (draftOpen || stuck || isQuestion(live));
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  const detailVisible = () => { const d = rootRef.current?.querySelector('.ad-detail'); return !!d && getComputedStyle(d).display !== 'none'; };
   const paneRef = useRef(pane);
   paneRef.current = pane;
   useDeskKeys({
@@ -94,7 +96,8 @@ export default function AgendaDesk({ onClassic }: Props) {
       snooze: btn.snooze && card ? () => void actions.act(card, 'snooze') : undefined,
       dismiss: btn.dismiss && card ? () => void actions.act(card, 'dismiss') : undefined,
       feedback: card ? () => actions.openFeedback(card.id) : undefined,
-      approve: live && canApprove(live) ? () => void actions.approve(live) : undefined,
+      // never while the card is in Edit, and only when its detail is on screen (narrow window on the list: it is not)
+      approve: live && canApprove(live) && actions.mode[live.id] !== 'edit' ? () => { if (detailVisible()) void actions.approve(live); } : undefined,
       edit: live && draftOpen && actions.mode[live.id] !== 'edit' ? () => actions.setMode(live.id, 'edit') : undefined,
       reply: live && draftOpen ? () => actions.setMode(live.id, actions.mode[live.id] === 'reply' ? undefined : 'reply') : undefined,
       chat: chatOk && live ? () => void actions.openChat(live) : undefined,
@@ -109,6 +112,7 @@ export default function AgendaDesk({ onClassic }: Props) {
   return (
     <div
       className="agenda-desk"
+      ref={rootRef}
       data-testid="agenda-desk"
       // a mouse click leaves no focus on a button (keys would stop); a keyboard press keeps it
       onClick={e => { const b = (e.target as HTMLElement).closest('button'); if (b && e.detail > 0) b.blur(); }}

@@ -53,7 +53,7 @@ export function renderInline(src: string, keyPrefix = 'i'): ReactNode[] {
           const label = src.slice(open + 1, close);
           flush();
           if (SAFE_URL.test(m[1])) out.push(link(m[1], renderInline(label || m[1], `${keyPrefix}${n}l`), key()));
-          else out.push(...renderInline(label, `${keyPrefix}${n++}t`)); // an unsafe address is not a link
+          else out.push(`${label} (${m[1]})`); // an unsafe address is not a link; label and address show as text
           i = close + 1 + m[0].length;
           continue;
         }

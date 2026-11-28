@@ -1525,12 +1525,15 @@ def act(conn, item_id, action, session_id=None, text=None, check=False) -> dict:
             fields.update(draft_text=None, draft_hash=None, approve_marker=None)
         if action == "restore":  # same rule as waking a snoozed card: a card with a draft waits on Marek again
             to_state = "waiting" if item["draft_text"] is not None else "new"
-            # Undo of "Seen, nothing": take back the score that click recorded, so the next real decision is scored
-            last = conn.execute("SELECT detail FROM agenda_events WHERE item_id = ? AND kind = 'state' AND to_state = 'dismissed' "
+            # Undo of "Seen, nothing": take back the score of that latest Seen click only (it sits right before its state event)
+            last = conn.execute("SELECT id, detail FROM agenda_events WHERE item_id = ? AND kind = 'state' AND to_state = 'dismissed' "
                                 "ORDER BY id DESC LIMIT 1", (item["id"],)).fetchone()
             if last and json.loads(last["detail"] or "{}").get("seen"):
-                conn.execute("DELETE FROM agenda_events WHERE item_id = ? AND kind = 'score' AND detail LIKE '%\"how\": \"seen\"%'",
-                             (item["id"],))
+                sc = conn.execute("SELECT id FROM agenda_events WHERE item_id = ? AND kind = 'score' AND id < ? AND "
+                                  "detail LIKE '%\"how\": \"seen\"%' ORDER BY id DESC LIMIT 1", (item["id"], last["id"])).fetchone()
+                if sc and not conn.execute("SELECT 1 FROM agenda_events WHERE item_id = ? AND kind = 'state' AND id > ? AND id < ?",
+                                           (item["id"], sc["id"], last["id"])).fetchone():
+                    conn.execute("DELETE FROM agenda_events WHERE id = ?", (sc["id"],))
         if action == "retry":
             to_state = "waiting" if item["state"] == "approve_failed" else "running"
             fields["reason"] = None
