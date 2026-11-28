@@ -94,7 +94,7 @@ def env(**extra) -> dict:
 
 
 def drip(args: list[str], stdin: str | None = None, **extra) -> dict:
-    if args and args[0] in ("approve", "time", "suggest"):
+    if args and args[0] in ("approve", "time", "suggest", "idea", "score", "lessons"):
         extra["DRIP_V2_SERVER_KEY"] = SERVER_KEY
     with lock:
         try:

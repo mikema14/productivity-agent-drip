@@ -4,8 +4,8 @@
 
 
 Path prefixes used below (all paths are absolute once expanded):
-- `` = `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/` (branch `feature/task-picker`, uncommitted task-picker work)
-- `I/` = `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip-idle/` (branch `feature/idle-kickoff`, on top of `feature/raycast-focus`, v1.0.5)
+- `` = `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/` (branch `feature/task-picker`, uncommitted task-picker work)
+- `I/` = `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip-idle/` (branch `feature/idle-kickoff`, on top of `feature/raycast-focus`, v1.0.5)
 - Mockups: `/private/tmp/claude-501/-Users-marekmikesz-Documents-Claude-workplace-Drip-productivity-agent-drip/513a3341-4a1c-4a6c-84f8-74fcd18721b3/scratchpad/drip-design/project/`
 
 IPC bridge names (`electron/preload.ts:547-551`): `window.timerAPI`, `window.logAPI`, `window.dashboardAPI`, `window.aiAPI`, `window.listsAPI`; overlay window uses `window.overlayAPI` (`electron/overlayPreload.ts`).

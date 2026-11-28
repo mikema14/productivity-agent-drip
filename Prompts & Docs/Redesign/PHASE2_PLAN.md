@@ -361,8 +361,8 @@ Each item: what the mockup shows vs what exists, the options, and my recommendat
 **P21. Subtitle strings the mockup shows but the data cannot produce** (`from Leexi calls`, `3 clients · billable`). Options: (a) rule `logs to <id>` | `billable` | `not billable` only; (b) add a `lists.subtitle` column (new feature). **Recommend (a).**
 
 ### Critical files for implementation
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/src/components/Lists/AllListsOverview.tsx` and `ListPlanningView.tsx` (sources of every behaviour, then deleted)
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/src/stores/listsStore.ts`
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/src/components/Layout/ListsPanel.tsx`
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/src/components/Timer/Timer.tsx` (one effect) and `src/stores/timerStore.ts` (`pendingSelection`)
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/e2e/smoke.mjs`, `e2e/db-guard.mjs`
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/src/components/Lists/AllListsOverview.tsx` and `ListPlanningView.tsx` (sources of every behaviour, then deleted)
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/src/stores/listsStore.ts`
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/src/components/Layout/ListsPanel.tsx`
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/src/components/Timer/Timer.tsx` (one effect) and `src/stores/timerStore.ts` (`pendingSelection`)
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/e2e/smoke.mjs`, `e2e/db-guard.mjs`

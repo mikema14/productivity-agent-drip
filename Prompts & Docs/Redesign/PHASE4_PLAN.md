@@ -331,9 +331,9 @@ Each item: what the mockup shows vs what exists, the options, and my recommendat
 **Decided.** An event dismissed in Review (`calendar_proposals.dismissed = 1`, which deleting a proposal also sets) no longer holds the nudge: `idleNudge.isInMeeting` reads `getCalendarProposals(date)` without `includeAll`. All-day events stay ignored; everything else about the gate is unchanged.
 
 ### Critical files for implementation
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/src/overlay/SessionEndOverlay.tsx` (idle branch extracted; session-end branches byte-identical)
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/electron/idleNudge.ts` (payload builder, kickoff source; state machine untouched)
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/src/stores/timerStore.ts` (`raycastFocus`, `kickoffSource`, `startKickoff` signature)
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/src/App.tsx` (`KickoffTakeover` mount) and `src/components/Kickoff/KickoffTakeover.tsx` (new)
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/electron/timer.ts`, `electron/raycastFocus.ts`, `electron/main.ts:1346-1354`, `electron/preload.ts:109` (the Raycast flag return)
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/e2e/smoke.mjs`, `e2e/db-guard.mjs`
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/src/overlay/SessionEndOverlay.tsx` (idle branch extracted; session-end branches byte-identical)
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/electron/idleNudge.ts` (payload builder, kickoff source; state machine untouched)
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/src/stores/timerStore.ts` (`raycastFocus`, `kickoffSource`, `startKickoff` signature)
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/src/App.tsx` (`KickoffTakeover` mount) and `src/components/Kickoff/KickoffTakeover.tsx` (new)
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/electron/timer.ts`, `electron/raycastFocus.ts`, `electron/main.ts:1346-1354`, `electron/preload.ts:109` (the Raycast flag return)
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/e2e/smoke.mjs`, `e2e/db-guard.mjs`

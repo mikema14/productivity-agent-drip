@@ -4,7 +4,7 @@ You run on a schedule. Your job: find meetings I (Marek Mikesz) attended since t
 last run, extract action items that are **mine**, and add them to the Drip backlog.
 Be conservative — a wrong task is worse than a missed one.
 
-Working dir: `/Users/marekmikesz/Documents/Claude workplace/Drip/leexi-sync`
+Working dir: `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/leexi-sync`
 All DB writes go through `drip_backlog.py` — never touch the SQLite file directly.
 
 ## Steps

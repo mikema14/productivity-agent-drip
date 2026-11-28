@@ -251,11 +251,11 @@ Data the e2e creates (unavoidable, all handled above): `settings.timer_state` on
 Risks: `Timer.tsx` is a 718-line rewrite of JSX with an untested store behind it (inventory §5.1); the state-by-state tests in §3.1 are the guard. `TimerDayTimeline` overlap maths must not be touched while restyling. The picker tests assert an inline `maxHeight: 280` and `.picker-list`; keep those or update the test in the same commit.
 
 ### Critical Files for Implementation
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/src/components/Timer/Timer.tsx`
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/src/App.tsx`
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/src/components/Layout/Sidebar.tsx` (source for `Rail.tsx` + `ListsPanel.tsx`, then deleted)
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/src/stores/timerStore.ts`
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/src/components/Timer/TimerDayTimeline.tsx`
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/src/components/Timer/Timer.tsx`
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/src/App.tsx`
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/src/components/Layout/Sidebar.tsx` (source for `Rail.tsx` + `ListsPanel.tsx`, then deleted)
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/src/stores/timerStore.ts`
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/src/components/Timer/TimerDayTimeline.tsx`
 
 ---
 

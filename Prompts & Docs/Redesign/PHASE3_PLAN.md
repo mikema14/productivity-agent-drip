@@ -375,8 +375,8 @@ Mockup: canvas artboard "Review — end of day" (`mockups/Review.dc.html`, repla
 **R21. Corner radii.** Mockup uses 6–14px. **Recommend** square `rounded-[2px]` + hairlines (P15 precedent); listed for completeness.
 
 ### Critical files for implementation
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/src/components/DailyLog/DailyLog.tsx` (orchestrator; every handler is reused)
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/src/components/DailyLog/EntryRow.tsx` (source of the row rules, rewritten)
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/src/stores/logStore.ts` (`logSelected` untouched; `partialize`, calendar `billable`)
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/src/services/api.ts` and `electron/main.ts:881-885` (read-only in this phase; the safety tests target them)
-- `/Users/marekmikesz/Documents/Claude workplace/Drip/productivity-agent-drip/e2e/smoke.mjs`, `e2e/db-guard.mjs`
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/src/components/DailyLog/DailyLog.tsx` (orchestrator; every handler is reused)
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/src/components/DailyLog/EntryRow.tsx` (source of the row rules, rewritten)
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/src/stores/logStore.ts` (`logSelected` untouched; `partialize`, calendar `billable`)
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/src/services/api.ts` and `electron/main.ts:881-885` (read-only in this phase; the safety tests target them)
+- `/Users/marekmikesz/Documents/Claude workplace/Work/Drip/productivity-agent-drip/e2e/smoke.mjs`, `e2e/db-guard.mjs`
