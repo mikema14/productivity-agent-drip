@@ -9,5 +9,11 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
+    // These three read the local date under a TZ switch; they need their own process so the switch applies.
+    poolMatchGlobs: [
+      ['**/logStore.today.test.ts', 'forks'],
+      ['**/CalendarPopover.test.tsx', 'forks'],
+      ['**/NowAside.test.tsx', 'forks'],
+    ],
   },
 });
