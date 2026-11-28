@@ -166,13 +166,13 @@ def json_pieces(response) -> list:
 
 COLLECT_PROMPT = """You are the Drip v2 collector. Only call tools, never answer at length. Make exactly these calls:
 1. {E}easy8_issues_list with assigned_to_id "me", status "all", sort_by "updated_on", sort_direction "desc", limit 50.
-2. {M}outlook_email_search with sender "es@easy8.com", afterDateTime "{C}", limit 25.
+2. {M}outlook_email_search with sender "es@easy8.com", afterDateTime "{C}", limit 25, offset 0. If the result has a nextOffset, call it again with that offset (at most 3 more pages).
 3. {M}chat_message_search with query "*", afterDateTime "{C}", limit 25, offset 0. If the result has a nextOffset, call it again with that offset (at most 5 more pages).
 4. {M}teams_list_chats with limit 25.
 5. {M}outlook_email_search with recipient "{ME}", query "NOT from:es@easy8.com", afterDateTime "{H}", limit 25, offset 0. If the result has a nextOffset, call it again with that offset (at most 2 more pages).
 5b. The same as step 5 with recipient "{ME_OLD}" (Marek's old address; at most 1 more page).
 6. {M}outlook_email_search with folderName "Sent Items", afterDateTime "{H}", limit 25.
-For every mail from step 2 whose summary has no "/issues/<number>" link, call {M}read_resource with its uri (at most 10).
+For every mail from step 2 whose summary has no "/issues/<number>" link, call {M}read_resource with its uri (at most 10, one per distinct subject).
 Then reply only DONE."""
 # People write to marek.mikesz@easy8.com; the old address gets mostly automations (kontrola-4, 8a). Both are searched.
 MAIL_ME, MAIL_ME_OLD = "marek.mikesz@easy8.com", "marek.mikesz@easysoftware.com"
@@ -180,6 +180,18 @@ MAIL_HOURS = int(os.environ.get("DRIP_AGENDA_MAIL_HOURS") or 72)  # mail that wa
 MAIL_DETAIL_MAX = 10
 READ_PROMPT = """Call {M}read_resource once for each of these uris, nothing else, then reply only DONE.
 {U}"""
+
+
+NOTIF_LOOKUP_BUDGET_S = 90  # all subject searches together; the rest stay unresolved and are listed as skipped
+NOTIF_LOOKUP_MAX = 40  # distinct task subjects searched per run (~1-2 s each)
+
+
+def easy8_search_subject(subject: str) -> list:
+    """Read-only Easy8 search by free text; the tasks it found (the caller keeps the exact subject match)."""
+    r = subprocess.run([EASY8, "issue", "list", "-q", subject, "-limit", "25", "-json"],
+                       capture_output=True, text=True, timeout=30, env=env())
+    d = json.loads(r.stdout)
+    return ((d.get("data") or {}).get("issues")) or []
 
 
 def known_keys() -> set:
@@ -282,6 +294,7 @@ def collect() -> dict:
                 pass
         by = lambda name: [c for c in calls if (c.get("tool") or "").endswith("__" + name)]
         issue_ids: list[int] = []
+        skipped: list[dict] = []  # why the collector passed something by; ingest writes it to the collect event
         lists = by("easy8_issues_list")
         if not lists:
             errors.append("Easy8: the task list did not load")
@@ -291,6 +304,9 @@ def collect() -> dict:
                     upd = str(i.get("updated_on") or "").replace(" UTC", "Z").replace(" ", "T")
                     if not upd or upd >= cursor[:19]:
                         issue_ids.append(int(i["id"]))
+                    else:
+                        skipped.append({"key": f"easy8:{i['id']}", "reason": "not updated since the last load",
+                                        "title": f"#{i['id']} {i.get('subject', '')}"})
         searches_mail = by("outlook_email_search")
         notif = [c for c in searches_mail if str((c.get("input") or {}).get("sender") or "").lower() == "es@easy8.com"]
         inbox = [c for c in searches_mail if (c.get("input") or {}).get("recipient")]
@@ -300,6 +316,18 @@ def collect() -> dict:
         mail_messages, mail_sent = mails(inbox), mails(sent)
         mail_messages = list({m["id"]: m for m in mail_messages}.values())  # both addresses can find one mail
         mail_details(mail_messages, cap)
+        notif_mails = list({m["id"]: m for m in mails(notif)}.values())  # paging can repeat a mail
+        read_objs = [o for c in by("read_resource") for o in json_pieces(c.get("response"))]
+        # the task of a notification comes from its subject (read-only Easy8 search): no need to open every mail
+        deadline = time.monotonic() + NOTIF_LOOKUP_BUDGET_S
+
+        def search(subject):
+            if time.monotonic() > deadline:
+                raise TimeoutError("lookup budget used")
+            return easy8_search_subject(subject)
+        resolved = dv.resolve_notifications(notif_mails, read_objs, search, max_lookups=NOTIF_LOOKUP_MAX)
+        issue_ids += list(dict.fromkeys(resolved.values()))
+        skipped += dv.notification_skips(notif_mails, read_objs, resolved)
         for c in notif + by("read_resource"):
             blob = json.dumps(c.get("response"))
             if "reaction has been added" in blob.lower():
@@ -307,7 +335,10 @@ def collect() -> dict:
             issue_ids += [int(x) for x in re.findall(r"/issues/(\d+)", blob)]
         seen, easy8_issues = set(), []
         for iid in issue_ids:
-            if iid in seen or len(seen) >= 40:
+            if iid in seen:
+                continue
+            if len(seen) >= 40:
+                skipped.append({"key": f"easy8:{iid}", "title": f"#{iid}", "reason": "over the 40-task limit per load"})
                 continue
             seen.add(iid)
             try:
@@ -315,11 +346,13 @@ def collect() -> dict:
                                    capture_output=True, text=True, timeout=60, env=env())
             except subprocess.TimeoutExpired:
                 errors.append(f"Easy8 {iid}: timed out")
+                skipped.append({"key": f"easy8:{iid}", "title": f"#{iid}", "reason": "Easy8 task read timed out"})
                 continue
             try:
                 easy8_issues.append(json.loads(r.stdout))
             except ValueError:
                 errors.append(f"Easy8 {iid}: {r.stderr.strip()[:80]}")
+                skipped.append({"key": f"easy8:{iid}", "title": f"#{iid}", "reason": "Easy8 task could not be read"})
         teams_msgs, teams_chats = [], []
         searches = by("chat_message_search")
         if not searches:
@@ -333,7 +366,8 @@ def collect() -> dict:
         payload = {"fetched_at": started, "cursor": cursor, "easy8_issues": easy8_issues,
                    "teams_messages": teams_msgs, "teams_chats": teams_chats,
                    "mail_messages": mail_messages, "mail_sent": mail_sent,
-                   "sources_ok": {"easy8": bool(lists), "teams": bool(searches), "mail": bool(inbox)}}
+                   "sources_ok": {"easy8": bool(lists), "teams": bool(searches), "mail": bool(inbox)},
+                   "collector_skipped": skipped}
         (cap / "payload.json").write_text(json.dumps(payload))
         res = drip(["ingest"], stdin=json.dumps(payload))
         suggest_pending()  # new cards get their step from the agent right away (R53)

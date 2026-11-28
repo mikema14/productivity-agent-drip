@@ -30,6 +30,7 @@ import subprocess
 import sys
 import unicodedata
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -921,6 +922,105 @@ def take_suggestion(conn, item_id, res: dict) -> dict:
     return {"ok": True, "item": item_id, "used": used, **({"stale": True} if stale else {})}
 
 
+SKIP_REASONS = {"bot": "bot author", "not for Marek": "not assigned to Marek, not mentioned, not in the thread",
+                "empty": "empty Teams message", "group without your name": "group chat, Marek not named"}
+SKIP_CAP = 100
+
+
+def skip_reason(why: str, ev: dict) -> str:
+    if ev["source"] == "mail" and ev.get("automated"):
+        return why if why == "automated sender" else f"automated mail: {why}"
+    return SKIP_REASONS.get(why, why)
+
+
+NOTIF_PREFIX = re.compile(r"^(Task updated|Your task has been updated|You were mentioned|Task added|New task|"
+                          r"Your task has been created|Task assigned|You were assigned|Task reminder)\s*:\s*", re.I)
+
+
+def notification_ref(subject: str):
+    """The task subject and project that an Easy8 notification mail subject carries, e.g.
+    "Task updated: RFQ | Easy8, project: 01 P4 - Customer" -> ("RFQ | Easy8", "01 P4 - Customer").
+    None for a reaction or a subject in a shape we do not know."""
+    subject = (subject or "").strip()
+    if "reaction has been added" in subject.lower():
+        return None
+    m = NOTIF_PREFIX.match(subject)
+    if not m:
+        return None
+    rest = subject[m.end():]
+    i = rest.lower().rfind(", project:")
+    if i < 0:
+        return (rest.strip(), "") if rest.strip() else None
+    return rest[:i].strip(), rest[i + len(", project:"):].strip()
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", s or "")).strip().casefold()
+
+
+def pick_task(candidates: list, subject: str, project: str):
+    """From the tasks a free-text search returned, the one a notification means: subject equal (ignoring case),
+    then the project when several share the subject, then the most recently updated. None when unsure."""
+    same = [c for c in candidates if isinstance(c, dict) and c.get("id") and _norm(c.get("subject")) == _norm(subject)]
+    if len(same) > 1 and project:
+        in_project = [c for c in same if _norm((c.get("project") or {}).get("name")) == _norm(project)]
+        same = in_project or same
+    if not same:
+        return None
+    same.sort(key=lambda c: str(c.get("updated_on") or ""), reverse=True)
+    return int(same[0]["id"])
+
+
+def resolve_notifications(notif: list, read: list, search, max_lookups: int = 40, workers: int = 8) -> dict:
+    """Task id per notification mail id, found without opening the mail: the mail's subject names the task, `search`
+    (subject -> list of Easy8 task dicts, read only) finds it. Mails that already show an "/issues/<n>" link (in
+    the summary or the opened mail) are left out; one search serves every mail about the same task."""
+    opened = {o["id"]: json.dumps(o, ensure_ascii=False) for o in read if isinstance(o, dict) and o.get("id")}
+    refs = {}  # (task subject, project) -> the mails about that task
+    for m in notif:
+        if re.search(r"/issues/\d+", json.dumps(m, ensure_ascii=False)) or \
+                re.search(r"/issues/\d+", opened.get(m.get("id"), "")):
+            continue
+        ref = notification_ref(m.get("subject"))
+        if ref:
+            refs.setdefault(ref, []).append(m.get("id"))
+    todo = list(refs)[:max_lookups]
+
+    def one(ref):
+        try:
+            return pick_task(search(ref[0]) or [], *ref)
+        except Exception:
+            return None
+    # one Easy8 call takes ~15 s, so the searches run side by side
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        found = list(pool.map(one, todo))
+    return {mid: tid for ref, tid in zip(todo, found) if tid for mid in refs[ref]}
+
+
+def notification_skips(notif: list, read: list, resolved: dict = None) -> list:
+    """Easy8 notification mails (es@easy8.com) are only a pointer to a task: the task id comes from a "/issues/<n>"
+    link in the summary or in the mail the collector opened, or from a search by the subject (`resolved`, mail id ->
+    task id). Says why a notification gave no task: it was a reaction, the task was not found by its subject and the
+    mail was never opened (the collector opens at most 10 per run), or the opened mail has no task link."""
+    opened = {o["id"]: json.dumps(o, ensure_ascii=False) for o in read if isinstance(o, dict) and o.get("id")}
+    resolved = resolved or {}
+    out = []
+    for m in notif:
+        subject = m.get("subject") or "(no subject)"
+        if "reaction has been added" in subject.lower():
+            reason = "reaction notification, no task to follow"
+        elif re.search(r"/issues/\d+", json.dumps(m, ensure_ascii=False)) or m.get("id") in resolved:
+            continue
+        elif m.get("id") in opened:
+            if re.search(r"/issues/\d+", opened[m["id"]]):
+                continue
+            reason = "notification opened, but it has no task link"
+        else:
+            reason = "task notification not opened (collector opens at most 10 per run), task not found by its subject"
+        out.append({"key": "es-mail:" + subject, "title": subject, "reason": reason})
+    return out
+
+
 def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
     fetched = parse_time(payload.get("fetched_at")) or now_utc()
     cutoff = fetched - timedelta(days=cfg.get("max_age_days", 3))
@@ -930,12 +1030,20 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
         seen.add(r["key"])
         seen.update(json.loads(r["merged_keys"] or "[]"))
     res = {"added": [], "updated": [], "answered": [], "info": [], "skipped": 0, "closed": []}
+    skips = []  # why the collector passed an item by: {key, title, reason}, written to the collect event
+
+    def skip(key, title, reason, thread=None):
+        skips.append({"key": thread or key, "title": snippet(title or "", 90), "reason": reason})
+    for x in payload.get("collector_skipped") or []:  # what the collector itself passed by (server.py collect)
+        if isinstance(x, dict) and x.get("reason"):
+            skip(str(x.get("key") or x.get("title")), x.get("title"), str(x["reason"]))
     stamp = iso(now_utc())
     # a task closed in Easy8 ends its idle card (new, info, snoozed; state done, event "closed in Easy8", no time asked: a notime event)
     for raw in payload.get("easy8_issues") or payload.get("easy8") or []:
         if not issue_closed(raw, cfg):
             continue
         cid = int(unwrap_issue(raw)[0]["id"])
+        skip(f"easy8:{cid}", f"#{cid} {unwrap_issue(raw)[0].get('subject', '')}".strip(), "closed in Easy8")
         for it in conn.execute(f"SELECT * FROM agenda_items WHERE thread_key = ? AND state IN "
                                f"({','.join('?' * len(IDLE_STATES))})", (f"easy8:{cid}", *IDLE_STATES)).fetchall():
             set_state(conn, it, "done", {"closed_in_easy8": True, "note": "closed in Easy8", "issue_id": cid})
@@ -950,9 +1058,21 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
     events.sort(key=lambda e: (e["source"] != "easy8", e["at"] or far_past))
     open_q = f"SELECT * FROM agenda_items WHERE thread_key = ? AND state IN ({','.join('?' * len(OPEN_STATES))}) " \
              "ORDER BY id DESC LIMIT 1"
+    with_events = {ev["issue_id"] for ev in events if ev["source"] == "easy8"}
+    for raw in payload.get("easy8_issues") or payload.get("easy8") or []:
+        issue = unwrap_issue(raw)[0]
+        if not issue_closed(raw, cfg) and int(issue["id"]) not in with_events:
+            skip(f"easy8:{issue['id']}", f"#{issue['id']} {issue.get('subject', '')}",
+                 "no comments and not newly assigned to Marek")
     for ev in events:
         if ev["key"] in seen or ev.get("drip_marker") or (ev["at"] and ev["at"] < cutoff):
             res["skipped"] += 1
+            if ev["key"] in seen:
+                skip(ev["key"], ev["title"], "already known", ev["thread_key"])
+            elif ev.get("drip_marker"):
+                skip(ev["key"], ev["title"], "Drip's own comment", ev["thread_key"])
+            else:
+                skip(ev["key"], ev["title"], f"older than {cfg.get('max_age_days', 3)} days", ev["thread_key"])
             continue
         open_item = conn.execute(open_q, (ev["thread_key"], *OPEN_STATES)).fetchone()
         linked = None
@@ -967,11 +1087,15 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
             if open_item and (open_item["last_event_at"] or "") < at_s:
                 set_state(conn, open_item, "answered", {"by": "marek", "key": ev["key"]})
                 res["answered"].append(open_item["id"])
+            else:
+                skip(ev["key"], ev["title"], "Marek's own message, no open card to answer"
+                     if not open_item else "Marek's own message, card already newer", ev["thread_key"])
             seen.add(ev["key"])
             continue
         kind, why = classify(ev, cfg)
         if not kind:
             res["skipped"] += 1
+            skip(ev["key"], ev["title"], skip_reason(why, ev), ev["thread_key"])
             continue
         seen.add(ev["key"])
         urg = urgency_of(ev, kind)
@@ -1049,9 +1173,18 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
     meta_set(conn, "sources", sources)
     if payload.get("cursor"):
         meta_set(conn, "cursor", payload["cursor"])
+    # the reasons that repeat on every run go last, so the news-worthy ones survive the cap
+    # one entry per thread and reason (a task with 40 old comments is one line, "n": 40)
+    grouped = {}
+    for x in skips:
+        g = grouped.setdefault((x["key"], x["reason"]), dict(x, n=0))
+        g["n"] += 1
+    quiet = ("already known", "not updated since the last load")
+    skips = sorted(grouped.values(), key=lambda x: x["reason"] in quiet)
     add_event(conn, None, None, None, {"fetched_at": iso(fetched),
                                        "counts": {k: (len(v) if isinstance(v, list) else v) for k, v in res.items()},
-                                       "sources_ok": ok}, kind="collect")
+                                       "sources_ok": ok, "skipped_items": skips[:SKIP_CAP],
+                                       "skipped_total": len(skips)}, kind="collect")
     return res
 
 
