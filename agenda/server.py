@@ -41,6 +41,7 @@ CLAUDE = str(BIN / "claude")
 EASY8 = str(BIN / "easy8")
 PATH = f"{BIN}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 COLLECT_EVERY_S = 15 * 60
+COLLECT_TIMEOUT_S = 240
 M365 = "mcp__claude_ai_Microsoft_365__"
 EASY8_MCP = "mcp__claude_ai_Easy8_MCP__"
 
@@ -170,16 +171,22 @@ def collect() -> dict:
         tools = [f"{EASY8_MCP}easy8_issues_list", f"{M365}outlook_email_search", f"{M365}chat_message_search",
                  f"{M365}teams_list_chats", f"{M365}read_resource"]
         prompt = COLLECT_PROMPT.format(E=EASY8_MCP, M=M365, C=cursor)
-        try:
-            p = subprocess.run([CLAUDE, "-p", prompt, "--model", "haiku", "--settings", json.dumps(settings),
-                                "--allowedTools", ",".join(tools), "--tools", "", "--output-format", "json",
-                                "--no-session-persistence"],
-                               capture_output=True, text=True, timeout=600, cwd=str(HERE),
-                               env=env(DRIP_CAPTURE_DIR=cap))
-            if p.returncode != 0:
-                errors.append(f"Claude načítání: {(p.stderr or p.stdout)[-200:]}")
-        except subprocess.TimeoutExpired:
-            errors.append("Claude načítání: vypršel čas")
+        # A good run takes ~20 s; a run that hangs (seen 28 Nov: no tool call in 10 min) is cut after 4 min
+        # and tried once more, so new cards are at most ~8 min late instead of 25.
+        for attempt in (1, 2):
+            try:
+                p = subprocess.run([CLAUDE, "-p", prompt, "--model", "haiku", "--settings", json.dumps(settings),
+                                    "--allowedTools", ",".join(tools), "--tools", "", "--output-format", "json",
+                                    "--no-session-persistence"],
+                                   capture_output=True, text=True, timeout=COLLECT_TIMEOUT_S, cwd=str(HERE),
+                                   env=env(DRIP_CAPTURE_DIR=cap))
+                if p.returncode != 0:
+                    errors.append(f"Claude načítání: {(p.stderr or p.stdout)[-200:]}")
+                break
+            except subprocess.TimeoutExpired:
+                if attempt == 2 or any(cap.glob("*.json")):
+                    errors.append("Claude načítání: vypršel čas")
+                    break
         calls = []
         for f in sorted(cap.glob("*.json")):
             try:
