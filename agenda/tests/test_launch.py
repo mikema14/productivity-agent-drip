@@ -93,6 +93,12 @@ class Launch(unittest.TestCase):
             out, bg = self.start(card(title="#704237 TEST Drip Agenda – smazat: x"), text="x")
         self.assertEqual(bg[0][1], test_dir)
 
+    def test_teams_card_drafts_a_teams_reply(self):
+        rules = server.fixed_rules(card(source="teams"))
+        self.assertIn("Teams reply", rules)
+        self.assertIn("sends it in Teams himself", rules)
+        self.assertNotIn("--assignee-id", rules)
+
     def test_folder_picker_on_every_card(self):
         # F2: a card with a found folder still offers the picker, the found folder preselected
         with mock.patch.object(server, "find_card", return_value=card(folder=HUBSPOT)), \

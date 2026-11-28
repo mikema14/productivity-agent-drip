@@ -43,6 +43,18 @@ class Approve(unittest.TestCase):
     def posts(self):
         return json.loads(self.state.read_text())["posts"]
 
+    def test_teams_card_is_never_approved_but_can_be_marked_sent(self):
+        # F4: a Teams reply is copied from the card and sent by Marek; Drip posts nothing anywhere
+        c = sqlite3.connect(self.db)
+        c.execute("UPDATE agenda_items SET source = 'teams', key = 'teams:c:1', issue_id = NULL WHERE id = 1")
+        c.commit(); c.close()
+        h = self.draft("Ahoj Davide, mrknu na to zítra.")
+        out = self.run_cli("approve", "--item", "1", "--draft-hash", h)
+        self.assertFalse(out["ok"])
+        self.assertIn("Teams", out["error"])
+        self.assertEqual(self.posts(), 0)
+        self.assertEqual(self.run_cli("act", "--item", "1", "--action", "done", "--db", str(self.db))["state"], "done")
+
     def test_formatted_draft_is_found_and_not_posted_twice(self):
         h = self.draft("Dear Marcos,\n\n**How the workflow is started**\n\n- Automatically.\n")
         out = self.run_cli("approve", "--item", "1", "--draft-hash", h)

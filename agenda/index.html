@@ -217,11 +217,17 @@ function cardHtml(c, kind) {
       else h += `<div class="draft">${esc(d.text)}</div>`;
       const extra = [d.assignee_name && `řešitel → ${d.assignee_name}`, d.status_name && `stav → ${d.status_name}`].filter(Boolean);
       h += c.source === 'mail' ? `<div class="draft-meta">Odpověď na mail · Schválit z ní udělá koncept v Outlooku, nic se neodešle</div>`
+        : c.source === 'teams' ? `<div class="draft-meta">Odpověď do Teams · Drip nic neposílá: zkopíruj text a pošli ho v Teams sám</div>`
         : `<div class="draft-meta">Komentář do Easy8${c.task_id ? ' ' + esc(c.task_id) : ''}${extra.length ? ' · ' + esc(extra.join(' · ')) : ' · řešitel a stav se nemění'}</div>`;
       if (c.state === 'approve_failed' && c.reason) h += `<div class="reason">${c.source === 'mail' ? '' : 'Vložení se nepovedlo: '}${esc(c.reason)}</div>`;
       if (o.redo) h += `<div class="inline"><input type="text" id="redo-${id}" placeholder="Co má session změnit… (Enter pošle)" onkeydown="if(event.key==='Enter')redo(${id})"><button onclick="redo(${id})">Přepracovat</button></div>`;
       h += `<div class="actions">
         ${o.edit ? `<button class="primary" onclick="saveEdit(${id})">Uložit úpravu</button><button class="ghost" onclick="toggle(${id}, 'edit')">Zrušit</button>`
+                 : c.source === 'teams'
+                 ? `<button class="green" onclick="copyDraft(${id})">Kopírovat text</button>
+                    <button onclick="act(${id}, 'done', 'Hotovo. Karta je dole v „Zapsat čas“.')" title="Text jsi poslal v Teams sám">Odesláno v Teams</button>
+                    <button onclick="toggle(${id}, 'edit')">Upravit</button>
+                    <button onclick="toggle(${id}, 'redo')">Odpovědět vlastními slovy</button>`
                  : `<button class="green" ${busy ? 'disabled' : ''} onclick="approve(${id}, '${d.hash}')">${busy ? (c.source === 'mail' ? 'Vytvářím koncept…' : 'Vkládám…') : (c.source === 'mail' ? 'Schválit a vytvořit koncept v Outlooku' : 'Schválit a vložit do Easy8')}</button>
                     <button onclick="toggle(${id}, 'edit')">Upravit</button>
                     <button onclick="toggle(${id}, 'redo')">Odpovědět vlastními slovy</button>`}
@@ -370,6 +376,16 @@ async function act(id, action, msg) { return once('act' + id, async () => { cons
 async function approve(id, hash) {
   await busyDo(id, async () => { const r = await api('/api/approve', { id, hash });
     if (r.ok) { toast(r.link !== undefined ? 'Koncept je v Outlooku, nic se neodeslalo. Karta je dole v „Zapsat čas“.' : 'Vloženo do Easy8. Karta je teď dole v „Zapsat čas“.'); ui.focus = id; } else toast('Neschváleno: ' + (r.reason || r.error), true); });
+}
+// F4: a Teams reply is copied and sent by Marek in Teams; Drip sends nothing there.
+async function copyDraft(id) {
+  const c = (data.cards || []).find(x => x.id === id); const text = c?.draft?.text || ''; if (!text) return;
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
+    const t = document.createElement('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
+    document.body.appendChild(t); t.select(); try { ok = document.execCommand('copy'); } catch (e2) { ok = false; } t.remove();
+  }
+  ok ? toast('Zkopírováno. Pošli to v Teams sám, pak klikni Odesláno v Teams.') : toast('Kopírování se nepovedlo, označ text ručně.', true);
 }
 async function saveEdit(id) {
   if (ui.inflight['edit' + id]) return; ui.inflight['edit' + id] = true;

@@ -1397,6 +1397,8 @@ def approve(conn, item_id, given_hash, cfg) -> dict:
         if given_hash != item["draft_hash"] or draft_hash(
                 item["draft_text"], item["draft_assignee_id"], item["draft_status_id"]) != given_hash:
             raise Fail("draft changed", 1)
+        if item["source"] == "teams":  # F4: nothing goes to Teams from Drip; the card offers copy + "Odesláno v Teams"
+            raise Fail("Do Teams Drip nic neposílá: zkopíruj odpověď z karty a pošli ji v Teams sám.", 1)
         if item["source"] != "easy8" or not item["issue_id"]:
             raise Fail("only Easy8 items can be approved", 1)
         if not allowed(item["issue_id"], cfg):

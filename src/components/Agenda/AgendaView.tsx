@@ -68,7 +68,7 @@ export default function AgendaView({ onNavigate }: Props) {
   };
 
   if (status?.state === 'ready') {
-    return <iframe title="Agenda" src={status.url} className="block w-full h-full border-0 bg-drip-bg" />;
+    return <iframe title="Agenda" src={status.url} allow="clipboard-write" className="block w-full h-full border-0 bg-drip-bg" />;
   }
 
   return (
