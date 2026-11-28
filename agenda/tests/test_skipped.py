@@ -95,5 +95,61 @@ class SkippedItems(unittest.TestCase):
         self.assertEqual(len(r), 3)
 
 
+class NotificationLookup(unittest.TestCase):
+    """The task of an Easy8 notification mail is found from its subject (read-only search), not by opening the mail."""
+
+    def test_subject_parts(self):
+        self.assertEqual(d.notification_ref("Task updated: RFQ | A, B, project: 01 P4 - X, Y"), ("RFQ | A, B", "01 P4 - X, Y"))
+        self.assertEqual(d.notification_ref("You were mentioned: Thing: part two, Project: P"), ("Thing: part two", "P"))
+        self.assertIsNone(d.notification_ref("A reaction has been added: Thing, Project: P"))
+        self.assertIsNone(d.notification_ref("Weekly digest"))
+
+    def test_pick_task_prefers_project_then_latest(self):
+        c = [{"id": 1, "subject": "Same", "project": {"name": "A"}, "updated_on": "2026-11-01T00:00:00Z"},
+             {"id": 2, "subject": "same", "project": {"name": "B"}, "updated_on": "2026-11-02T00:00:00Z"},
+             {"id": 3, "subject": "Same", "project": {"name": "B"}, "updated_on": "2026-11-03T00:00:00Z"},
+             {"id": 4, "subject": "Same and more", "project": {"name": "B"}}]
+        self.assertEqual(d.pick_task(c, "Same", "A"), 1)
+        self.assertEqual(d.pick_task(c, "Same", "B"), 3)
+        self.assertIsNone(d.pick_task(c, "Nothing", "B"))
+
+    def test_replay_28_nov_capture(self):
+        fx = json.loads((HERE / "fixtures/notif_2026-11-28.json").read_text())
+        opened = [{"id": i, "bodyPreview": "https://es.easy8.com/issues/704056"} for i in fx["opened_ids"]]
+        res = d.resolve_notifications(fx["mails"], opened, lambda s: fx["tasks"])
+        want = {703932, 702632, 703473}
+        self.assertEqual(set(res.values()), want)
+        skips = d.notification_skips(fx["mails"], opened, res)
+        titles = " ".join(x["title"] for x in skips)
+        for name in ("Stadt Z", "Automations for CRM", "Customer inquiry about HelpDesk"):
+            self.assertNotIn(name, titles)
+
+    def test_25_mails_12_tasks_within_time(self):
+        import time
+        notif = [{"id": f"m{i}", "subject": f"Task updated: Task {i % 12}, project: P", "summary": ""} for i in range(25)]
+        calls = []
+
+        def search(subject):
+            calls.append(subject)
+            time.sleep(0.2)  # a real search takes ~15 s; eight run side by side
+            n = int(subject.split()[1])
+            return [{"id": 1000 + n, "subject": subject, "project": {"name": "P"}}]
+        t = time.time()
+        res = d.resolve_notifications(notif, [], search)
+        self.assertEqual(len(set(res.values())), 12)
+        self.assertEqual(len(res), 25)
+        self.assertEqual(len(calls), 12)  # one search per distinct task
+        self.assertLess(time.time() - t, 12 * 0.2)  # side by side, not one after the other
+        self.assertEqual(d.notification_skips(notif, [], res), [])
+
+    def test_search_failure_leaves_the_mail_listed(self):
+        def boom(s):
+            raise TimeoutError("x")
+        notif = [{"id": "a", "subject": "Task updated: T, project: P", "summary": ""}]
+        res = d.resolve_notifications(notif, [], boom)
+        self.assertEqual(res, {})
+        self.assertIn("not found by its subject", d.notification_skips(notif, [], res)[0]["reason"])
+
+
 if __name__ == "__main__":
     unittest.main()
