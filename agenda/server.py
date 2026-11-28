@@ -282,6 +282,7 @@ def collect() -> dict:
                 pass
         by = lambda name: [c for c in calls if (c.get("tool") or "").endswith("__" + name)]
         issue_ids: list[int] = []
+        skipped: list[dict] = []  # why the collector passed something by; ingest writes it to the collect event
         lists = by("easy8_issues_list")
         if not lists:
             errors.append("Easy8: the task list did not load")
@@ -291,6 +292,9 @@ def collect() -> dict:
                     upd = str(i.get("updated_on") or "").replace(" UTC", "Z").replace(" ", "T")
                     if not upd or upd >= cursor[:19]:
                         issue_ids.append(int(i["id"]))
+                    else:
+                        skipped.append({"key": f"easy8:{i['id']}", "reason": "not updated since the last load",
+                                        "title": f"#{i['id']} {i.get('subject', '')}"})
         searches_mail = by("outlook_email_search")
         notif = [c for c in searches_mail if str((c.get("input") or {}).get("sender") or "").lower() == "es@easy8.com"]
         inbox = [c for c in searches_mail if (c.get("input") or {}).get("recipient")]
@@ -300,6 +304,7 @@ def collect() -> dict:
         mail_messages, mail_sent = mails(inbox), mails(sent)
         mail_messages = list({m["id"]: m for m in mail_messages}.values())  # both addresses can find one mail
         mail_details(mail_messages, cap)
+        skipped += dv.notification_skips(mails(notif), [o for c in by("read_resource") for o in json_pieces(c.get("response"))])
         for c in notif + by("read_resource"):
             blob = json.dumps(c.get("response"))
             if "reaction has been added" in blob.lower():
@@ -307,7 +312,10 @@ def collect() -> dict:
             issue_ids += [int(x) for x in re.findall(r"/issues/(\d+)", blob)]
         seen, easy8_issues = set(), []
         for iid in issue_ids:
-            if iid in seen or len(seen) >= 40:
+            if iid in seen:
+                continue
+            if len(seen) >= 40:
+                skipped.append({"key": f"easy8:{iid}", "title": f"#{iid}", "reason": "over the 40-task limit per load"})
                 continue
             seen.add(iid)
             try:
@@ -315,11 +323,13 @@ def collect() -> dict:
                                    capture_output=True, text=True, timeout=60, env=env())
             except subprocess.TimeoutExpired:
                 errors.append(f"Easy8 {iid}: timed out")
+                skipped.append({"key": f"easy8:{iid}", "title": f"#{iid}", "reason": "Easy8 task read timed out"})
                 continue
             try:
                 easy8_issues.append(json.loads(r.stdout))
             except ValueError:
                 errors.append(f"Easy8 {iid}: {r.stderr.strip()[:80]}")
+                skipped.append({"key": f"easy8:{iid}", "title": f"#{iid}", "reason": "Easy8 task could not be read"})
         teams_msgs, teams_chats = [], []
         searches = by("chat_message_search")
         if not searches:
@@ -333,7 +343,8 @@ def collect() -> dict:
         payload = {"fetched_at": started, "cursor": cursor, "easy8_issues": easy8_issues,
                    "teams_messages": teams_msgs, "teams_chats": teams_chats,
                    "mail_messages": mail_messages, "mail_sent": mail_sent,
-                   "sources_ok": {"easy8": bool(lists), "teams": bool(searches), "mail": bool(inbox)}}
+                   "sources_ok": {"easy8": bool(lists), "teams": bool(searches), "mail": bool(inbox)},
+                   "collector_skipped": skipped}
         (cap / "payload.json").write_text(json.dumps(payload))
         res = drip(["ingest"], stdin=json.dumps(payload))
         suggest_pending()  # new cards get their step from the agent right away (R53)
