@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '../../../theme/agendaTokens.css';
-import { useAgendaStore, type DeskView } from './agendaStore';
+import { useAgendaStore } from './agendaStore';
 import { buildGroups, ensureSelection, findItem, flatItems, stepSelection } from './deskLogic';
 import { useDeskKeys } from './useDeskKeys';
-import ViewsNav from './ViewsNav';
 import CardList from './CardList';
 import CardDetail from './CardDetail';
 import LaunchPanel from './LaunchPanel';
@@ -18,20 +17,17 @@ import { useWindowFocus } from '../../../hooks/useWindowFocus';
 import { watchFocusLink } from './focusLink';
 
 interface Props {
-  /** Switch to the classic page (the iframe). */
-  onClassic: () => void;
   /** Open Drip's Review on today (the logged time is there). */
   onReview?: () => void;
 }
 
 /**
  * The Agenda desk (variant B, the work desk): views, grouped list, detail, and (M3) the actions of a new card, Undo, the launch panel, the idea line and Refresh. Three panels while the
- * container is wider than 1000 px, one panel (list or detail with a back button) below. Data and polling come from
+ * container is wider than 760 px, one panel (list or detail with a back button) below. Data and polling come from
  * the Agenda store; every write goes through `useDeskActions` (one click line per action, key or mouse).
  */
-export default function AgendaDesk({ onClassic, onReview }: Props) {
+export default function AgendaDesk({ onReview }: Props) {
   const now = useAgendaStore(s => s.now);
-  const error = useAgendaStore(s => s.error);
   const rules = useAgendaStore(s => s.rules);
   const [rulesOpen, setRulesOpen] = useState(false);
   // key hints are only honest while the window has keyboard focus (look rule 6)
@@ -64,11 +60,11 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
     if (id !== st.selectedId) st.select(id);
   }, []);
 
-  const showView = useCallback((v: DeskView) => {
+  // The views live in the sidebar now (it sets `view` in the store and sends a `view` command): a new view starts with an empty search, keeps the selected card when it is in the list, and shows the list.
+  const showView = useCallback(() => {
     const st = useAgendaStore.getState();
-    st.setView(v);
     st.setSearch('');
-    const rows = flatItems(buildGroups(st.now, v));
+    const rows = flatItems(buildGroups(st.now, st.view));
     st.select(ensureSelection(rows, st.selectedId));
     setPane('list');
   }, []);
@@ -81,6 +77,17 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
     st.select(id);
   }, []);
   const actions = useDeskActions(onUndone);
+
+  // What the sidebar asks for (views, Feedback, Step rules): done once here, whichever screen the click came from.
+  const command = useAgendaStore(s => s.command);
+  const openFeedback = actions.openFeedback;
+  useEffect(() => {
+    if (!command || command.kind === 'classic') return;
+    useAgendaStore.getState().clearCommand();
+    if (command.kind === 'view') showView();
+    else if (command.kind === 'feedback') openFeedback(null);
+    else if (command.kind === 'rules') { void logClick(null, LABEL.stepRules); setRulesOpen(true); }
+  }, [command, showView, openFeedback]);
 
   const item = findItem(now, selectedId);
   const card = item?.kind === 'card' ? item.card : null;
@@ -165,7 +172,6 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
       onClick={e => { const b = (e.target as HTMLElement).closest('button'); if (b && e.detail > 0) b.blur(); }}
     >
       <div className="ad-app" data-pane={pane}>
-        <ViewsNav now={now} view={view} error={error} onView={showView} onClassic={onClassic} onRefresh={() => void actions.collect()} onFeedback={() => actions.openFeedback(null)} rules={rules} onRules={() => { void logClick(null, LABEL.stepRules); setRulesOpen(true); }} />
         <CardList
           ref={searchRef}
           view={view}

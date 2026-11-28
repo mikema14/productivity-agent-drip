@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { AgendaStatus } from '../../types';
 import type { ViewId } from '../Layout/views';
 import KeyButton from '../Timer/KeyButton';
+import { useAgendaStore } from './desk/agendaStore';
 import { useLogStore } from '../../stores/logStore';
 import { todayString } from '../DailyLog/reviewLogic';
 import AgendaDesk from './desk/AgendaDesk';
@@ -32,6 +33,13 @@ export default function AgendaView({ onNavigate }: Props) {
   const [status, setStatus] = useState<AgendaStatus | null>(null);
   const [look, setLook] = useState<Look>(readLook);
   const chooseLook = (next: Look) => { writeLook(next); setLook(next); };
+
+  // The sidebar's Classic link, and its views / Step rules / Feedback (which need the desk): switch the look, once.
+  const command = useAgendaStore(s => s.command);
+  useEffect(() => {
+    if (!command) return;
+    if (command.kind === 'classic') { useAgendaStore.getState().clearCommand(); chooseLook('classic'); } else if (look === 'classic') chooseLook('desk');
+  }, [command, look]);
 
   // Review on today (R1), like Now's „Review day →“: used by the classic page's message and the new desk's Open Review.
   const openReview = useCallback(() => {
@@ -86,7 +94,7 @@ export default function AgendaView({ onNavigate }: Props) {
   };
 
   if (status?.state === 'ready' && look === 'desk') {
-    return <AgendaDesk onClassic={() => chooseLook('classic')} onReview={openReview} />;
+    return <AgendaDesk onReview={openReview} />;
   }
 
   if (status?.state === 'ready') {

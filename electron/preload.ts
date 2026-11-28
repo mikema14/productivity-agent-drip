@@ -232,6 +232,12 @@ const timerAPI: TimerAPI = {
 };
 
 const logAPI: LogAPI = {
+  getUnloggedCount: async (): Promise<number> => {
+    const result = await ipcRenderer.invoke('get-unlogged-count');
+    if (result.success) return result.count;
+    throw new Error(result.error || 'Failed to count rows to log');
+  },
+
   getSessions: async (date: string): Promise<PomodoroSession[]> => {
     const result = await ipcRenderer.invoke('get-sessions', date);
     if (result.success) {

@@ -457,8 +457,14 @@ async function main() {
     page = await app.firstWindow();
     page.on('console', m => logStream.write(`[renderer:${m.type()}] ${m.text()}\n`));
     page.on('pageerror', e => logStream.write(`[renderer:pageerror] ${e.stack || e}\n`));
-    await page.waitForSelector('nav[aria-label="Primary"]', { timeout: 60_000 });
+    await page.waitForSelector('nav[aria-label="Primary"], button[aria-label="Show navigation"]', { timeout: 60_000 });
 
+    // C5: one sidebar. Below 1000 px it is hidden and opens over the content, so a click on a place first opens it when it is not there.
+    const go = async (label) => {
+      const nav = page.getByRole('navigation', { name: 'Primary' });
+      if (!(await nav.isVisible())) await page.getByRole('button', { name: 'Show navigation' }).click();
+      await nav.getByRole('button', { name: label }).click();
+    };
     for (const [w, h] of SIZES) {
       await app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setSize(width, height), [w, h]);
       await page.waitForTimeout(400);
@@ -474,7 +480,7 @@ async function main() {
         if (Date.now() - t > TIMER_STEP_LIMIT_MS) throw new Error(`${label} exceeded ${TIMER_STEP_LIMIT_MS} ms`);
       };
 
-      await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Now' }).click();
+      await go('Now');
       await pill().filter({ hasText: 'Ready' }).waitFor();
       await shot('now-ready-empty');
 
@@ -555,22 +561,20 @@ async function main() {
 
       if (Date.now() - nowStart > NOW_BUDGET_MS) throw new Error(`Now sequence exceeded ${NOW_BUDGET_MS} ms`);
 
-      const nav = page.getByRole('navigation', { name: 'Primary' });
-      await nav.getByRole('button', { name: 'Plan' }).click();
+      await go('Plan');
       await planWalk(page, shot);
-      await nav.getByRole('button', { name: 'Review' }).click();
+      await go('Review');
       await reviewWalk(page, shot);
       await shot('review');
-      await nav.getByRole('button', { name: 'Insights' }).click();
+      await go('Insights');
       await page.waitForTimeout(800);
       await shot('insights');
-      await nav.getByRole('button', { name: 'Settings' }).click();
+      await go('Settings');
       await page.waitForTimeout(400);
       await shot('settings');
 
-      await nav.getByRole('button', { name: 'Now' }).click();
+      await go('Now');
       await key(/review day/i).click();
-      await nav.getByRole('button', { name: 'Review' }).and(page.locator('[aria-current="page"]')).waitFor();
       await page.getByTestId('review-date').waitFor();
       await assertReviewInvariants(page); // R1: Review day → lands on today
     }

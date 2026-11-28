@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AgendaDesk from './AgendaDesk';
+import { renderDesk } from './deskTestKit';
 import { useAgendaStore } from './agendaStore';
 import { fixtureNow } from './testData';
 import type { AgendaNow, LaunchPreview } from './agendaApi';
@@ -51,7 +52,7 @@ afterEach(() => { useAgendaStore.getState().stopPolling(); });
 async function open() {
   const user = userEvent.setup();
   const srv = fakeServer();
-  render(<AgendaDesk onClassic={vi.fn()} />);
+  renderDesk(<AgendaDesk />);
   await screen.findByRole('group', { name: 'Client' });
   await settle();
   expect(selectedId()).toBe(9001);
@@ -90,7 +91,7 @@ describe('AgendaDesk: new card and launch panel (M3)', () => {
   it('without a folder the Run button is disabled with the reason in its title, and Enter sends nothing', async () => {
     const user = userEvent.setup();
     const srv = fakeServer({ folder: null });
-    render(<AgendaDesk onClassic={vi.fn()} />);
+    renderDesk(<AgendaDesk />);
     await screen.findByRole('group', { name: 'Client' });
     await settle();
     await user.keyboard('{Enter}');
@@ -276,9 +277,9 @@ describe('AgendaDesk: new card and launch panel (M3)', () => {
 describe('AgendaDesk: one "Waiting on you" number (count rule)', () => {
   it('the view nav and the list header show the same number as the rail rule on the fixture (11)', async () => {
     fakeServer();
-    render(<AgendaDesk onClassic={vi.fn()} />);
+    renderDesk(<AgendaDesk />);
     await screen.findByRole('group', { name: 'Client' });
-    const nav = screen.getByLabelText('Agenda views');
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
     expect(within(nav).getByRole('button', { name: /Waiting on you/ })).toHaveTextContent('11');
     expect(document.querySelector('.ad-lhead .c')).toHaveTextContent('11'); // the Running group (3) is not counted
     expect(document.querySelectorAll('.ad-row[data-card-id]').length).toBe(14); // but it is shown
@@ -288,7 +289,7 @@ describe('AgendaDesk: one "Waiting on you" number (count rule)', () => {
 
   it('the J / K buttons carry arrows and a title', async () => {
     fakeServer();
-    render(<AgendaDesk onClassic={vi.fn()} />);
+    renderDesk(<AgendaDesk />);
     await screen.findByRole('group', { name: 'Client' });
     expect(screen.getByRole('button', { name: 'Previous card' })).toHaveTextContent('↑ K');
     expect(screen.getByRole('button', { name: 'Next card' })).toHaveTextContent('↓ J');

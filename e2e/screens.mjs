@@ -235,7 +235,8 @@ async function main() {
         page.on('pageerror', e => problems.push(`pageerror: ${e.message} @ ${String(e.stack).split('\n').slice(1, 3).join(' < ').replaceAll(`http://localhost:${VITE_PORT}/`, '')}`));
         await page.goto(APP_URL, { waitUntil: 'domcontentloaded' });
         const nav = page.getByRole('navigation', { name: 'Primary' });
-        await nav.waitFor({ timeout: 30_000 });
+        const showNav = page.getByRole('button', { name: 'Show navigation' });
+        await nav.or(showNav).waitFor({ timeout: 30_000 });
         await page.addScriptTag({ path: AXE_JS });
 
         const measure = async name => {
@@ -258,10 +259,14 @@ async function main() {
           results.push(row);
           console.log(`[screens] ${name.padEnd(12)} ${w}x${h} ${scheme.padEnd(5)} contrast violations: ${row.violations} (needs review: ${row.needsReview})`);
         };
-        // substring on purpose: the Agenda button reads "Agenda, 4 waiting" (C5 replaces the rail: update these selectors)
-        const go = label => nav.getByRole('button', { name: label }).click();
+        // C5: one sidebar; below 1000 px it is hidden and opens over the content, so open it first when it is not there.
+        // Substring on purpose: a place reads "Now 12:40", "Review 12 to log", "Waiting on you 4".
+        const go = async label => {
+          if (!(await nav.isVisible())) await showNav.click();
+          await nav.getByRole('button', { name: label }).click();
+        };
 
-        await go('Agenda');
+        await go('Waiting on you');
         await page.getByText('Fixture: Acme export fails on large files').first().waitFor({ timeout: 20_000 });
         await measure('agenda');
 
@@ -280,7 +285,7 @@ async function main() {
         await measure('now-running');
         // Leave the running state by reloading (the stubbed main timer keeps no state; Cancel after 5 min asks first).
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await nav.waitFor({ timeout: 30_000 });
+        await nav.or(showNav).waitFor({ timeout: 30_000 });
         await page.addScriptTag({ path: AXE_JS });
 
         await go('Plan');

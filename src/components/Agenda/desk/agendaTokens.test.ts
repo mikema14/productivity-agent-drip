@@ -51,7 +51,8 @@ describe('agenda tokens: contrast', () => {
 
   it('components carry no hex colour', () => {
     const dir = __dirname;
-    const files = ['AgendaDesk', 'CardList', 'CardRow', 'CardDetail', 'DetailParts', 'ViewsNav', 'Kbd', 'LaunchPanel', 'Toast', 'IdeaLine', 'FeedbackField'].map(f => readFileSync(resolve(dir, `${f}.tsx`), 'utf8'));
+    const files = ['AgendaDesk', 'CardList', 'CardRow', 'CardDetail', 'DetailParts', 'Kbd', 'LaunchPanel', 'Toast', 'IdeaLine', 'FeedbackField'].map(f => readFileSync(resolve(dir, `${f}.tsx`), 'utf8'));
+    files.push(readFileSync(resolve(dir, '../../Layout/Sidebar.tsx'), 'utf8'));
     for (const f of files) expect(f).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });
 });

@@ -6,6 +6,7 @@ import type { PomodoroSession, Setting, TaskPreference, Milestone, Goal, DailyIn
 import { rankTasks, sumMinutesForRange, FRECENCY_WINDOW_DAYS, type TaskUsageRow } from '../utils/frecency';
 import { getCurrentDate } from '../utils/time';
 import { todaySinceFor } from '../utils/todaySince';
+import { unloggedCount } from './unloggedCount';
 
 let db: Database.Database | null = null;
 
@@ -1234,6 +1235,11 @@ export function deleteTemplate(id: string): void {
   `);
 
   stmt.run(id);
+}
+
+// Rows Review would list under "To log", over all days (read only; the sidebar badge)
+export function getUnloggedCount(): number {
+  return unloggedCount(getDB());
 }
 
 // Get days since last logged entry

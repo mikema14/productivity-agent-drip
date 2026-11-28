@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AgendaDesk from './AgendaDesk';
+import { renderDesk } from './deskTestKit';
 import { useAgendaStore } from './agendaStore';
 import { card, nowOf } from './testData';
 import { clearFocusRecord } from './focusLink';
@@ -44,7 +45,7 @@ afterEach(() => { useAgendaStore.getState().stopPolling(); clearFocusRecord(); r
 async function open() {
   const user = userEvent.setup();
   const srv = server();
-  const view = render(<AgendaDesk onClassic={vi.fn()} />);
+  const view = renderDesk(<AgendaDesk />);
   await screen.findByRole('group', { name: 'Client' });
   await settle();
   expect(useAgendaStore.getState().selectedId).toBe(9101);
@@ -151,7 +152,7 @@ describe('AgendaDesk: Focus from a card (C2)', () => {
     view.unmount();
     useAgendaStore.getState().stopPolling();
     useAgendaStore.setState({ now: null, selectedId: null, view: 'waiting', search: '' });
-    render(<AgendaDesk onClassic={vi.fn()} />);
+    renderDesk(<AgendaDesk />);
     await screen.findByRole('group', { name: 'Client' });
     await settle();
     expect(row(9101)).toHaveTextContent('Focusing 24:29');

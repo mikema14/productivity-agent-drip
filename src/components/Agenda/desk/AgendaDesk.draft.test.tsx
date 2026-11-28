@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AgendaDesk from './AgendaDesk';
+import { renderDesk } from './deskTestKit';
 import { useAgendaStore } from './agendaStore';
 import { fixtureNow } from './testData';
 import type { AgendaNow } from './agendaApi';
@@ -56,7 +57,7 @@ afterEach(() => { useAgendaStore.getState().stopPolling(); cleanup(); });
 async function open(opts: Parameters<typeof fakeServer>[0] = {}) {
   const user = userEvent.setup();
   const srv = fakeServer(opts);
-  render(<AgendaDesk onClassic={vi.fn()} />);
+  renderDesk(<AgendaDesk />);
   await screen.findByRole('group', { name: 'Client' });
   await settle();
   return { user, srv };
@@ -120,7 +121,7 @@ describe('AgendaDesk: the draft (M4)', () => {
 
   it('narrow window: ⌘↵ on the list (draft not on screen) approves nothing; with the detail on screen it approves once', async () => {
     const style = document.createElement('style');
-    style.textContent = ".ad-app[data-pane='list'] .ad-detail { display: none; }"; // what the container query does below 1000 px
+    style.textContent = ".ad-app[data-pane='list'] .ad-detail { display: none; }"; // what the container query does below 760 px
     document.head.appendChild(style);
     try {
       const { user, srv } = await open();

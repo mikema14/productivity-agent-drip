@@ -32,6 +32,10 @@ export function keepSelection(prev: AgendaNow | null, next: AgendaNow, id: numbe
 
 export type DeskView = 'waiting' | 'running' | 'log' | 'info';
 
+/** What the sidebar asks the Agenda to do (it lives outside the desk): consumed once by AgendaDesk (`view`, `feedback`, `rules`); AgendaView also switches to the desk for those and handles `classic`. */
+export type AgendaCommandKind = 'view' | 'feedback' | 'rules' | 'classic';
+export interface AgendaCommand { kind: AgendaCommandKind; n: number }
+
 interface AgendaStoreState {
   now: AgendaNow | null;
   /** The view in the left column and the search text; typing in the search never moves the selection. */
@@ -39,6 +43,9 @@ interface AgendaStoreState {
   search: string;
   setView: (view: DeskView) => void;
   setSearch: (search: string) => void;
+  command: AgendaCommand | null;
+  sendCommand: (kind: AgendaCommandKind) => void;
+  clearCommand: () => void;
   rules: StepRules | null;
   /** Last connection problem, null when the last read worked. */
   error: string | null;
@@ -74,6 +81,9 @@ export const useAgendaStore = create<AgendaStoreState>((set, get) => {
     search: '',
     setView: view => set({ view }),
     setSearch: search => set({ search }),
+    command: null,
+    sendCommand: kind => set(s => ({ command: { kind, n: (s.command?.n ?? 0) + 1 } })),
+    clearCommand: () => set({ command: null }),
     rules: null,
     error: null,
     selectedId: null,
@@ -113,6 +123,8 @@ export const useAgendaStore = create<AgendaStoreState>((set, get) => {
       if (polling) return;
       polling = true;
       void get().refresh().finally(schedule);
+      // the sidebar shows "Step rules" from every screen: read them once (a read, no click line)
+      if (!get().rules) void agendaGet<StepRules>('/api/rules').then(r => { if (r.ok) set({ rules: r.data }); });
     },
 
     stopPolling: () => {

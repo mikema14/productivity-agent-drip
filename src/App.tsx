@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import Rail from './components/Layout/Rail';
+import Sidebar from './components/Layout/Sidebar';
 import type { ViewId } from './components/Layout/views';
 import MainContent from './components/Layout/MainContent';
 import Timer from './components/Timer/Timer';
@@ -84,7 +84,7 @@ function App() {
 
   return (
     <div className="flex h-screen overflow-hidden">
-      <Rail view={currentView} onNavigate={setCurrentView} />
+      <Sidebar view={currentView} onNavigate={setCurrentView} />
       <MainContent>{renderView()}</MainContent>
       <KickoffTakeover />
       <TaskIdActions />

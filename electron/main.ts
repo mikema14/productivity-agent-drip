@@ -36,6 +36,7 @@ import {
   updateTemplate,
   deleteTemplate,
   getDaysSinceLastLog,
+  getUnloggedCount,
   getTaskPreference,
   getAllTaskPreferences,
   setTaskPreference,
@@ -443,6 +444,16 @@ ipcMain.handle('get-days-since-last-log', async () => {
     return { success: true, days };
   } catch (error) {
     console.error('Failed to get days since last log:', error);
+    return { success: false, error: (error as Error).message };
+  }
+});
+
+// Rows to log over all days (read only): the sidebar's "N to log"
+ipcMain.handle('get-unlogged-count', async () => {
+  try {
+    return { success: true, count: getUnloggedCount() };
+  } catch (error) {
+    console.error('Failed to count unlogged rows:', error);
     return { success: false, error: (error as Error).message };
   }
 });

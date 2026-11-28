@@ -47,7 +47,7 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 | P8 | Tažení mezi sloupci, Delete bez potvrzení, `Move to list`, hotovo, podúkoly (zrušeny C1, viz S10) | stěhuje se do Later → Board (C10) | `PlanBoard.test › drag end …`; `Delete removes without confirm`; `Move to list` |
 | P9 | Datum vstupu do Today (`today_since`), `Carried n×` | zůstává | `todaySince.test` (3); `TodaysThree.test › Carried n× …` |
 | P10 | Záhlaví Plan s týdenním štítkem | stěhuje se do Later → Board (C10) | `PlanHeader.test` (2) |
-| P11 | Položka `Plan` v navigaci | ruší R65 (C10) | `Rail.test › renders Agenda, Now, Plan, Review, Insights, Settings in order` (C5 ho přepíše na `Sidebar.test`) |
+| P11 | Položka `Plan` v navigaci | ruší R65 (C10) | `Sidebar.test › renders Waiting on you, Running, Log time, For info, Now, Review, Plan, Insights, Settings in order…` (C5: z `Rail.test`) |
 
 ### Review
 
@@ -79,7 +79,7 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 | I3 | AI komentář (OpenRouter) | ruší R65 (C11; klíč a model v Settings zůstanou uložené) | — |
 | I4 | Reflexe v Insights | ruší R65 (C11) | — |
 | I5 | Cíle a milníky (`GoalProgressSection`, `GoalsManagement`) | hotovo C1 (R65; tabulky `goals` 1 řádek, `milestones` 3 řádky zůstaly; obrazovky i obě úložiště `goalsStore`, `milestonesStore` smazány) | — (bez testu) |
-| I6 | Položka `Insights` v navigaci | ruší R65 (C11) | `Rail.test` (viz P11) |
+| I6 | Položka `Insights` v navigaci | ruší R65 (C11) | `Sidebar.test` (viz P11) |
 | I7 | Tabulky `weekly_summaries`, `daily_summaries` a čtení Raycastem (`weekly-stats`) | zůstává | **Dluh D4** (ověří se jen `.schema`) |
 
 ### Settings
@@ -159,16 +159,16 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 | L5 | Leexi sync (`drip_backlog.py`, seznam `Meeting Inbox`) | zůstává | **Dluh D10** (bez testu) |
 | W1 | Okno 1200×800, minimum 800×600, zavření = skrýt, obnovení polohy | zůstává | `windowBounds.test` (5) |
 | W2 | Ikona v liště (volitelná) a její menu | zůstává | `trayMenu.test` (6) |
-| W3 | Navigace: lišta ikon `Rail` s počtem u Agendy | stěhuje se do jednoho panelu (C5) | `Rail.test` (8); `App.test › each rail item renders its view` |
+| W3 | Navigace: lišta ikon `Rail` s počtem u Agendy | stěhuje se do jednoho panelu (hotovo v C5) | `Sidebar.test` (16, z toho 8 z `Rail.test`); `App.test › each sidebar item renders its view`, `from every screen one click reaches every place…` |
 | W4 | Databáze se jen rozšiřuje (`agenda_links` přibude), `drip_v2_*` se nedotýká nikdo | zůstává | `.schema` skutečné DB před a po (viz „Výchozí čísla“); test **Dluh D11** |
 | G1 | Agenda: jediné IPC `agenda:request` s povolenými cestami (dnes GET 2, POST 11; po C2 POST 12 s `/api/link`) | zůstává (C2 přidal `/api/link`, C11 přidá `/api/history`) | `agendaServer.test › agenda:request (allow-list and target)` (6); `refuses a method that does not belong to the path` hlídá i `/api/link` |
 | G2 | Agenda: režim fixture (`DRIP_AGENDA_FIXTURE=1`, port 8799), nikdy skutečný server pod testy | zůstává | `agendaServer.test › fixture mode` (3); `shouldStartAgenda › never starts under tests or the e2e smoke` |
 | G3 | Agenda: rytmus obnovy 2,5 s / 10 s / 60 s, jen čtení | zůstává | `agendaStore.test › agendaStore refresh rhythm` (5) |
 | G4 | Agenda: klávesy nic nespouštějí v poli, na tlačítku, v dialogu, při Kickoff; držená klávesa jednou | zůstává | `AgendaDesk.actions.test › E, H, ⌫, S, F, J, K, N, Enter trigger nothing with the focus in a field…`; `a held key (auto-repeat) acts once` |
-| G5 | Agenda: úzké okno = jeden panel, Back / Esc | stěhuje se do nového panelu (C5, nový rozbor šířky) | `AgendaDesk.test › narrow: a row opens the detail, Back (button or Esc) returns to the list` |
+| G5 | Agenda: úzké okno = jeden panel, Back / Esc | stěhuje se do nového panelu (hotovo v C5: práh jednoho panelu 760 px místo 1 000 px, protože panel ubral 220 px) | `AgendaDesk.test › narrow: a row opens the detail, Back (button or Esc) returns to the list` |
 | G6 | Agenda: Classic (stará stránka v rámečku) jeden odkaz daleko | zůstává (otázka B: odkaz se přestěhuje do panelu) | `AgendaViewLook.test` (2); `AgendaView.test` (5) |
 | G7 | Agenda: světlé / tmavé barvy podle macOS, kontrast ≥ 4,5 : 1 | stěhuje se: stejná sada pro celý Drip (C4) | `agendaTokens.test` (4) |
-| G8 | Agenda: stejný počet `Waiting on you` v panelu, seznamu a liště | stěhuje se do nového panelu (C5) | `AgendaDesk.actions.test › the view nav and the list header show the same number…`; `Rail.test › Rail Agenda badge` (3) |
+| G8 | Agenda: stejný počet `Waiting on you` v panelu, seznamu a liště | stěhuje se do nového panelu (C5) | `AgendaDesk.actions.test › the view nav and the list header show the same number…`; `Sidebar.test › Sidebar Agenda numbers` (3: číslo u řádku pohledu, nula, server neodpovídá) |
 
 ## B. Agenda „Pracovní stůl“ (plán „Pracovní stůl“, 34 řádků; od C2 přibývají A35 a další)
 
@@ -193,7 +193,7 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 | A15 | Řádek `Logged → Review`, `G R` | zůstává do C11, pak History | `AgendaDesk.time.test › G R on a Logged row opens Review …`; `AgendaView: Open Review switches Drip to Review with today's date` |
 | A16 | Pohled `For info` | zůstává | `AgendaDesk.test › other views: Log time, For info and Running show their own rows` |
 | A17 | Zpětná vazba (celý Drip v2 a ke kartě) | stěhuje se do patičky panelu (C5) | `AgendaDesk.actions.test › F opens a feedback line for the card; Enter saves it with the card id` |
-| A18 | Now, Plan, Review (a Insights) dostupné z Agendy | stěhuje se do jednoho panelu (C5) | `App.test › Agenda is one click away, and Plan and Review are one click from Agenda`; `Rail.test` (8) |
+| A18 | Now, Plan, Review (a Insights) dostupné z Agendy | stěhuje se do jednoho panelu (C5) | `App.test › Agenda is one click away, and Plan and Review are one click from Agenda`; `Sidebar.test` (8) |
 | A19 | Čerstvost zdrojů a `Refresh` | stěhuje se do patičky panelu (C5) | `AgendaDesk.actions.test › Refresh: ⌘R and the button each log one click and ask the collector once` |
 | A20 | „Minule na tomto úkolu“ (`Last time on this task`) | zůstává | **Dluh D12** (jen hodnota `last_time: null` ve vzorových datech) |
 | A21 | Řádek na nápad (Enter = Now, ⌘Enter = Backlog) | zůstává | `AgendaDesk.actions.test › the idea line: N focuses it, Enter = Now, ⌘Enter = Backlog` |
@@ -275,7 +275,7 @@ Počet prvků, které pravidlo označí jako porušení. „K posouzení“ = pr
 node e2e/screens.mjs --out cely-cN-after --schemes dark,light
 ```
 
-Skript sám pustí fixture server (port 8799) a Vite (port 5199, `DRIP_E2E=1`), použije Playwright Chromium se stuby mostů a zastaví jen to, co spustil. Neotevírá Electron ani databázi, takže jde spustit i při běžícím Dripu. Výstup (gitignorovaný): `e2e/screenshots/<out>/<obrazovka>-<šířka>x<výška>-<režim>.png` a `contrast.json`. Přepínače: `--sizes 1200x800,800x600`, `--schemes dark,light`. Při první spuštění si doinstaluje `axe-core` do `e2e/axe/` (vlastní `node_modules`, `package-lock.json` je v gitu). Po C5 (nová navigace) se musí upravit funkce `go` v `e2e/screens.mjs`, která klikne na položky navigace podle jména.
+Skript sám pustí fixture server (port 8799) a Vite (port 5199, `DRIP_E2E=1`), použije Playwright Chromium se stuby mostů a zastaví jen to, co spustil. Neotevírá Electron ani databázi, takže jde spustit i při běžícím Dripu. Výstup (gitignorovaný): `e2e/screenshots/<out>/<obrazovka>-<šířka>x<výška>-<režim>.png` a `contrast.json`. Přepínače: `--sizes 1200x800,800x600`, `--schemes dark,light`. Při první spuštění si doinstaluje `axe-core` do `e2e/axe/` (vlastní `node_modules`, `package-lock.json` je v gitu). Od C5 (jeden panel) funkce `go` v `e2e/screens.mjs` a `e2e/smoke.mjs` při okně pod 1 000 px nejdřív otevře schovaný panel (`Show navigation`) a pak klikne na položku podle jména; Agenda se otevírá položkou `Waiting on you`.
 
 Snímky „před“: `e2e/screenshots/cely-c0-before/` (12 obrázků: agenda, now-ready, now-running, plan, review, settings, každý při obou velikostech).
 
@@ -287,3 +287,9 @@ Snímky „před“: `e2e/screenshots/cely-c0-before/` (12 obrázků: agenda, no
 - Kontrast při 1 200 × 800 (axe, `--schemes dark,light`): Agenda 0 / 0, Now 0 / 0, Now běží 0 / 0, Plan 3 / 3, Review 1 / 0, Settings 2 / 0 (tmavě / světle), tedy nad C0 nic. Zbylé 3 u Plánu jsou škrtnutá hotová karta s `opacity-50` (stejně jako v C0).
 - Testy: `src/theme/appTokens.test.ts` (kontrast obou sad, každá proměnná z Tailwindu je v obou sadách), `agendaTokens.test.ts` čte nový soubor.
 - Snímky: `e2e/screenshots/cely-c4-after/` (12 obrázků).
+
+## C5 · Jeden postranní panel (hotovo)
+
+Lišta ikon `Rail` a sloupec pohledů Agendy `ViewsNav` zanikly; místo nich `Layout/Sidebar.tsx` (jedna navigace `Primary`, 220 px, schovatelná, pod 1 000 px schovaná a otevírá se přes obsah). Skupiny: Agenda (4 pohledy s počty), Time (Now s časem `mm:ss` při běžícím timeru, Review s `N to log`), More (Plan, Insights, zmizí v C10 a C11), patička (čerstvost zdrojů, týdenní úspěšnost, Step rules, chyby, Refresh, Feedback, Classic, Settings). Nové IPC jen ke čtení `get-unlogged-count` (`logAPI.getUnloggedCount`): počet řádků „To log“ přes všechny dny stejným pravidlem jako `logSummary` (test `src/utils/unlogged.test.ts`; SQL a „nic nezapisuje“ hlídá `electron/unlogged.test.ts`). Pohledy, Feedback, Step rules a Classic z panelu předává Agendě malý příkaz v `agendaStore` (`command`), který si vyzvedne `AgendaDesk` (nebo `AgendaView` pro Classic). Refresh z panelu jde napřímo na `/api/collect` z každé obrazovky.
+
+Počty po C5 (1 200 × 800, tmavě / světle): Agenda 0/0, Now 0/0, Now running 0/0, Plan 3/3, Review 1/0, Settings 2/0 (beze změny proti C4).

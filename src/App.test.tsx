@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
@@ -18,7 +18,9 @@ vi.mock('./components/Plan/PlanBoard', () => ({
 vi.mock('./components/Lists/CreateListModal', () => ({ default: () => <div>CreateListModal</div> }));
 vi.mock('./components/Agenda/AgendaView', () => ({ default: () => <div>AgendaView</div> }));
 
-function rail() {
+beforeEach(() => { localStorage.clear(); });
+
+function sidebar() {
   return within(screen.getByRole('navigation', { name: 'Primary' }));
 }
 
@@ -26,42 +28,68 @@ describe('App', () => {
   it('boots on Now', () => {
     render(<App />);
     expect(screen.getByText('TimerView')).toBeInTheDocument();
-    expect(rail().getByRole('button', { name: 'Now' })).toHaveAttribute('aria-current', 'page');
+    expect(sidebar().getByRole('button', { name: 'Now' })).toHaveAttribute('aria-current', 'page');
   });
 
-  it('each rail item renders its view', async () => {
+  it('each sidebar item renders its view', async () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(rail().getByRole('button', { name: 'Review' }));
+    await user.click(sidebar().getByRole('button', { name: 'Review' }));
     expect(screen.getByText('DailyLogView')).toBeInTheDocument();
 
-    await user.click(rail().getByRole('button', { name: 'Insights' }));
+    await user.click(sidebar().getByRole('button', { name: 'Insights' }));
     expect(screen.getByText('ProgressView')).toBeInTheDocument();
 
-    await user.click(rail().getByRole('button', { name: 'Settings' }));
+    await user.click(sidebar().getByRole('button', { name: 'Settings' }));
     expect(screen.getByText('SettingsView')).toBeInTheDocument();
 
-    await user.click(rail().getByRole('button', { name: 'Plan' }));
+    await user.click(sidebar().getByRole('button', { name: 'Plan' }));
     expect(screen.getByText('AllListsOverview')).toBeInTheDocument();
 
-    await user.click(rail().getByRole('button', { name: 'Now' }));
+    await user.click(sidebar().getByRole('button', { name: 'Now' }));
     expect(screen.getByText('TimerView')).toBeInTheDocument();
   });
 
   it('Agenda is one click away, and Plan and Review are one click from Agenda', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(rail().getByRole('button', { name: 'Agenda' }));
+    await user.click(sidebar().getByRole('button', { name: /Waiting on you/ }));
     expect(screen.getByText('AgendaView')).toBeInTheDocument();
-    expect(rail().getByRole('button', { name: 'Agenda' })).toHaveAttribute('aria-current', 'page');
+    expect(sidebar().getByRole('button', { name: /Waiting on you/ })).toHaveAttribute('aria-current', 'page');
 
-    await user.click(rail().getByRole('button', { name: 'Plan' }));
+    await user.click(sidebar().getByRole('button', { name: 'Plan' }));
     expect(screen.getByText('AllListsOverview')).toBeInTheDocument();
 
-    await user.click(rail().getByRole('button', { name: 'Agenda' }));
-    await user.click(rail().getByRole('button', { name: 'Review' }));
+    await user.click(sidebar().getByRole('button', { name: /Waiting on you/ }));
+    await user.click(sidebar().getByRole('button', { name: /Review/ }));
     expect(screen.getByText('DailyLogView')).toBeInTheDocument();
+  });
+
+  it('from every screen one click reaches every place, and exactly one place is current', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const places = [/Waiting on you/, /Running/, /Log time/, /For info/, /^Now/, /^Review/, /^Plan/, /^Insights/, /^Settings/];
+    const current = () => sidebar().getAllByRole('button').filter(b => b.getAttribute('aria-current') === 'page');
+    for (const from of places) {
+      await user.click(sidebar().getByRole('button', { name: from }));
+      expect(current()).toHaveLength(1);
+      for (const to of places) {
+        await user.click(sidebar().getByRole('button', { name: to }));
+        expect(current()).toHaveLength(1);
+        expect(current()[0].textContent).toMatch(to);
+      }
+    }
+  });
+
+  it('hiding the sidebar gives the content the whole width, and Show navigation brings it back', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Hide navigation' }));
+    expect(screen.queryByRole('navigation', { name: 'Primary' })).toBeNull();
+    expect(screen.getByText('TimerView')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show navigation' }));
+    expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
   });
 
   it('Plan shows the lists panel beside the overview, and a list row switches to the single-list board', async () => {
@@ -69,7 +97,7 @@ describe('App', () => {
     const ops: TaskList = { id: 'l1', name: 'Ops', color: '#ff0000', icon_path: null, task_id: null, order: 0, archived: 0, billable: 1, created_at: '' };
     window.listsAPI.getLists = vi.fn(async () => [ops]);
     render(<App />);
-    await user.click(rail().getByRole('button', { name: 'Plan' }));
+    await user.click(sidebar().getByRole('button', { name: 'Plan' }));
     expect(screen.getByText('AllListsOverview')).toBeInTheDocument();
     expect(screen.getByText('Lists')).toBeInTheDocument();
 
@@ -77,13 +105,13 @@ describe('App', () => {
     expect(useListsStore.getState().selectedListId).toBe('l1');
     expect(screen.getByText('ListPlanningView')).toBeInTheDocument();
     expect(screen.getByText('Lists')).toBeInTheDocument();
-    expect(rail().getByRole('button', { name: 'Plan' })).toHaveAttribute('aria-current', 'page');
+    expect(sidebar().getByRole('button', { name: 'Plan' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('the panel "+" opens CreateListModal', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(rail().getByRole('button', { name: 'Plan' }));
+    await user.click(sidebar().getByRole('button', { name: 'Plan' }));
     await user.click(screen.getByTitle('Create list'));
     expect(screen.getByText('CreateListModal')).toBeInTheDocument();
   });

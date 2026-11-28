@@ -20,8 +20,11 @@
 .agenda-desk button:disabled { cursor: default; opacity: .55; }
 .agenda-desk :focus-visible { outline: 2px solid var(--b-acc); outline-offset: 1px; }
 .agenda-desk .ad-mono { font-family: 'JetBrains Mono', Menlo, monospace; }
-.ad-app { display: grid; grid-template-columns: 188px 340px minmax(0, 1fr); height: 100%; min-width: 0; }
-.ad-side { background: var(--b-side); border-right: 1px solid var(--b-line); padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-y: auto; }
+.ad-app { display: grid; grid-template-columns: 340px minmax(0, 1fr); height: 100%; min-width: 0; }
+/* The sidebar (Layout/Sidebar.tsx, C5) sits outside .agenda-desk and reuses these classes */
+nav[aria-label='Primary'] button { font-family: inherit; cursor: pointer; }
+nav[aria-label='Primary'] button:disabled { cursor: default; opacity: .55; }
+nav[aria-label='Primary'] :focus-visible { outline: 2px solid var(--b-acc); outline-offset: 1px; }
 .ad-side-grp { font-size: 11.5px; font-weight: 600; color: var(--b-3); padding: 4px 10px; }
 .ad-nav { width: 100%; display: flex; align-items: center; gap: 9px; padding: 6px 14px 6px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--b-2); font-weight: 500; font-size: 14px; white-space: nowrap; text-align: left; }
 .ad-nav:hover { background: var(--b-hover); }
@@ -173,10 +176,9 @@
 .ad-toast.err { background: var(--b-red); color: var(--b-panel); }
 
 /* ---- narrow: one panel at a time (Material list-detail) ---- */
-@container (max-width: 1000px) {
-  .ad-app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .ad-side { flex-direction: row; align-items: center; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--b-line); padding: 6px 8px; gap: 4px; scrollbar-width: none; }
-  .ad-side-grp, .ad-sidefoot { display: none; }
+/* C5: the desk is 220 px narrower (the sidebar), so the one-panel breakpoint follows: list 340 + detail 420 */
+@container (max-width: 760px) {
+  .ad-app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   .ad-list { border-right: 0; }
   .ad-back { display: flex; }
   .ad-app[data-pane='list'] .ad-detail { display: none; }
