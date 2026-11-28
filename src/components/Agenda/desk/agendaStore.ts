@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { agendaGet, logClick, type AgendaNow, type StepRules } from './agendaApi';
 
-/** Refresh rhythm (plan: Datový tok): quick while something works, calm otherwise, rare when Agenda is closed. */
+/** Refresh rhythm (plan: data flow): quick while something works, calm otherwise, rare when Agenda is closed. */
 export const POLL_BUSY_MS = 2500;
 export const POLL_IDLE_MS = 10_000;
 export const POLL_CLOSED_MS = 60_000;
@@ -20,17 +20,25 @@ export function pollDelay(now: AgendaNow | null, open: boolean): number {
   return isBusy(now) ? POLL_BUSY_MS : POLL_IDLE_MS;
 }
 
-/** After a refresh: keep the selected card; if it vanished, take the next one in the list order (or the last). */
+/** After a refresh: keep the selected card (also one shown under Log time or For info); if it vanished, take the next one in the list order (or the last). */
 export function keepSelection(prev: AgendaNow | null, next: AgendaNow, id: number | null): number | null {
   if (id === null || next.cards.some(c => c.id === id)) return id;
+  if ((next.info ?? []).some(c => c.id === id) || (next.to_log ?? []).some(c => c.id === id) || (next.logged ?? []).some(c => c.id === id)) return id;
   const idx = prev ? prev.cards.findIndex(c => c.id === id) : -1;
   if (idx < 0 || next.cards.length === 0) return next.cards[0]?.id ?? null;
   const after = prev!.cards.slice(idx + 1).find(c => next.cards.some(n => n.id === c.id));
   return after?.id ?? next.cards[next.cards.length - 1].id;
 }
 
+export type DeskView = 'waiting' | 'running' | 'log' | 'info';
+
 interface AgendaStoreState {
   now: AgendaNow | null;
+  /** The view in the left column and the search text; typing in the search never moves the selection. */
+  view: DeskView;
+  search: string;
+  setView: (view: DeskView) => void;
+  setSearch: (search: string) => void;
   rules: StepRules | null;
   /** Last connection problem, null when the last read worked. */
   error: string | null;
@@ -62,6 +70,10 @@ export const useAgendaStore = create<AgendaStoreState>((set, get) => {
 
   return {
     now: null,
+    view: 'waiting',
+    search: '',
+    setView: view => set({ view }),
+    setSearch: search => set({ search }),
     rules: null,
     error: null,
     selectedId: null,

@@ -4,6 +4,7 @@ import type { ViewId } from '../Layout/views';
 import KeyButton from '../Timer/KeyButton';
 import { useLogStore } from '../../stores/logStore';
 import { todayString } from '../DailyLog/reviewLogic';
+import AgendaDesk from './desk/AgendaDesk';
 
 const POLL_MS = 1000;
 export const AGENDA_ORIGIN = 'http://127.0.0.1:8766';
@@ -12,6 +13,16 @@ interface Props {
   onNavigate: (view: ViewId) => void;
 }
 
+/** Which look of the Agenda opens: the classic page in the iframe (default for now, M6 flips it) or the new desk. */
+const LOOK_KEY = 'drip.agenda.look';
+type Look = 'classic' | 'desk';
+const readLook = (): Look => {
+  try { return localStorage.getItem(LOOK_KEY) === 'desk' ? 'desk' : 'classic'; } catch { return 'classic'; }
+};
+const writeLook = (look: Look) => {
+  try { localStorage.setItem(LOOK_KEY, look); } catch { /* not remembered, still switches */ }
+};
+
 /**
  * Agenda (Drip v2, R38): the finished MVP v2 page, shown as it is. Drip's main process runs its server
  * (electron/agendaServer.ts); the page is mounted only while Agenda is open, so each visit loads it fresh
@@ -19,6 +30,8 @@ interface Props {
  */
 export default function AgendaView({ onNavigate }: Props) {
   const [status, setStatus] = useState<AgendaStatus | null>(null);
+  const [look, setLook] = useState<Look>(readLook);
+  const chooseLook = (next: Look) => { writeLook(next); setLook(next); };
 
   // A logged card's „Review“ asks Drip to open Review on today (R1), like Now's „Review day →“.
   useEffect(() => {
@@ -67,8 +80,19 @@ export default function AgendaView({ onNavigate }: Props) {
     setTimeout(wait, POLL_MS);
   };
 
+  if (status?.state === 'ready' && look === 'desk') {
+    return <AgendaDesk onClassic={() => chooseLook('classic')} />;
+  }
+
   if (status?.state === 'ready') {
-    return <iframe title="Agenda" src={status.url} allow="clipboard-write" className="block w-full h-full border-0 bg-drip-bg" />;
+    return (
+      <div className="flex flex-col w-full h-full">
+        <div className="flex items-center justify-end px-3 py-1 border-b border-drip-border bg-drip-surface">
+          <button type="button" className="text-xs text-txt-secondary hover:text-txt-primary" onClick={() => chooseLook('desk')}>Try the new desk</button>
+        </div>
+        <iframe title="Agenda" src={status.url} allow="clipboard-write" className="block w-full flex-1 min-h-0 border-0 bg-drip-bg" />
+      </div>
+    );
   }
 
   return (

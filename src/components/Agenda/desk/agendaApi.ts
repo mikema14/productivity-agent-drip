@@ -14,6 +14,8 @@ export interface AgendaStep {
   rule?: string | null;
   why?: string | null;
   note?: string | null;
+  /** Set when the agent answered "nothing, seen" (no step, just a Seen). */
+  agent_step?: string | null;
 }
 
 export interface AgendaDraft {
@@ -57,6 +59,10 @@ export interface AgendaCard {
   step_source: string | null;
   facts: Record<string, unknown> | null;
   last_time: string | null;
+  /** The background session of the card, when it has one. */
+  session?: { id: string; state: string | null; label: string; name?: string } | null;
+  /** Made-up card (fixture or test task). */
+  is_test?: boolean;
 }
 
 export interface AgendaLogged {
@@ -77,7 +83,7 @@ export interface AgendaNow {
   sources: Record<'easy8' | 'teams' | 'mail', { fetched_at: string | null }>;
   cursor: unknown;
   scores: unknown;
-  server?: { collecting?: boolean; last_collect?: string | null; next_collect?: string | null; notice?: string; version?: string; fixture?: boolean };
+  server?: { collecting?: boolean; last_collect?: string | null; next_collect?: string | null; notice?: string; last_errors?: string[]; version?: string; fixture?: boolean };
 }
 
 export interface StepRules {

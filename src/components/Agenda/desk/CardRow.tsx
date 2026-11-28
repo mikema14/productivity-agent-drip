@@ -1,0 +1,54 @@
+import { useEffect, useRef } from 'react';
+import { SOURCE_LABEL, SOURCE_LETTER, ageText, cardStatus, type DeskItem } from './deskLogic';
+
+interface Props {
+  item: DeskItem;
+  selected: boolean;
+  onSelect: (id: number) => void;
+}
+
+/** One dense row (B5–B8): state dot, title, age; below it source, task number, client, step or state. Read-only. */
+export default function CardRow({ item, selected, onSelect }: Props) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selected) ref.current?.scrollIntoView({ block: 'nearest' });
+  }, [selected]);
+
+  if (item.kind === 'logged') {
+    const l = item.logged;
+    return (
+      <div ref={ref} role="option" aria-selected={selected} className="ad-row" onClick={() => onSelect(item.id)}>
+        <span className="ad-st done" aria-hidden="true" />
+        <span className="t" title={l.title}>{l.title}</span>
+        <span className="age">{ageText(l.at)}</span>
+        <span className="s">
+          <span className="ad-gr">Logged{l.minutes ? ` ${l.minutes} min` : ''}</span>
+          {l.task ? <span className="ad-id">{l.task}</span> : null}
+        </span>
+      </div>
+    );
+  }
+
+  const c = item.card;
+  const st = cardStatus(c);
+  const tone = st.tone === 'or' ? 'ad-or' : st.tone === 'red' ? 'ad-red' : st.tone === 'gr' ? 'ad-gr' : '';
+  const step = c.state === 'new' && c.step_source !== 'pending' ? c.suggested_step?.label : null;
+  const question = (c.state === 'waiting' && !c.draft) || c.state === 'stuck' || c.state === 'approve_failed' ? c.reason : null;
+  return (
+    <div ref={ref} role="option" aria-selected={selected} className="ad-row" data-card-id={c.id} onClick={() => onSelect(item.id)}>
+      <span className={`ad-st ${st.dot}`} aria-hidden="true" />
+      <span className="t" title={c.title}>{c.title}</span>
+      <span className="age">{ageText(c.created_at)}</span>
+      <span className="s">
+        <span className={`ad-src ${c.source}`} title={SOURCE_LABEL[c.source]}>{SOURCE_LETTER[c.source]}</span>
+        {c.task_id ? <span className="ad-id">{c.task_id}</span> : null}
+        {c.who && c.source !== 'easy8' ? <span>{c.who}</span> : null}
+        {c.folder_label ? <span className={`ad-tag${c.client ? ' cl' : ''}`}>{c.folder_label}</span> : null}
+        {c.is_test ? <span className="ad-tag">Test</span> : null}
+        {step ? <span className="ad-step">{step}</span> : c.state === 'new' && !c.suggested_step && c.step_source !== 'pending' ? <span>no step</span> : null}
+        {c.state !== 'new' ? <span className={tone}>{st.label}</span> : c.step_source === 'pending' ? <span>{st.label}…</span> : null}
+      </span>
+      {question ? <div className="q">{question}</div> : null}
+    </div>
+  );
+}
