@@ -59,22 +59,13 @@ export function DetailNew({ card, actions }: { card: AgendaCard; actions: Detail
   );
 }
 
-export function DetailLogged({ logged }: { logged: AgendaLogged }) {
+export function DetailLogged({ logged, onReview }: { logged: AgendaLogged; onReview: (id: number) => void }) {
   return (
     <>
       <div className="ad-note" style={{ color: 'var(--b-gr)' }}>Logged{logged.minutes ? ` ${logged.minutes} min` : ''} to Review in Drip. Nothing went to Easy8.</div>
       <p className="ad-sub">{logged.task ? `Task ${logged.task} · ` : ''}{ageText(logged.at)} ago</p>
+      <div className="ad-acts"><button type="button" className="ad-btn ghost" data-key="G R" onClick={() => onReview(logged.id)}>{LABEL.openReview}</button></div>
     </>
-  );
-}
-
-export function DetailLogTime({ card }: { card: AgendaCard }) {
-  const done = card.state !== 'approved' ? '' : card.source === 'mail' ? 'The draft is in Outlook; sending is up to you. ' : 'Posted to Easy8. ';
-  return (
-    <div className="ad-note">
-      {done}{card.state === 'approved' && card.source === 'mail' && card.out_link ? <><a href={card.out_link} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--b-acc-tx)' }}>Open the draft</a>. </> : null}
-      How much time did it take? It goes to Review in Drip, nothing to Easy8.
-    </div>
   );
 }
 

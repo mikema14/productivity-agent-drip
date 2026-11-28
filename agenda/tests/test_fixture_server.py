@@ -96,6 +96,20 @@ class FixtureServer(unittest.TestCase):
         self.assertEqual([c["state"] for c in self.get("/api/now")["cards"] if c["id"] == 9001], ["running"])
         fs.OVERRIDES.clear()
 
+    def test_time_moves_card_to_logged_and_notime_removes_it(self):
+        fs.TIMED.clear(); fs.NO_TIME.clear()
+        to_log = lambda: [c["id"] for c in self.get("/api/now")["to_log"]]
+        self.assertEqual(to_log(), [9020, 9021])
+        self.assertEqual(self.post("/api/time", {"id": 9021, "minutes": 45, "task": "704233"})[0], 200)
+        now = self.get("/api/now")
+        self.assertEqual(to_log(), [9020])
+        row = [r for r in now["logged"] if r["id"] == 9021][0]
+        self.assertEqual((row["minutes"], row["task"]), (45, "704233"))
+        self.assertEqual(self.post("/api/time", {"id": 9020, "minutes": 0})[0], 400)
+        self.post("/api/act", {"id": 9020, "action": "notime"})
+        self.assertEqual(to_log(), [])
+        fs.TIMED.clear(); fs.NO_TIME.clear()
+
     def test_approve_edit_guard_and_mail(self):
         fs.OVERRIDES.clear(); fs.DRAFT_EDITS.clear()
         card = lambda i: next(c for c in self.get("/api/now")["cards"] if c["id"] == i)

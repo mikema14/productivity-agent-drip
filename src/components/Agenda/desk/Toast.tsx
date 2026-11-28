@@ -6,21 +6,27 @@ export interface ToastState {
   error?: boolean;
   /** Card id to bring back with "Undo". */
   undoId?: number;
+  /** Time was logged: offer "Open Review". */
+  review?: boolean;
 }
 
 interface Props {
   toast: ToastState | null;
   onUndo: (id: number) => void;
+  onReview?: () => void;
 }
 
 /** The notice at the bottom of the desk: what happened, and "Undo" for the one-key actions the server can take back. */
-export default function Toast({ toast, onUndo }: Props) {
+export default function Toast({ toast, onUndo, onReview }: Props) {
   if (!toast) return null;
   return (
     <div className={`ad-toast${toast.error ? ' err' : ''}`} role={toast.error ? 'alert' : 'status'}>
       <span className="t">{toast.message}</span>
       {toast.undoId !== undefined ? (
         <button type="button" className="ad-btn" onClick={() => onUndo(toast.undoId as number)}>{LABEL.undo}</button>
+      ) : null}
+      {toast.review && onReview ? (
+        <button type="button" className="ad-btn" data-key="G R" onClick={onReview}>{LABEL.openReview}</button>
       ) : null}
     </div>
   );

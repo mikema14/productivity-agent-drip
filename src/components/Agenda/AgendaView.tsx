@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { AgendaStatus } from '../../types';
 import type { ViewId } from '../Layout/views';
 import KeyButton from '../Timer/KeyButton';
@@ -33,18 +33,23 @@ export default function AgendaView({ onNavigate }: Props) {
   const [look, setLook] = useState<Look>(readLook);
   const chooseLook = (next: Look) => { writeLook(next); setLook(next); };
 
-  // A logged card's „Review“ asks Drip to open Review on today (R1), like Now's „Review day →“.
+  // Review on today (R1), like Now's „Review day →“: used by the classic page's message and the new desk's Open Review.
+  const openReview = useCallback(() => {
+    useLogStore.getState().setSelectedDate(todayString());
+    onNavigate('daily-log');
+  }, [onNavigate]);
+
+  // A logged card's „Review“ asks Drip to open Review on today (R1).
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== AGENDA_ORIGIN) return;
       const data = e.data as { type?: string; view?: string } | null;
       if (data?.type !== 'drip:navigate' || data.view !== 'review') return;
-      useLogStore.getState().setSelectedDate(todayString());
-      onNavigate('daily-log');
+      openReview();
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [onNavigate]);
+  }, [openReview]);
 
   useEffect(() => {
     const api = window.agendaAPI;
@@ -81,7 +86,7 @@ export default function AgendaView({ onNavigate }: Props) {
   };
 
   if (status?.state === 'ready' && look === 'desk') {
-    return <AgendaDesk onClassic={() => chooseLook('classic')} />;
+    return <AgendaDesk onClassic={() => chooseLook('classic')} onReview={openReview} />;
   }
 
   if (status?.state === 'ready') {

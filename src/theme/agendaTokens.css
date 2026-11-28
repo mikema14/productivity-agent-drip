@@ -207,3 +207,20 @@
   .ad-main { padding: 16px; }
   .ad-h { font-size: 18px; }
 }
+
+/* ---- M5: time (length, custom minutes, Easy8 task with suggestions) ---- */
+.ad-time { margin-top: 14px; display: grid; gap: 14px; }
+.ad-seg { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ad-seg .ad-btn[aria-pressed='true'] { border-color: var(--b-acc); background: color-mix(in srgb, var(--b-acc) 12%, var(--b-panel)); color: var(--b-acc-tx); }
+.ad-min, .ad-taskf { font: inherit; font-size: 13.5px; padding: 5px 9px; min-height: 30px; border: 1px solid var(--b-line); border-radius: 7px; background: var(--b-panel); color: var(--b-fg); }
+.ad-min { width: 58px; padding: 5px 7px; }
+.ad-taskf { width: 160px; font-family: 'JetBrains Mono', Menlo, monospace; }
+.ad-min::placeholder, .ad-taskf::placeholder { color: var(--b-3); font-family: Inter, system-ui, sans-serif; }
+.ad-min:focus, .ad-taskf:focus { outline: none; border-color: var(--b-acc); }
+.ad-taskrow { display: grid; gap: 5px; }
+.ad-lbl { font-size: 12px; color: var(--b-2); }
+.ad-taskwrap { position: relative; width: 160px; }
+.ad-sugg { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; width: min(360px, 80cqw); background: var(--b-panel); border: 1px solid var(--b-line); border-radius: 9px; box-shadow: var(--b-sh); padding: 4px; display: grid; gap: 1px; }
+.ad-sugg > div { display: flex; gap: 10px; align-items: baseline; padding: 6px 9px; border-radius: 6px; cursor: pointer; font-size: 13px; min-width: 0; }
+.ad-sugg > div:hover, .ad-sugg > div.on { background: var(--b-sel); }
+.ad-sugg .t { color: var(--b-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

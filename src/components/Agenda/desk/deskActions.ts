@@ -31,9 +31,12 @@ export const LABEL = {
   done: 'Done',
   sentInTeams: 'Sent in Teams',
   tryAgain: 'Try again',
+  log: 'Log',
+  noTime: 'No time',
+  openReview: 'Open Review',
 } as const;
 
-export type ActKind = 'seen' | 'snooze' | 'dismiss' | 'ignore' | 'done' | 'sent';
+export type ActKind = 'seen' | 'snooze' | 'dismiss' | 'ignore' | 'done' | 'sent' | 'notime';
 
 /** The `/api/act` action, the toast words of today's page, and whether the server can take it back (`restore` only takes a dismissed card, and "seen" is stored as dismissed). */
 export const ACT: Record<ActKind, { action: string; label: string; toast: string; undo: boolean }> = {
@@ -43,6 +46,7 @@ export const ACT: Record<ActKind, { action: string; label: string; toast: string
   ignore: { action: 'dismiss', label: LABEL.ignore, toast: 'Hidden', undo: true },
   done: { action: 'done', label: LABEL.done, toast: 'Done. The card is below in Log time.', undo: false },
   sent: { action: 'done', label: LABEL.sentInTeams, toast: 'Done. The card is below in Log time.', undo: false },
+  notime: { action: 'notime', label: LABEL.noTime, toast: 'No time', undo: false },
 };
 
 export interface NewCardButtons {

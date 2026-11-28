@@ -1,0 +1,146 @@
+import { useEffect, useId, useState } from 'react';
+import type { TaskCache } from '../../../types';
+import { useTaskSearch } from '../../../hooks/useTaskSearch';
+import { todayString } from '../../DailyLog/reviewLogic';
+import type { AgendaCard } from './agendaApi';
+import type { DetailActions } from './CardDetail';
+import { LABEL } from './deskActions';
+import { LENGTH_LABEL, canLog, logLabel, needsTask, taskOk } from './deskTime';
+
+/** Time of a card in Log time (B25 to B27): length (nothing preselected), custom minutes, the Easy8 task for a card without one, Log, No time. */
+
+const SUGGESTIONS = 6;
+
+/** Tasks Drip remembers: the Timer's recent list first, the plain recent list when that is not there. Empty when Drip has none. */
+function useRecentTasks(): TaskCache[] {
+  const [tasks, setTasks] = useState<TaskCache[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const api = window.logAPI;
+    const load = api?.getRankedRecentTasks ? api.getRankedRecentTasks(SUGGESTIONS, todayString()) : api?.getRecentTasks?.();
+    Promise.resolve(load).then(r => { if (alive && Array.isArray(r)) setTasks(r as TaskCache[]); }).catch(() => { /* no suggestions, the field still works */ });
+    return () => { alive = false; };
+  }, []);
+  return tasks;
+}
+
+function TaskField({ value, onChange, disabled }: { value: string; onChange: (v: string) => void; disabled: boolean }) {
+  const recents = useRecentTasks();
+  const { results } = useTaskSearch(value, recents);
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(-1);
+  const list = results.slice(0, SUGGESTIONS);
+  const id = useId();
+  const show = open && list.length > 0;
+  const pick = (t: TaskCache) => { onChange(String(t.task_id).replace(/\D/g, '').slice(0, 9)); setOpen(false); setHi(-1); };
+  return (
+    <div className="ad-taskwrap">
+      <input
+        className="ad-taskf"
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        maxLength={9}
+        placeholder="Easy8 task"
+        aria-label="Easy8 task number"
+        aria-autocomplete="list"
+        aria-expanded={show}
+        aria-controls={`${id}-sugg`}
+        disabled={disabled}
+        value={value}
+        onChange={e => { onChange(e.target.value.replace(/\D/g, '').slice(0, 9)); setHi(-1); setOpen(true); }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => { setOpen(false); setHi(-1); }}
+        onKeyDown={e => {
+          if (e.key === 'Escape') { e.stopPropagation(); (e.target as HTMLElement).blur(); return; }
+          if (!show) return;
+          if (e.key === 'ArrowDown') { e.preventDefault(); setHi(h => Math.min(list.length - 1, h + 1)); }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); setHi(h => Math.max(-1, h - 1)); }
+          else if (e.key === 'Enter' && hi >= 0) { e.preventDefault(); pick(list[hi]); }
+        }}
+      />
+      {show ? (
+        <div className="ad-sugg" id={`${id}-sugg`} role="listbox" aria-label="Tasks Drip remembers">
+          {list.map((t, i) => (
+            <div
+              key={t.task_id}
+              role="option"
+              aria-selected={i === hi}
+              className={i === hi ? 'on' : undefined}
+              // mouse down before the field loses focus, so the pick is not lost
+              onMouseDown={e => { e.preventDefault(); pick(t); }}
+            >
+              <span className="ad-id">{t.task_id}</span>
+              <span className="t">{[t.title, t.project_name].filter(Boolean).join(' · ')}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function DetailLogTime({ card, actions }: { card: AgendaCard; actions: DetailActions }) {
+  const d = actions.timeOf(card.id);
+  const off = actions.busy;
+  const ok = canLog(card, d);
+  const task = needsTask(card);
+  const hint = d.len === null ? 'Choose how long it took.' : !ok && task && !taskOk(d.task) ? 'Type the Easy8 task number to log it.' : !ok ? 'Enter the minutes, 1 to 600.' : null;
+  const done = card.state !== 'approved' ? '' : card.source === 'mail' ? 'The draft is in Outlook; sending is up to you. ' : 'Posted to Easy8. ';
+  const choose = (len: 30 | 45 | 60) => actions.setTime(card.id, { len });
+  return (
+    <>
+      <div className="ad-note">
+        {done}{card.state === 'approved' && card.source === 'mail' && card.out_link ? <><a href={card.out_link} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--b-acc-tx)' }}>Open the draft</a>. </> : null}
+        How much time did it take? It goes to Review in Drip, nothing to Easy8.
+      </div>
+      <div className="ad-time" role="group" aria-label="Time">
+        <div className="ad-seg" role="group" aria-label="Length">
+          {([30, 45, 60] as const).map((m, i) => (
+            <button key={m} type="button" className="ad-btn" data-key={String(i + 1)} aria-pressed={d.len === m} disabled={off} onClick={() => choose(m)}>{LENGTH_LABEL[m]}</button>
+          ))}
+          <button
+            type="button"
+            className="ad-btn"
+            data-key="4"
+            aria-pressed={d.len === 'custom'}
+            disabled={off}
+            onClick={e => { actions.setTime(card.id, { len: 'custom' }); (e.currentTarget.nextElementSibling as HTMLInputElement | null)?.focus(); }}
+          >Custom</button>
+          <input
+            className="ad-min"
+            data-time-custom=""
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={3}
+            placeholder="min"
+            aria-label="Custom minutes"
+            disabled={off}
+            value={d.custom}
+            onFocus={() => { if (d.len !== 'custom') actions.setTime(card.id, { len: 'custom' }); }}
+            onChange={e => actions.setTime(card.id, { len: 'custom', custom: e.target.value.replace(/\D/g, '').slice(0, 3) })}
+            onKeyDown={e => {
+              if (e.key === 'Escape') { e.stopPropagation(); (e.target as HTMLElement).blur(); }
+              else if (e.key === 'Enter') { e.preventDefault(); if (ok) actions.onLog(card); }
+            }}
+          />
+        </div>
+        {task ? (
+          <div className="ad-taskrow">
+            <span className="ad-lbl">Easy8 task · this card has none</span>
+            <TaskField value={d.task} onChange={v => actions.setTime(card.id, { task: v })} disabled={off} />
+          </div>
+        ) : null}
+      </div>
+      <div className="ad-acts">
+        <button type="button" className="ad-btn pri lg" data-key="↵" disabled={!ok || off} onClick={() => actions.onLog(card)}>{logLabel(card, d)}</button>
+        <button type="button" className="ad-btn ghost" data-key="0" disabled={off} onClick={() => actions.onAct(card, 'notime')}>{LABEL.noTime}</button>
+        <span className="sp" />
+        {card.session_id ? <button type="button" className="ad-btn ghost" onClick={() => actions.onChat(card)}>{LABEL.openChat}</button> : null}
+        <button type="button" className="ad-btn ghost" data-key="G R" onClick={() => actions.onReview(card.id)}>{LABEL.openReview}</button>
+      </div>
+      {hint ? <p className="ad-sub" role="status">{hint}</p> : null}
+    </>
+  );
+}

@@ -9,12 +9,16 @@ import CardDetail from './CardDetail';
 import LaunchPanel from './LaunchPanel';
 import Toast from './Toast';
 import { LABEL, newCardButtons } from './deskActions';
+import { KEY_LENGTH, canLog } from './deskTime';
+import { logClick } from './agendaApi';
 import { canApprove, hasOpenDraft, isQuestion } from './deskLogic';
 import { useDeskActions } from './useDeskActions';
 
 interface Props {
   /** Switch to the classic page (the iframe). */
   onClassic: () => void;
+  /** Open Drip's Review on today (the logged time is there). */
+  onReview?: () => void;
 }
 
 /**
@@ -22,7 +26,7 @@ interface Props {
  * container is wider than 1000 px, one panel (list or detail with a back button) below. Data and polling come from
  * the Agenda store; every write goes through `useDeskActions` (one click line per action, key or mouse).
  */
-export default function AgendaDesk({ onClassic }: Props) {
+export default function AgendaDesk({ onClassic, onReview }: Props) {
   const now = useAgendaStore(s => s.now);
   const error = useAgendaStore(s => s.error);
   const view = useAgendaStore(s => s.view);
@@ -79,6 +83,15 @@ export default function AgendaDesk({ onClassic }: Props) {
   const stuck = !!live && live.state === 'stuck';
   const chatOk = !!live && !!live.session_id && (draftOpen || stuck || isQuestion(live));
 
+  // Log time (M5): only a card of the Log time view takes the time keys; 1 to 4 choose, 0 is No time, Enter logs, G R opens Review
+  const inLog = view === 'log' && !!live && (now?.to_log ?? []).some(c => c.id === live.id);
+  const logCard = inLog ? live : null;
+  const draft = logCard ? actions.timeOf(logCard.id) : null;
+  const openReview = useCallback((id: number | null) => {
+    void logClick(id, LABEL.openReview);
+    onReview?.();
+  }, [onReview]);
+
   const rootRef = useRef<HTMLDivElement>(null);
   const detailVisible = () => { const d = rootRef.current?.querySelector('.ad-detail'); return !!d && getComputedStyle(d).display !== 'none'; };
   const paneRef = useRef(pane);
@@ -89,7 +102,14 @@ export default function AgendaDesk({ onClassic }: Props) {
     search: () => { searchRef.current?.focus(); searchRef.current?.select(); },
     refresh: () => { if (!useAgendaStore.getState().now?.server?.collecting) void actions.collect(); },
     idea: () => ideaRef.current?.focus(),
+    review: view === 'log' ? () => openReview(logCard?.id ?? null) : undefined,
     card: {
+      length: logCard ? n => {
+        actions.setTime(logCard.id, { len: KEY_LENGTH[n] });
+        if (n === 4) setTimeout(() => rootRef.current?.querySelector<HTMLInputElement>('[data-time-custom]')?.focus(), 0);
+      } : undefined,
+      noTime: logCard ? () => void actions.act(logCard, 'notime') : undefined,
+      log: logCard && draft && canLog(logCard, draft) ? () => void actions.logTime(logCard) : undefined,
       run: btn.run && card ? () => void actions.openLaunch(card, false) : stuck && live ? () => void actions.openLaunch(live, false, LABEL.tryAgain) : undefined,
       other: btn.other && card ? () => void actions.openLaunch(card, true) : undefined,
       seen: btn.seen && card ? () => void actions.act(card, 'seen') : undefined,
@@ -160,6 +180,10 @@ export default function AgendaDesk({ onClassic }: Props) {
             textOf: k => actions.texts[k],
             setText: actions.setText,
             noticeOf: id => actions.notices[id],
+            timeOf: actions.timeOf,
+            setTime: actions.setTime,
+            onLog: c => void actions.logTime(c),
+            onReview: openReview,
           }}
         />
       </div>
@@ -173,7 +197,7 @@ export default function AgendaDesk({ onClassic }: Props) {
           onRun={(text, folder) => void actions.startRun(text, folder)}
         />
       ) : null}
-      <Toast toast={actions.toast} onUndo={id => void actions.undo(id)} />
+      <Toast toast={actions.toast} onUndo={id => void actions.undo(id)} onReview={() => openReview(null)} />
     </div>
   );
 }

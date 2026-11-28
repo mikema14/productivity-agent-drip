@@ -36,6 +36,9 @@ OVERRIDES = {}
 OVERRIDE_FOR = {"dismiss": "dismissed", "seen": "dismissed", "snooze": "snoozed"}
 # M4: Edit and Save (/api/draft) changes the draft text until the server restarts; the hash follows the text.
 DRAFT_EDITS = {}
+# M5: /api/time moves a card from "Log time" to "Logged" (id -> minutes, task, time); notime just removes it. Until restart.
+TIMED = {}
+NO_TIME = set()
 NOT_FOR_EASY8 = re.compile(r"\[\?|smaž před odesláním|pro marka|delete before sending|\bTODO\b|\bTBD\b", re.I)
 MAIL_RULE = ("Easy8's company rule needs a human confirmation for the Outlook draft tool (outlook_create_reply_draft). "
              "Confirm it in the Claude app, then approve again.")
@@ -89,8 +92,9 @@ def now_payload():
         cards.append(c)
     cards.sort(key=lambda c: (not c["client"], -c["urgency"], c["created_at"]))
     info = [fresh_card(c, now) for c in data["info"]]
-    to_log = [fresh_card(c, now) for c in data["to_log"]]
-    logged = []
+    to_log = [fresh_card(c, now) for c in data["to_log"] if c["id"] not in TIMED and c["id"] not in NO_TIME]
+    logged = [{"id": i, "title": t["title"], "source": t["source"], "at": iso(t["at"]), "minutes": t["minutes"], "task": t["task"]}
+              for i, t in TIMED.items()]
     for r in data["logged"]:
         r = dict(r)
         r["at"] = iso(now - timedelta(minutes=r.pop("at_ago_min", 0)))
@@ -215,6 +219,8 @@ class Handler(BaseHTTPRequestHandler):
                 OVERRIDES[item] = OVERRIDE_FOR[action]
             elif action == "restore":
                 OVERRIDES.pop(item, None)
+            elif action == "notime":
+                NO_TIME.add(item)
         if path == "/api/start":
             OVERRIDES[item] = "running"
         if path == "/api/approve" and not re.fullmatch(r"[0-9a-f]{64}", str(body.get("hash") or "")):
@@ -247,6 +253,10 @@ class Handler(BaseHTTPRequestHandler):
             task = body.get("task")
             if task not in (None, "") and not re.fullmatch(r"[0-9]{1,9}", str(task).strip()):
                 return self._json({"ok": False, "error": "The Easy8 task number must be digits only."}, 400)
+            card = find(item)
+            if card:
+                TIMED[item] = {"title": card["title"], "source": card["source"], "at": utcnow(), "minutes": m,
+                               "task": str(task).strip() if task not in (None, "") else card.get("task_id")}
         return self._json({"ok": True, "fixture": True})
 
 

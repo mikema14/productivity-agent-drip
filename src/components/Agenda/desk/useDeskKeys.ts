@@ -16,6 +16,12 @@ export interface CardKeyHandlers {
   reply?: () => void;
   /** C: Open chat. */
   chat?: () => void;
+  /** Log time: 1 to 4 choose a length (nothing is sent). */
+  length?: (n: 1 | 2 | 3 | 4) => void;
+  /** Log time: 0 = No time. */
+  noTime?: () => void;
+  /** Log time: Enter logs (only given while a length is chosen and the task number is valid). */
+  log?: () => void;
 }
 
 export interface DeskKeyHandlers {
@@ -29,6 +35,8 @@ export interface DeskKeyHandlers {
   idea: () => void;
   /** Esc outside a field: one step back (detail → list). Returns true when it did something. */
   back: () => boolean;
+  /** G then R (within 1.5 s): Open Review. Only given in the Log time view. */
+  review?: () => void;
   card: CardKeyHandlers;
 }
 
@@ -46,6 +54,7 @@ const isControl = (el: EventTarget | Element | null) =>
 export function useDeskKeys(handlers: DeskKeyHandlers) {
   const ref = useRef(handlers);
   ref.current = handlers;
+  const chord = useRef(0);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector('[role="dialog"]')) return;
@@ -87,9 +96,16 @@ export function useDeskKeys(handlers: DeskKeyHandlers) {
       }
       if (e.repeat || e.shiftKey) return;
       const c = h.card;
+      // G then R: Open Review (the G alone does nothing, a second key or 1.5 s cancels it)
+      const pending = chord.current > 0 && Date.now() - chord.current < 1500;
+      chord.current = 0;
+      if (h.review && (e.key === 'g' || e.key === 'G')) { e.preventDefault(); chord.current = Date.now(); return; }
+      if (h.review && pending && (e.key === 'r' || e.key === 'R')) { e.preventDefault(); h.review(); return; }
       let fn: (() => void) | undefined;
       switch (e.key) {
-        case 'Enter': fn = c.run; break;
+        case 'Enter': fn = c.run ?? c.log; break;
+        case '1': case '2': case '3': case '4': { const n = Number(e.key) as 1 | 2 | 3 | 4; fn = c.length ? () => c.length?.(n) : undefined; break; }
+        case '0': fn = c.noTime; break;
         case 's': case 'S': fn = c.other; break;
         case 'e': case 'E': fn = c.seen ?? c.edit; break;
         case 'h': case 'H': fn = c.snooze; break;

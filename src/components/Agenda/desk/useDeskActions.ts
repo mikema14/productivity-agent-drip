@@ -4,6 +4,7 @@ import { useAgendaStore } from './agendaStore';
 import { ACT, LABEL, type ActKind } from './deskActions';
 import { replyPrompt } from './deskLogic';
 import type { ToastState } from './Toast';
+import { useDeskTime } from './useDeskTime';
 
 interface Reply { ok?: boolean; error?: string; message?: string; reason?: string | null; item?: unknown; list?: string; link?: string | null; already_open?: boolean; hash?: string }
 
@@ -54,13 +55,13 @@ export function useDeskActions(onUndone: (id: number) => void) {
 
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
-  const say = useCallback((message: string, opts: { error?: boolean; undoId?: number } = {}) => {
+  const say = useCallback((message: string, opts: { error?: boolean; undoId?: number; review?: boolean } = {}) => {
     const key = ++serial.current;
-    setToast({ key, message, error: opts.error, undoId: opts.undoId });
+    setToast({ key, message, error: opts.error, undoId: opts.undoId, review: opts.review });
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(
       () => setToast(t => (t && t.key === key ? null : t)),
-      opts.error ? TOAST_ERR_MS : opts.undoId !== undefined ? TOAST_UNDO_MS : TOAST_MS,
+      opts.error ? TOAST_ERR_MS : opts.undoId !== undefined || opts.review ? TOAST_UNDO_MS : TOAST_MS,
     );
   }, []);
 
@@ -75,6 +76,7 @@ export function useDeskActions(onUndone: (id: number) => void) {
   }, []);
 
   const reload = () => useAgendaStore.getState().refresh();
+  const { timeOf, setTime, logTime } = useDeskTime({ once, say, reload });
 
   /** Seen, nothing / Snooze / Not for me. */
   const act = useCallback((card: AgendaCard, kind: ActKind) => once(`act${card.id}`, card.id, async () => {
@@ -277,6 +279,6 @@ export function useDeskActions(onUndone: (id: number) => void) {
   return {
     toast, launch, feedback, busyIds, mode, texts, notices, setMode, setText,
     act, undo, openLaunch, startRun, closeLaunch, addIdea, collect, openFeedback, closeFeedback, sendFeedback,
-    approve, saveDraft, cancelEdit, reply, openChat, copy,
+    approve, saveDraft, cancelEdit, reply, openChat, copy, timeOf, setTime, logTime,
   };
 }

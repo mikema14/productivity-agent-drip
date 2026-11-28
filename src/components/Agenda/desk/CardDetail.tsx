@@ -3,7 +3,9 @@ import { SOURCE_LABEL, VIEW_LABEL, cardStatus, folderTail, titleOf, type DeskIte
 import type { ActKind } from './deskActions';
 import FeedbackField from './FeedbackField';
 import type { DeskView } from './agendaStore';
-import { DetailLogTime, DetailLogged, DetailNew, Message, PropsColumn } from './DetailParts';
+import { DetailLogged, DetailNew, Message, PropsColumn } from './DetailParts';
+import { DetailLogTime } from './TimeParts';
+import type { TimeDraft } from './deskTime';
 import { DetailDraft, DetailQuestion, DetailRunning, DetailStuck } from './DraftParts';
 import type { DraftMode } from './useDeskActions';
 import Kbd from './Kbd';
@@ -32,6 +34,11 @@ export interface DetailActions {
   textOf: (key: string) => string | undefined;
   setText: (key: string, v: string | undefined) => void;
   noticeOf: (id: number) => string | undefined;
+  /** Log time: what is chosen or typed for a card, Log, and Open Review (back to Drip's Review on today). */
+  timeOf: (id: number) => TimeDraft;
+  setTime: (id: number, patch: Partial<TimeDraft>) => void;
+  onLog: (c: AgendaCard) => void;
+  onReview: (id: number) => void;
 }
 
 interface CardDetailProps {
@@ -67,7 +74,7 @@ export default function CardDetail({ item, view, now, onBack, onPrev, onNext, ac
         {back}
         <div className="ad-dhead"><b>{SOURCE_LABEL[l.source as keyof typeof SOURCE_LABEL] ?? l.source}</b>{nav}</div>
         <div className="ad-dbody" style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}>
-          <div className="ad-main"><h3 className="ad-h">{titleOf(l)}</h3><DetailLogged logged={l} /></div>
+          <div className="ad-main"><h3 className="ad-h">{titleOf(l)}</h3><DetailLogged logged={l} onReview={actions.onReview} /></div>
         </div>
       </section>
     );
@@ -92,7 +99,7 @@ export default function CardDetail({ item, view, now, onBack, onPrev, onNext, ac
           </h3>
           <div className="ad-status"><span className={`ad-st ${st.dot}`} aria-hidden="true" />{st.label}</div>
           <Message card={c} />
-          {inLog ? <DetailLogTime card={c} /> : null}
+          {inLog ? <DetailLogTime card={c} actions={actions} /> : null}
           {!inLog && c.state === 'new' ? <DetailNew card={c} actions={actions} /> : null}
           {!inLog && (c.state === 'running' || c.state === 'approving') ? <DetailRunning card={c} /> : null}
           {!inLog && c.state === 'waiting' && !c.draft ? <DetailQuestion card={c} actions={actions} /> : null}
