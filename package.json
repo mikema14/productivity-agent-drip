@@ -73,6 +73,17 @@
         ]
       }
     ],
+    "extraResources": [
+      {
+        "from": "agenda",
+        "to": "agenda",
+        "filter": [
+          "*.py",
+          "index.html",
+          "config.default.json"
+        ]
+      }
+    ],
     "files": [
       "dist/**",
       "dist-electron/**",

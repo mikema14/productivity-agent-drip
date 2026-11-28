@@ -7,6 +7,7 @@ import DailyLog from './components/DailyLog/DailyLog';
 import Settings from './components/Settings/Settings';
 import ProgressPage from './components/Progress/ProgressPage';
 import PlanView from './components/Plan/PlanView';
+import AgendaView from './components/Agenda/AgendaView';
 import CreateListModal from './components/Lists/CreateListModal';
 import KickoffTakeover from './components/Kickoff/KickoffTakeover';
 import TaskIdActions from './components/shared/TaskIdActions';
@@ -63,6 +64,8 @@ function App() {
 
   const renderView = () => {
     switch (currentView) {
+      case 'agenda':
+        return <AgendaView />;
       case 'timer':
         return <Timer onNavigate={setCurrentView} />;
       case 'daily-log':

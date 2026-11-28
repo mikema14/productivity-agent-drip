@@ -20,6 +20,16 @@ const svgProps = {
   strokeLinejoin: 'round' as const,
 };
 
+function AgendaIcon() {
+  return (
+    <svg {...svgProps}>
+      <rect x="2.5" y="3" width="13" height="4" rx="1" />
+      <rect x="2.5" y="9" width="13" height="4" rx="1" />
+      <line x1="5" y1="15.5" x2="13" y2="15.5" />
+    </svg>
+  );
+}
+
 function NowIcon() {
   return (
     <svg {...svgProps}>
@@ -72,6 +82,7 @@ function GearIcon() {
 }
 
 const ICONS: Record<RailItem['id'], ReactNode> = {
+  agenda: <AgendaIcon />,
   timer: <NowIcon />,
   plan: <PlanIcon />,
   review: <ReviewIcon />,

@@ -12,32 +12,32 @@ function renderRail(view: ViewId = 'timer') {
 }
 
 describe('Rail', () => {
-  it('renders Now, Plan, Review, Insights, Settings in order with aria-current on the active one only', () => {
+  it('renders Agenda, Now, Plan, Review, Insights, Settings in order with aria-current on the active one only', () => {
     const { buttons } = renderRail('timer');
-    expect(buttons.map(b => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Now', 'Plan', 'Review', 'Insights', 'Settings']);
-    expect(buttons[0]).toHaveAttribute('aria-current', 'page');
-    buttons.slice(1).forEach(b => expect(b).not.toHaveAttribute('aria-current'));
+    expect(buttons.map(b => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Agenda', 'Now', 'Plan', 'Review', 'Insights', 'Settings']);
+    expect(buttons[1]).toHaveAttribute('aria-current', 'page');
+    buttons.filter((_, i) => i !== 1).forEach(b => expect(b).not.toHaveAttribute('aria-current'));
   });
 
   it('shows the LED only inside the active item', () => {
     const { buttons } = renderRail('daily-log');
     const leds = screen.getAllByTestId('rail-led');
     expect(leds).toHaveLength(1);
-    expect(buttons[2]).toContainElement(leds[0]);
+    expect(buttons[3]).toContainElement(leds[0]);
   });
 
   it('clicking each item navigates to its target view', async () => {
     const user = userEvent.setup();
     const { onNavigate, buttons } = renderRail();
     for (const b of buttons) await user.click(b);
-    expect(onNavigate.mock.calls.map(c => c[0])).toEqual(['timer', 'all-lists', 'daily-log', 'progress', 'settings']);
+    expect(onNavigate.mock.calls.map(c => c[0])).toEqual(['agenda', 'timer', 'all-lists', 'daily-log', 'progress', 'settings']);
   });
 
   it('Plan is active for both lists views', () => {
     for (const view of ['lists', 'all-lists'] as const) {
       const { buttons, unmount } = renderRail(view);
-      expect(buttons[1]).toHaveAttribute('aria-current', 'page');
-      expect(buttons[0]).not.toHaveAttribute('aria-current');
+      expect(buttons[2]).toHaveAttribute('aria-current', 'page');
+      expect(buttons[1]).not.toHaveAttribute('aria-current');
       unmount();
     }
   });

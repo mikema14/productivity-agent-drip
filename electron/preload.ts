@@ -584,3 +584,7 @@ contextBridge.exposeInMainWorld('logAPI', logAPI);
 contextBridge.exposeInMainWorld('dashboardAPI', dashboardAPI);
 contextBridge.exposeInMainWorld('aiAPI', aiAPI);
 contextBridge.exposeInMainWorld('listsAPI', listsAPI);
+contextBridge.exposeInMainWorld('agendaAPI', {
+  status: () => ipcRenderer.invoke('agenda:status'),
+  restart: () => ipcRenderer.invoke('agenda:restart'),
+});

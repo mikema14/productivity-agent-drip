@@ -103,6 +103,7 @@ import {
 } from './timer';
 import { revealWindow } from './revealWindow';
 import { initIdleNudge, stopIdleNudge, startKickoff, handleIdleOverlayAction, getNudgePausedUntil, resumeNudges } from './idleNudge';
+import { shouldStartAgenda, startAgenda, stopAgenda, getAgendaStatus, restartAgenda, agendaDir } from './agendaServer';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -135,6 +136,13 @@ function createWindow() {
   } else {
     mainWindow.loadFile(join(__dirname, '../dist/index.html'));
   }
+
+  // Links inside the Agenda page (target=_blank, e.g. an Easy8 task) open in the browser, never in a
+  // new Electron window.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) shell.openExternal(url).catch(err => console.error('Failed to open link:', err));
+    return { action: 'deny' };
+  });
 
   // Handle window close - minimize to tray instead
   mainWindow.on('close', (event) => {
@@ -285,6 +293,11 @@ app.whenReady().then(() => {
 
   startCalendarBackgroundRefresh();
 
+  // Agenda (R38): Drip owns the page server's life — started here, stopped in before-quit.
+  if (shouldStartAgenda(process.env, app.isPackaged)) {
+    startAgenda({ dir: agendaDir(app.isPackaged, process.resourcesPath, app.getAppPath()), userData: app.getPath('userData') });
+  }
+
   // A disconnected or rearranged display would otherwise leave the overlay
   // alive at off-screen coordinates.
   screen.on('display-removed', repositionOverlayIfVisible);
@@ -313,6 +326,7 @@ app.on('window-all-closed', () => {
 // Cleanup on quit
 app.on('before-quit', () => {
   app.isQuitting = true;
+  stopAgenda();
   stopIdleNudge();
   cleanupTimer();
   destroyOverlay();
@@ -321,6 +335,9 @@ app.on('before-quit', () => {
 });
 
 // IPC Handlers
+
+ipcMain.handle('agenda:status', () => getAgendaStatus());
+ipcMain.handle('agenda:restart', () => restartAgenda());
 
 // Save pomodoro session
 ipcMain.handle('save-session', async (_event, session) => {

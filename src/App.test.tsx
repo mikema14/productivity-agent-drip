@@ -16,6 +16,7 @@ vi.mock('./components/Plan/PlanBoard', () => ({
   default: ({ scope }: { scope: 'all' | 'list' }) => <div>{scope === 'list' ? 'ListPlanningView' : 'AllListsOverview'}</div>,
 }));
 vi.mock('./components/Lists/CreateListModal', () => ({ default: () => <div>CreateListModal</div> }));
+vi.mock('./components/Agenda/AgendaView', () => ({ default: () => <div>AgendaView</div> }));
 
 function rail() {
   return within(screen.getByRole('navigation', { name: 'Primary' }));
@@ -46,6 +47,21 @@ describe('App', () => {
 
     await user.click(rail().getByRole('button', { name: 'Now' }));
     expect(screen.getByText('TimerView')).toBeInTheDocument();
+  });
+
+  it('Agenda is one click away, and Plan and Review are one click from Agenda', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(rail().getByRole('button', { name: 'Agenda' }));
+    expect(screen.getByText('AgendaView')).toBeInTheDocument();
+    expect(rail().getByRole('button', { name: 'Agenda' })).toHaveAttribute('aria-current', 'page');
+
+    await user.click(rail().getByRole('button', { name: 'Plan' }));
+    expect(screen.getByText('AllListsOverview')).toBeInTheDocument();
+
+    await user.click(rail().getByRole('button', { name: 'Agenda' }));
+    await user.click(rail().getByRole('button', { name: 'Review' }));
+    expect(screen.getByText('DailyLogView')).toBeInTheDocument();
   });
 
   it('Plan shows the lists panel beside the overview, and a list row switches to the single-list board', async () => {

@@ -2,10 +2,10 @@
  * View ids are unchanged from the sidebar era so nothing persisted or
  * deep-linked breaks; the rail only relabels and regroups them.
  */
-export type ViewId = 'timer' | 'daily-log' | 'progress' | 'settings' | 'lists' | 'all-lists';
+export type ViewId = 'agenda' | 'timer' | 'daily-log' | 'progress' | 'settings' | 'lists' | 'all-lists';
 
 export interface RailItem {
-  id: 'timer' | 'plan' | 'review' | 'insights';
+  id: 'agenda' | 'timer' | 'plan' | 'review' | 'insights';
   label: string;
   /** The view a click navigates to. */
   target: ViewId;
@@ -14,6 +14,8 @@ export interface RailItem {
 }
 
 export const RAIL_ITEMS: RailItem[] = [
+  // Drip v2 (R38): what waits on Marek from Easy8 and Teams — the start of the day loop.
+  { id: 'agenda', label: 'Agenda', target: 'agenda' },
   { id: 'timer', label: 'Now', target: 'timer' },
   { id: 'plan', label: 'Plan', target: 'all-lists', matches: ['all-lists', 'lists'] },
   { id: 'review', label: 'Review', target: 'daily-log' },

@@ -1,0 +1,46 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import AgendaView from './AgendaView';
+import type { AgendaStatus } from '../../types';
+
+const URL = 'http://127.0.0.1:8766/?from=drip';
+
+afterEach(() => {
+  delete window.agendaAPI;
+  vi.useRealTimers();
+});
+
+describe('AgendaView', () => {
+  it('shows the Agenda page once the server is ready', async () => {
+    window.agendaAPI = { status: vi.fn(async (): Promise<AgendaStatus> => ({ state: 'ready', url: URL })), restart: vi.fn() };
+    render(<AgendaView />);
+    const frame = await screen.findByTitle('Agenda');
+    expect(frame.tagName).toBe('IFRAME');
+    expect(frame).toHaveAttribute('src', URL);
+  });
+
+  it('waits while the server starts, then shows the page', async () => {
+    const states: AgendaStatus[] = [{ state: 'starting', url: URL }, { state: 'ready', url: URL }];
+    window.agendaAPI = { status: vi.fn(async (): Promise<AgendaStatus> => states.shift() ?? { state: 'ready', url: URL }), restart: vi.fn() };
+    render(<AgendaView />);
+    expect(await screen.findByText('Starting the Agenda…')).toBeInTheDocument();
+    expect(await screen.findByTitle('Agenda', undefined, { timeout: 2500 })).toBeInTheDocument();
+  });
+
+  it('shows the error and restarts on click when the server stopped', async () => {
+    const user = userEvent.setup();
+    const restart = vi.fn(async (): Promise<AgendaStatus> => ({ state: 'starting', url: URL }));
+    window.agendaAPI = { status: vi.fn(async (): Promise<AgendaStatus> => ({ state: 'failed', url: URL, error: 'Agenda server stopped (exit 1)' })), restart };
+    render(<AgendaView />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Agenda server stopped (exit 1)');
+    await user.click(screen.getByRole('button', { name: 'Restart Agenda' }));
+    expect(restart).toHaveBeenCalledTimes(1);
+  });
+
+  it('without the bridge says where the Agenda runs and loads nothing', async () => {
+    render(<AgendaView />);
+    expect(await screen.findByText(/runs in the installed Drip/)).toBeInTheDocument();
+    expect(screen.queryByTitle('Agenda')).toBeNull();
+  });
+});

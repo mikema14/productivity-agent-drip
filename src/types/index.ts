@@ -519,8 +519,22 @@ export interface AIAPI {
   callOpenRouter: (apiKey: string, model: string, systemPrompt: string, userMessage: string) => Promise<{ success: boolean; text?: string; error?: string }>;
 }
 
+/** Agenda (Drip v2, R38): the local page server Drip starts and stops. */
+export interface AgendaStatus {
+  state: 'off' | 'starting' | 'ready' | 'failed';
+  url: string;
+  error?: string;
+}
+
+export interface AgendaAPI {
+  status: () => Promise<AgendaStatus>;
+  restart: () => Promise<AgendaStatus>;
+}
+
 declare global {
   interface Window {
+    /** Missing in tests and older preloads. */
+    agendaAPI?: AgendaAPI;
     timerAPI: TimerAPI;
     logAPI: LogAPI;
     dashboardAPI: DashboardAPI;
