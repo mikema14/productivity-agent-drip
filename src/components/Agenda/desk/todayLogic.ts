@@ -11,7 +11,9 @@ import { carriedDays } from '../../DailyLog/reviewLogic';
  */
 
 export interface MeetingRow { kind: 'meeting'; key: string; proposal: CalendarProposal }
-export interface CardRow { kind: 'card'; key: string; id: number; card: AgendaCard }
+export interface CardRow { kind: 'card'; key: string; id: number; card: AgendaCard; /** The timer is focusing on this card's task. */ focusing: boolean }
+/** The running focus when no other row carries its task (a task outside today's plan, or no task at all). */
+export interface FocusRow { kind: 'focus'; key: string; taskId: string | null; title: string }
 export interface PlanRow {
   kind: 'plan';
   key: string;
@@ -22,7 +24,10 @@ export interface PlanRow {
   /** Workdays it has sat in Today (0 = entered today). */
   carried: number;
 }
-export type TodayRow = MeetingRow | CardRow | PlanRow;
+export type TodayRow = MeetingRow | CardRow | PlanRow | FocusRow;
+
+/** What the timer is doing: set only while a focus runs or is paused. */
+export interface RunningFocus { taskId: string | null; note: string }
 
 export interface TodayGroup {
   key: 'meetings' | 'waiting' | 'plan';
@@ -37,6 +42,7 @@ export interface TodayInput {
   proposals: CalendarProposal[];
   /** Local date `YYYY-MM-DD`. */
   today: string;
+  focus?: RunningFocus | null;
 }
 
 export const GROUP_LABEL: Record<TodayGroup['key'], string> = { meetings: 'Meetings', waiting: 'Waiting on you', plan: 'Planned for today' };
@@ -53,7 +59,7 @@ export function openTodayItems(items: ListItem[]): ListItem[] {
   return items.filter(i => i.column === 'today' && !i.archived && !i.completed).sort((a, b) => a.order - b.order);
 }
 
-export function buildToday({ now, items, lists, proposals, today }: TodayInput): TodayGroup[] {
+export function buildToday({ now, items, lists, proposals, today, focus = null }: TodayInput): TodayGroup[] {
   const meetings = proposals
     .filter(p => p.dismissed === 0)
     .sort((a, b) => a.start_at.localeCompare(b.start_at))
@@ -61,12 +67,12 @@ export function buildToday({ now, items, lists, proposals, today }: TodayInput):
 
   // the very order of the Waiting on you view: Client, then Other (Running stays out)
   const waitingCards = buildGroups(now, 'waiting').filter(g => g.key === 'client' || g.key === 'other').flatMap(g => flatItems([g]));
-  const waiting = waitingCards.flatMap((i): CardRow[] => (i.kind === 'card' ? [{ kind: 'card', key: keyOf.card(i.id), id: i.id, card: i.card }] : []));
+  const waiting = waitingCards.flatMap((i): CardRow[] => (i.kind === 'card' ? [{ kind: 'card', key: keyOf.card(i.id), id: i.id, card: i.card, focusing: false }] : []));
   const joined = new Set(waiting.map(r => r.card.plan?.item_id).filter((x): x is string => !!x));
 
   const cards = allCards(now);
   const listName = new Map(lists.map(l => [l.id, l.name] as const));
-  const plan = openTodayItems(items)
+  const plan: Array<PlanRow | FocusRow> = openTodayItems(items)
     .filter(i => !joined.has(i.id)) // the card row stands for the item
     .map((i): PlanRow => ({
       kind: 'plan',
@@ -76,6 +82,15 @@ export function buildToday({ now, items, lists, proposals, today }: TodayInput):
       card: cards.find(c => c.plan?.item_id === i.id) ?? null,
       carried: carriedDays(i.today_since, today),
     }));
+
+  // The running focus: tag the row that already carries its task (a card, else a plan item); otherwise it is a row of its own, on top of the plan group.
+  if (focus) {
+    const tid = focus.taskId;
+    const cardRow = tid ? waiting.find(r => String(r.card.task_id ?? '') === tid || String(r.card.plan?.task_id ?? '') === tid) : undefined;
+    const planHit = tid ? plan.some(r => r.kind === 'plan' && r.item.task_id === tid) : false;
+    if (cardRow) cardRow.focusing = true;
+    else if (!planHit) plan.unshift({ kind: 'focus', key: 'focus:running', taskId: tid, title: focus.note.trim() || 'Focus session' });
+  }
 
   const groups: TodayGroup[] = [
     { key: 'meetings', label: GROUP_LABEL.meetings, rows: meetings },
@@ -109,9 +124,12 @@ export interface Capacity {
   freeMinutes: number;
 }
 
+/** An event this long is an all-day event; like the idle nudge, capacity ignores it. */
+export const ALL_DAY_MINUTES = 1440;
+
 /** What is left of the day's focus target after today's meetings and the focus already done (never below 0). */
 export function capacityOf(proposals: CalendarProposal[], focusMinutes: number): Capacity {
-  const meetingMinutes = proposals.filter(p => p.dismissed === 0).reduce((n, p) => n + p.duration_minutes, 0);
+  const meetingMinutes = proposals.filter(p => p.dismissed === 0 && p.duration_minutes < ALL_DAY_MINUTES).reduce((n, p) => n + p.duration_minutes, 0);
   return { meetingMinutes, focusMinutes, freeMinutes: Math.max(0, DAY_TARGET_MINUTES - meetingMinutes - focusMinutes) };
 }
 

@@ -2,7 +2,7 @@ import { useTimerStore } from '../../../stores/timerStore';
 import { LABEL } from './deskActions';
 import { FocusButton, FocusClock } from './DetailParts';
 import { useFocusLook } from './focusLink';
-import { MOVE_TARGETS, clockOf, type MeetingRow, type PlanRow } from './todayLogic';
+import { MOVE_TARGETS, clockOf, type FocusRow, type MeetingRow, type PlanRow } from './todayLogic';
 import Kbd from './Kbd';
 import type { AgendaCard } from './agendaApi';
 import type { ListItemColumn } from '../../../types';
@@ -99,6 +99,23 @@ export function MeetingDetail({ row, onReview, ...navProps }: NavProps & { row: 
             {p.logged ? 'Logged to Easy8.' : 'Not logged yet. Review lists it with the rest of today.'}
           </div>
           <div className="ad-acts"><button type="button" className="ad-btn ghost" data-key="G R" onClick={onReview}>{LABEL.openReview}</button></div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Detail of the running focus row: nothing to press here, the timer is driven from Now. */
+export function FocusDetail({ row, ...navProps }: NavProps & { row: FocusRow }) {
+  return (
+    <section className="ad-detail" aria-label="Detail">
+      <button type="button" className="ad-back" onClick={navProps.onBack}>‹ Today</button>
+      <div className="ad-dhead"><b>Running focus</b>{nav(navProps)}</div>
+      <div className="ad-dbody" style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}>
+        <div className="ad-main">
+          <h3 className="ad-h">{row.title}</h3>
+          <div className="ad-status"><span className="ad-st run" aria-hidden="true" /><FocusClock /></div>
+          <div className="ad-note">{row.taskId ? `On task ${row.taskId}. ` : 'No task. '}Pause or finish it in Now.</div>
         </div>
       </div>
     </section>

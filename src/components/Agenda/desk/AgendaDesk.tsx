@@ -16,7 +16,7 @@ import StepRulesPanel from './StepRulesPanel';
 import { useWindowFocus } from '../../../hooks/useWindowFocus';
 import { watchFocusLink } from './focusLink';
 import TodayView from './TodayView';
-import { MeetingDetail, PlanItemDetail } from './PlanItemDetail';
+import { FocusDetail, MeetingDetail, PlanItemDetail } from './PlanItemDetail';
 import { ensureToday, stepToday } from './todayLogic';
 import { useToday } from './useTodayData';
 import type { CardView } from './agendaStore';
@@ -234,6 +234,8 @@ export default function AgendaDesk({ onReview }: Props) {
             onNext={() => move(1)}
             actions={{ busy: false, onFocusItem: r => void actions.focusItem(r), onFocusCard: c => void actions.focus(c), onMove: (r, to) => void actions.moveItem(r, to), onDone: r => void actions.doneItem(r) }}
           />
+        ) : todayRow?.kind === 'focus' ? (
+          <FocusDetail row={todayRow} onBack={() => setPane('list')} onPrev={() => move(-1)} onNext={() => move(1)} />
         ) : todayRow?.kind === 'meeting' ? (
           <MeetingDetail row={todayRow} onBack={() => setPane('list')} onPrev={() => move(-1)} onNext={() => move(1)} onReview={() => openReview(null)} />
         ) : <CardDetail

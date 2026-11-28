@@ -1,15 +1,17 @@
 import { useEffect, useRef } from 'react';
-import { FocusTag } from './DetailParts';
+import { FocusClock, FocusTag } from './DetailParts';
 import { SOURCE_LABEL, SOURCE_LETTER, ageText, cardStatus, titleOf, type DeskItem } from './deskLogic';
 
 interface Props {
   item: DeskItem;
   selected: boolean;
   onSelect: (id: number) => void;
+  /** Today: the timer is focusing on this card's task (shows the clock like the card that started it). */
+  focusing?: boolean;
 }
 
 /** One dense row (B5–B8): state dot, title, age; below it source, task number, client, step or state.  */
-export default function CardRow({ item, selected, onSelect }: Props) {
+export default function CardRow({ item, selected, onSelect, focusing }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (selected) ref.current?.scrollIntoView({ block: 'nearest' });
@@ -46,7 +48,7 @@ export default function CardRow({ item, selected, onSelect }: Props) {
         {c.who && c.source !== 'easy8' ? <span>{c.who}</span> : null}
         {c.folder_label ? <span className={`ad-tag${c.client ? ' cl' : ''}`}>{c.folder_label}</span> : null}
         {c.is_test ? <span className="ad-tag">Test</span> : null}
-        <FocusTag cardId={c.id} />
+        {focusing ? <span className="ad-or" data-testid="focus-tag"><FocusClock /></span> : <FocusTag cardId={c.id} />}
         {step ? <span className="ad-step">{step}</span> : c.state === 'new' && !c.suggested_step && c.step_source !== 'pending' ? <span>no step</span> : null}
         {c.state !== 'new' ? <span className={tone}>{st.label}</span> : c.step_source === 'pending' ? <span>{st.label}…</span> : null}
       </span>

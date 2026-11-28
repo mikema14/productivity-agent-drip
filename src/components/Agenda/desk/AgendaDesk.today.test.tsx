@@ -187,6 +187,27 @@ describe('AgendaDesk: Today (C9)', () => {
     expect(btn).toHaveAttribute('title', 'A break is running. Skip it in Now first.');
   });
 
+  it('a focus on a task outside today is a row at the top of Planned for today: counted, reached by J, with the clock', async () => {
+    setTimer({ status: 'focus', currentTaskId: '777', intention: 'Unplanned work', remainingSeconds: 600 });
+    const { user } = await open();
+    const rows = rowsOf('Planned for today');
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent('Unplanned work');
+    expect(within(rows[0]).getByTestId('focus-tag')).toHaveTextContent('Focusing 10:00');
+    expect(screen.getByTestId('today-count')).toHaveTextContent('7');
+    for (let i = 0; i < 4; i++) await user.keyboard('j');
+    expect(selected()).toBe(rows[0]);
+    expect(within(detail()).getByRole('heading', { name: 'Unplanned work' })).toBeInTheDocument();
+  });
+
+  it('a paused focus on a card task tags that card row and adds no row', async () => {
+    setTimer({ status: 'focus', isPaused: true, currentTaskId: '704221', remainingSeconds: 300 });
+    await open();
+    expect(rowsOf('Planned for today')).toHaveLength(2);
+    expect(within(rowsOf('Waiting on you')[0]).getByTestId('focus-tag')).toHaveTextContent('Paused 05:00');
+    expect(screen.getByTestId('today-count')).toHaveTextContent('6');
+  });
+
   it('the plan row of the task the timer focuses on shows the running clock', async () => {
     setTimer({ status: 'focus', currentTaskId: '990010', remainingSeconds: 1471 });
     await open();

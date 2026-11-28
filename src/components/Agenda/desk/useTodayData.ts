@@ -83,9 +83,13 @@ export function useToday(): TodayData {
   const proposals = useDayStore(s => s.proposals);
   const focusMinutes = useDayStore(s => s.focusMinutes);
   const loaded = useDayStore(s => s.date !== '');
+  const status = useTimerStore(s => s.status);
+  const taskId = useTimerStore(s => s.currentTaskId);
+  const note = useTimerStore(s => s.intention);
+  const running = status === 'focus';
   const today = getCurrentDate();
   return useMemo(() => {
-    const groups = buildToday({ now, items, lists, proposals, today });
+    const groups = buildToday({ now, items, lists, proposals, today, focus: running ? { taskId: taskId ? String(taskId) : null, note } : null });
     return { groups, rows: flatRows(groups), count: todayCount(groups), capacity: capacityOf(proposals, focusMinutes), today, loaded: loaded && now !== null };
-  }, [now, items, lists, proposals, focusMinutes, today, loaded]);
+  }, [now, items, lists, proposals, focusMinutes, today, loaded, running, taskId, note]);
 }

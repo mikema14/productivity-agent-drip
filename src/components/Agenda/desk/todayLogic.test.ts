@@ -85,4 +85,43 @@ describe('todayLogic', () => {
     expect(hoursText(45)).toBe('45 m');
     expect(hoursText(120)).toBe('2 h');
   });
+
+  describe('the running focus', () => {
+    const base = { lists: LISTS, today: TODAY, proposals: [] as CalendarProposal[] };
+    const planGroup = (g: ReturnType<typeof buildToday>) => g.find(x => x.key === 'plan')!;
+
+    it('a task that is not in the plan gets one row on top of Planned for today, counted and reachable by J / K', () => {
+      const groups = buildToday({ ...base, now: nowOf([]), items: [item('i1', 'First', 'today', 0)], focus: { taskId: '777', note: 'Unplanned work' } });
+      expect(planGroup(groups).rows.map(r => r.key)).toEqual(['focus:running', 'plan:i1']);
+      const row = planGroup(groups).rows[0];
+      expect(row.kind === 'focus' && [row.taskId, row.title]).toEqual(['777', 'Unplanned work']);
+      expect(todayCount(groups)).toBe(2);
+      expect(stepToday(flatRows(groups), 'focus:running', 1)).toBe('plan:i1');
+    });
+
+    it('a focus with no task is a row too, named by the session note', () => {
+      const groups = buildToday({ ...base, now: nowOf([]), items: [], focus: { taskId: null, note: 'Thinking about the offer' } });
+      const row = flatRows(groups)[0];
+      expect(row.kind === 'focus' && [row.taskId, row.title]).toEqual([null, 'Thinking about the offer']);
+      expect(todayCount(groups)).toBe(1);
+    });
+
+    it('a task that a plan row carries adds no row (no duplicate)', () => {
+      const groups = buildToday({ ...base, now: nowOf([]), items: [item('i1', 'First', 'today', 0, { task_id: '990001' })], focus: { taskId: '990001', note: '' } });
+      expect(flatRows(groups).map(r => r.key)).toEqual(['plan:i1']);
+    });
+
+    it('a task that a card row carries tags that card and adds no row', () => {
+      const groups = buildToday({ ...base, now: nowOf([card(1, { task_id: 704221 }), card(2, { task_id: 704222 })]), items: [], focus: { taskId: '704221', note: '' } });
+      const rows = flatRows(groups);
+      expect(rows.map(r => r.key)).toEqual(['card:1', 'card:2']);
+      expect(rows.map(r => r.kind === 'card' && r.focusing)).toEqual([true, false]);
+    });
+  });
+
+  it('capacity skips all-day events (1440 minutes or more) but still counts ordinary meetings', () => {
+    const c = capacityOf([meeting('a', 'Holiday', 0, 0, { duration_minutes: 1440 }), meeting('b', 'Sync', 9, 0, { duration_minutes: 60 })], 0);
+    expect(c.meetingMinutes).toBe(60);
+    expect(c.freeMinutes).toBe(DAY_TARGET_MINUTES - 60);
+  });
 });

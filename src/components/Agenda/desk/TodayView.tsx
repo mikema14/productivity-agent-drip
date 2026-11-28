@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import CardRow from './CardRow';
 import { PlanFocusTag } from './PlanItemDetail';
-import { capacityText, clockOf, todayCount, type Capacity, type MeetingRow, type PlanRow, type TodayGroup, type TodayRow } from './todayLogic';
+import { FocusClock } from './DetailParts';
+import { capacityText, clockOf, todayCount, type Capacity, type MeetingRow, type PlanRow, type FocusRow, type TodayGroup, type TodayRow } from './todayLogic';
 
 interface Props {
   groups: TodayGroup[];
@@ -54,10 +55,26 @@ function Plan({ row, selected, onSelect }: { row: PlanRow; selected: boolean; on
   );
 }
 
+function Focus({ row, selected, onSelect }: { row: FocusRow; selected: boolean; onSelect: (key: string) => void }) {
+  const ref = useScrollTo(selected);
+  return (
+    <div ref={ref} role="option" aria-selected={selected} className="ad-row" data-today-key={row.key} onClick={() => onSelect(row.key)}>
+      <span className="ad-st run" aria-hidden="true" />
+      <span className="t" title={row.title}>{row.title}</span>
+      <span className="age" />
+      <span className="s">
+        {row.taskId ? <span className="ad-id" data-task-id={row.taskId}>{row.taskId}</span> : <span>No task</span>}
+        <span className="ad-or" data-testid="focus-tag"><FocusClock /></span>
+      </span>
+    </div>
+  );
+}
+
 function Row({ row, selected, onSelect }: { row: TodayRow; selected: boolean; onSelect: (key: string) => void }) {
   if (row.kind === 'meeting') return <Meeting row={row} selected={selected} onSelect={onSelect} />;
+  if (row.kind === 'focus') return <Focus row={row} selected={selected} onSelect={onSelect} />;
   if (row.kind === 'plan') return <Plan row={row} selected={selected} onSelect={onSelect} />;
-  return <CardRow item={{ kind: 'card', id: row.id, card: row.card }} selected={selected} onSelect={() => onSelect(row.key)} />;
+  return <CardRow item={{ kind: 'card', id: row.id, card: row.card }} selected={selected} focusing={row.focusing} onSelect={() => onSelect(row.key)} />;
 }
 
 /** Middle column of Today: one list for the day, in three groups, with the day's room left in the header. */
