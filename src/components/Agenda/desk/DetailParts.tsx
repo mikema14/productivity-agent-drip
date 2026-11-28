@@ -1,9 +1,9 @@
 import type { AgendaCard, AgendaLogged } from './agendaApi';
-import { SOURCE_LABEL, SOURCE_LETTER, ageText, lastTimeText, messageText, sessionText } from './deskLogic';
+import { SOURCE_LABEL, SOURCE_LETTER, ageText, lastTimeText, messageText } from './deskLogic';
 import { ACT, LABEL, newCardButtons } from './deskActions';
 import type { DetailActions } from './CardDetail';
 
-/** Parts of the detail: the message, the suggested step (with the new card's buttons, M3), the session, the draft, the problem. */
+/** Parts of the detail: the message, the suggested step (with the new card's buttons, M3), time. Session work and drafts are in DraftParts. */
 
 export function Message({ card }: { card: AgendaCard }) {
   const text = messageText(card);
@@ -59,38 +59,6 @@ export function DetailNew({ card, actions }: { card: AgendaCard; actions: Detail
   );
 }
 
-export function DetailRunning({ card }: { card: AgendaCard }) {
-  const s = card.session;
-  const text = card.state === 'approving'
-    ? (card.source === 'mail' ? 'Creating a draft in Outlook…' : 'Posting to Easy8…')
-    : sessionText(s);
-  return <div className="ad-note or" style={{ color: 'var(--b-fg)' }}>{text}</div>;
-}
-
-export function DetailQuestion({ card }: { card: AgendaCard }) {
-  return <div className="ad-note or"><b>The session needs your decision:</b> {card.reason || ''}</div>;
-}
-
-export function DetailStuck({ card }: { card: AgendaCard }) {
-  return <div className="ad-note red">{card.state === 'approve_failed' && card.reason && card.source !== 'mail' ? 'Posting failed: ' : ''}{card.reason || 'It got stuck.'}</div>;
-}
-
-export function DetailDraft({ card }: { card: AgendaCard }) {
-  const d = card.draft;
-  if (!d) return null;
-  const extra = [d.assignee_name && `assignee → ${d.assignee_name}`, d.status_name && `status → ${d.status_name}`].filter(Boolean);
-  const meta = card.source === 'mail' ? 'Reply to the mail · Approve turns it into a draft in Outlook, nothing is sent'
-    : card.source === 'idea' ? 'Result of your idea · nothing goes anywhere from Drip'
-    : card.source === 'teams' ? 'Reply for Teams · Drip sends nothing: copy the text and send it in Teams yourself'
-    : `Comment for Easy8${card.task_id ? ` ${card.task_id}` : ''}${extra.length ? ` · ${extra.join(' · ')}` : ' · assignee and status stay as they are'}`;
-  return (
-    <div className="ad-doc">
-      <div className="dh">{meta}{d.version && d.version > 1 ? ` · version ${d.version}` : ''}</div>
-      <div className="db">{d.text}</div>
-    </div>
-  );
-}
-
 export function DetailLogged({ logged }: { logged: AgendaLogged }) {
   return (
     <>
@@ -102,7 +70,12 @@ export function DetailLogged({ logged }: { logged: AgendaLogged }) {
 
 export function DetailLogTime({ card }: { card: AgendaCard }) {
   const done = card.state !== 'approved' ? '' : card.source === 'mail' ? 'The draft is in Outlook; sending is up to you. ' : 'Posted to Easy8. ';
-  return <div className="ad-note">{done}How much time did it take? It goes to Review in Drip, nothing to Easy8.</div>;
+  return (
+    <div className="ad-note">
+      {done}{card.state === 'approved' && card.source === 'mail' && card.out_link ? <><a href={card.out_link} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--b-acc-tx)' }}>Open the draft</a>. </> : null}
+      How much time did it take? It goes to Review in Drip, nothing to Easy8.
+    </div>
+  );
 }
 
 /** Right column of the detail (B10): source, client, folder, task, last time. */

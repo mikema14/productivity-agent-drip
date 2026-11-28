@@ -190,3 +190,33 @@ export function sessionText(s: AgendaCard['session']): string {
   if (!s) return 'Session starting';
   return `Session${s.label ? ` ${s.label}` : ''}${s.name ? ` · ${s.name}` : ''}`;
 }
+
+/**
+ * The text of "Reply in your own words" / "Answer", composed exactly like today's page (`redo()` in agenda/index.html):
+ * the step's own prompt, then Marek's instruction, then the previous draft or the session's question.
+ */
+export function replyPrompt(c: Pick<AgendaCard, 'draft' | 'reason' | 'suggested_step'> | null | undefined, instruction: string): string {
+  const prev = c?.draft ? `\n\nPrevious draft:\n${c.draft.text}` : (c?.reason ? `\n\nYour question was: ${c.reason}` : '');
+  return `${(c?.suggested_step || { prompt: '' }).prompt || ''}\n\nMarek's instruction: ${instruction}${prev}`;
+}
+
+/** A draft Marek may approve from Drip: Easy8 comment or mail reply, waiting (or failed before and waiting again). Teams and idea drafts have no Approve. */
+export const canApprove = (c: AgendaCard): boolean =>
+  !!c.draft && (c.source === 'easy8' || c.source === 'mail') && (c.state === 'waiting' || c.state === 'approve_failed');
+
+/** A card with a draft Marek can act on (Edit, Reply, Copy, ...). */
+export const hasOpenDraft = (c: AgendaCard): boolean => !!c.draft && (c.state === 'waiting' || c.state === 'approve_failed');
+
+/** A session question: waiting on Marek, no draft. */
+export const isQuestion = (c: AgendaCard): boolean => c.state === 'waiting' && !c.draft;
+
+/** "3 min 40 s" since a time (the running time of a session). */
+export function elapsedText(iso: string | null | undefined, nowMs = Date.now()): string {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (Number.isNaN(t)) return '';
+  const s = Math.max(0, Math.floor((nowMs - t) / 1000));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min ${String(s % 60).padStart(2, '0')} s`;
+  return `${Math.floor(m / 60)} h ${m % 60} min`;
+}

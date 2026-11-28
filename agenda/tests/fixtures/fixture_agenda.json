@@ -251,7 +251,7 @@
    "task_id": 990003,
    "reason": null,
    "draft": {
-    "text": "Hi Jana,\n\nI checked the export: the limit is set in the **upload node**. I raised it to 200 MB and ran the test file.\n\nNext step: please confirm on your side.\n",
+    "text": "Hi Jana,\n\nI checked the export: the limit is set in the **upload node**. I raised it to 200 MB and ran the test file.\n\nWhat changed:\n\n- limit: 50 MB → 200 MB\n- test file: 120 MB, passed in 41 s\n- see [the run log](https://example.com/run/4711)\n\n| File | Size | Result |\n|---|---|---|\n| export-1.csv | 120 MB | OK |\n| export-2.csv | 180 MB | OK |\n\nNext step: please confirm on your side.\n",
     "hash": "auto",
     "assignee_id": 1,
     "assignee_name": "Jana Fixture",

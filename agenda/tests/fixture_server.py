@@ -34,6 +34,11 @@ log_lock = threading.Lock()
 # card id -> new state ("dismissed" / "snoozed" hide the card, "running" shows it under Running).
 OVERRIDES = {}
 OVERRIDE_FOR = {"dismiss": "dismissed", "seen": "dismissed", "snooze": "snoozed"}
+# M4: Edit and Save (/api/draft) changes the draft text until the server restarts; the hash follows the text.
+DRAFT_EDITS = {}
+NOT_FOR_EASY8 = re.compile(r"\[\?|smaž před odesláním|pro marka|delete before sending|\bTODO\b|\bTBD\b", re.I)
+MAIL_RULE = ("Easy8's company rule needs a human confirmation for the Outlook draft tool (outlook_create_reply_draft). "
+             "Confirm it in the Claude app, then approve again.")
 
 FIXED_RULES = (
     "Drip rules (always added):\n"
@@ -61,6 +66,10 @@ def fresh_card(c, now):
     c["created_at"] = iso(now - timedelta(minutes=c.pop("created_ago_min", 0)))
     c.setdefault("state_since", c["created_at"])
     d = c.get("draft")
+    if d and c["id"] in DRAFT_EDITS:
+        d["text"] = DRAFT_EDITS[c["id"]]["text"]
+        d["version"] = DRAFT_EDITS[c["id"]]["version"]
+        d.pop("plain", None)
     if d:
         d.setdefault("version", 1)
         d["hash"] = hashlib.sha256(d["text"].encode("utf-8")).hexdigest()
@@ -206,14 +215,30 @@ class Handler(BaseHTTPRequestHandler):
                 OVERRIDES[item] = OVERRIDE_FOR[action]
             elif action == "restore":
                 OVERRIDES.pop(item, None)
-        if path == "/api/start" and not body.get("reply"):
+        if path == "/api/start":
             OVERRIDES[item] = "running"
         if path == "/api/approve" and not re.fullmatch(r"[0-9a-f]{64}", str(body.get("hash") or "")):
             return self._json({"ok": False, "error": "draft fingerprint missing"}, 400)
+        if path == "/api/approve":  # like the real approve: stale fingerprint, [?] guard, mail needs a human confirmation
+            card = find(item)
+            d = (card or {}).get("draft")
+            if not d:
+                return self._json({"ok": False, "item": item, "reason": "The card has no draft."})
+            if d["hash"] != body["hash"]:
+                return self._json({"ok": False, "item": item, "state": card["state"],
+                                   "reason": "The draft changed since you looked at it. Reload and approve the new text."})
+            if NOT_FOR_EASY8.search(d["text"]):
+                return self._json({"ok": False, "item": item, "state": card["state"],
+                                   "reason": "The draft still has notes for you or gaps [?]. Edit it, then approve."})
+            if card["source"] == "mail":
+                return self._json({"ok": False, "item": item, "state": "approve_failed", "reason": MAIL_RULE})
+            return self._json({"ok": True, "item": item, "state": "approved", "reason": None})
         if path == "/api/draft":
             text = str(body.get("text") or "")
-            if not text.strip():
+            if not text.strip() or not (find(item) or {}).get("draft"):
                 return self._json({"ok": False, "error": "The card no longer has a draft (it changed meanwhile). Reload the page."})
+            prev = DRAFT_EDITS.get(item, {}).get("version") or (find(item)["draft"].get("version") or 1)
+            DRAFT_EDITS[item] = {"text": text, "version": prev + 1}
             return self._json({"ok": True, "hash": hashlib.sha256(text.encode("utf-8")).hexdigest()})
         if path == "/api/time":
             m = body.get("minutes")

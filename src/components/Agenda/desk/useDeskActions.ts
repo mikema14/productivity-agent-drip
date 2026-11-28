@@ -2,13 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { agendaPost, logClick, type AgendaCard, type LaunchPreview } from './agendaApi';
 import { useAgendaStore } from './agendaStore';
 import { ACT, LABEL, type ActKind } from './deskActions';
+import { replyPrompt } from './deskLogic';
 import type { ToastState } from './Toast';
 
-interface Reply { ok?: boolean; error?: string; message?: string; item?: unknown; list?: string }
+interface Reply { ok?: boolean; error?: string; message?: string; reason?: string | null; item?: unknown; list?: string; link?: string | null; already_open?: boolean; hash?: string }
 
+const APPROVE_GAP_MS = 1000;
 const TOAST_MS = 3200;
 const TOAST_UNDO_MS = 8000;
 const TOAST_ERR_MS = 6000;
+
+export type DraftMode = 'edit' | 'reply';
 
 export interface LaunchState { card: AgendaCard; preview: LaunchPreview }
 
@@ -35,6 +39,18 @@ export function useDeskActions(onUndone: (id: number) => void) {
   const inflight = useRef(new Set<string>());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const serial = useRef(0);
+  const launchRef = useRef<LaunchState | null>(null);
+  launchRef.current = launch;
+  const lastApprove = useRef(new Map<number, number>());
+  // hash answered by /api/draft after Edit and Save, used until /api/now shows the new draft
+  const savedHash = useRef(new Map<number, { from: string; to: string }>());
+  // the draft part of the screen: which card is in Edit or Reply, the texts typed there (they survive refreshes and card switches), the server's reason for a refused Approve
+  const [mode, setModeState] = useState<Record<number, DraftMode | undefined>>({});
+  const [texts, setTexts] = useState<Record<string, string>>({});
+  const [notices, setNotices] = useState<Record<number, string | undefined>>({});
+  const setMode = useCallback((id: number, m: DraftMode | undefined) => setModeState(x => ({ ...x, [id]: m })), []);
+  const setText = useCallback((k: string, v: string | undefined) => setTexts(x => { const n = { ...x }; if (v === undefined) delete n[k]; else n[k] = v; return n; }), []);
+  const setNotice = useCallback((id: number, m: string | undefined) => setNotices(x => ({ ...x, [id]: m })), []);
 
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
@@ -81,8 +97,8 @@ export function useDeskActions(onUndone: (id: number) => void) {
   }), [once, say, onUndone]);
 
   /** Run step / Other step: ask the server for the launch preview and open the panel. */
-  const openLaunch = useCallback((card: AgendaCard, alt: boolean) => once(`preview${card.id}`, card.id, async () => {
-    await logClick(card.id, alt ? LABEL.other : LABEL.run);
+  const openLaunch = useCallback((card: AgendaCard, alt: boolean, label?: string) => once(`preview${card.id}`, card.id, async () => {
+    await logClick(card.id, label ?? (alt ? LABEL.other : LABEL.run));
     const r = await agendaPost<LaunchPreview>('/api/preview', { id: card.id, alt });
     const err = problem(r, 'The preview did not load.');
     if (err || !r.ok) say(err || 'The preview did not load.', { error: true });
@@ -107,7 +123,14 @@ export function useDeskActions(onUndone: (id: number) => void) {
     });
   }, [launch, once, say]);
 
-  const closeLaunch = useCallback(() => setLaunch(null), []);
+  /** Cancel, Esc or a click beside the panel: one "Cancel" click line, like today's page. */
+  const closeLaunch = useCallback(() => {
+    const l = launchRef.current;
+    if (!l) return;
+    launchRef.current = null; // a second Esc or click before the re-render adds no second line
+    void logClick(l.card.id, LABEL.cancel);
+    setLaunch(null);
+  }, []);
 
   /** The idea line: true = saved. */
   const addIdea = useCallback(async (text: string, to: 'now' | 'backlog'): Promise<boolean> => {
@@ -154,8 +177,106 @@ export function useDeskActions(onUndone: (id: number) => void) {
     return saved;
   }, [once, say]);
 
+  /** The hash an Approve sends: the card's own, or the one /api/draft answered when the data has not caught up yet. */
+  const hashOf = useCallback((card: AgendaCard): string => {
+    const saved = savedHash.current.get(card.id);
+    const h = card.draft?.hash ?? '';
+    return saved && saved.from === h ? saved.to : h;
+  }, []);
+
+  /** Approve (⌘↵ or the button): one `/api/click`, one `/api/approve {id, hash}`. A second one within 1 s, or while the first runs, is dropped. */
+  const approve = useCallback((card: AgendaCard) => {
+    if (!card.draft) return Promise.resolve();
+    const nowMs = Date.now();
+    const last = lastApprove.current.get(card.id);
+    if (last !== undefined && nowMs - last < APPROVE_GAP_MS) return Promise.resolve();
+    if (inflight.current.has(`approve${card.id}`)) return Promise.resolve();
+    lastApprove.current.set(card.id, nowMs);
+    return once(`approve${card.id}`, card.id, async () => {
+      setNotice(card.id, undefined);
+      await logClick(card.id, card.source === 'mail' ? LABEL.approveMail : LABEL.approveEasy8);
+      const r = await agendaPost<Reply>('/api/approve', { id: card.id, hash: hashOf(card) });
+      const d = (r.ok ? r.data : null) as Reply | null;
+      const reason = !r.ok ? r.error : d && d.ok === false ? d.reason || d.message || d.error || 'The server did not approve it.' : null;
+      if (reason) {
+        setNotice(card.id, reason);
+        say('Not approved.', { error: true });
+      } else {
+        say(d && d.link !== undefined ? 'The draft is in Outlook, nothing was sent. The card is below in Log time.' : 'Posted to Easy8. The card is now below in Log time.');
+      }
+      await reload();
+    });
+  }, [once, say, hashOf, setNotice]);
+
+  /** Save edit: `/api/draft {id, text}`; the answer's new hash is what the next Approve sends. */
+  const saveDraft = useCallback((card: AgendaCard, text: string) => {
+    if (!text.trim()) { say('The draft is empty.', { error: true }); return Promise.resolve(); }
+    return once(`edit${card.id}`, card.id, async () => {
+      await logClick(card.id, LABEL.saveEdit);
+      const r = await agendaPost<Reply>('/api/draft', { id: card.id, text });
+      const err = problem(r, 'The edit was not saved.');
+      if (err || !r.ok) { say(err || 'The edit was not saved.', { error: true }); return; }
+      const hash = (r.data as Reply).hash;
+      if (hash && card.draft) savedHash.current.set(card.id, { from: card.draft.hash, to: hash });
+      setMode(card.id, undefined);
+      setText(`edit-${card.id}`, undefined);
+      setNotice(card.id, undefined);
+      say('Edit saved, approve it.');
+      await reload();
+    });
+  }, [once, say, setMode, setText, setNotice]);
+
+  /** Cancel in the edit field: back to the formatted draft, the typed text is dropped. */
+  const cancelEdit = useCallback((card: AgendaCard) => {
+    void logClick(card.id, LABEL.cancel);
+    setMode(card.id, undefined);
+    setText(`edit-${card.id}`, undefined);
+  }, [setMode, setText]);
+
+  /** Redo / Answer: `/api/start {id, reply: true, prompt}` with the prompt composed like today's page. */
+  const reply = useCallback((card: AgendaCard, instruction: string, question: boolean) => {
+    const text = instruction.trim();
+    if (!text) return Promise.resolve();
+    return once(`reply${card.id}`, card.id, async () => {
+      await logClick(card.id, question ? LABEL.answer : LABEL.redo);
+      const err = problem(await agendaPost<Reply>('/api/start', { id: card.id, reply: true, prompt: replyPrompt(card, text) }), 'The session did not get it.');
+      if (err) { say(err, { error: true }); } else {
+        setMode(card.id, undefined);
+        setText(`reply-${card.id}`, undefined);
+        say('Sent, the session is redoing it.');
+      }
+      await reload();
+    });
+  }, [once, say, setMode, setText]);
+
+  /** Open chat: `/api/open {id}` (the Claude app opens the session). */
+  const openChat = useCallback((card: AgendaCard) => once(`open${card.id}`, null, async () => {
+    await logClick(card.id, LABEL.openChat);
+    const r = await agendaPost<Reply>('/api/open', { id: card.id });
+    const err = problem(r, 'The chat did not open.');
+    if (err || !r.ok) say(err || 'The chat did not open.', { error: true });
+    else say((r.data as Reply).already_open ? 'The chat is already open in the Claude app, switching to it.' : 'The chat is opening in the Claude app.');
+  }), [once, say]);
+
+  /** Copy text (Teams and idea drafts): the card's `plain` text, else the original text. Never the formatted view. */
+  const copy = useCallback(async (card: AgendaCard) => {
+    const text = card.draft?.plain ?? card.draft?.text ?? '';
+    if (!text) return;
+    void logClick(card.id, LABEL.copy);
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch {
+      const t = document.createElement('textarea');
+      t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
+      document.body.appendChild(t); t.select();
+      try { ok = document.execCommand('copy'); } catch { ok = false; }
+      t.remove();
+    }
+    if (ok) say('Copied. Send it in Teams yourself, then click Sent in Teams.'); else say('Copying failed, select the text by hand.', { error: true });
+  }, [say]);
+
   return {
-    toast, launch, feedback, busyIds,
+    toast, launch, feedback, busyIds, mode, texts, notices, setMode, setText,
     act, undo, openLaunch, startRun, closeLaunch, addIdea, collect, openFeedback, closeFeedback, sendFeedback,
+    approve, saveDraft, cancelEdit, reply, openChat, copy,
   };
 }

@@ -18,15 +18,31 @@ export const LABEL = {
   backlog: 'Backlog',
   feedbackOpen: 'Feedback on the card',
   feedbackSave: 'Save',
+  approveEasy8: 'Approve and post',
+  approveMail: 'Approve and create draft in Outlook',
+  edit: 'Edit',
+  saveEdit: 'Save edit',
+  reply: 'Reply in your own words',
+  redo: 'Redo',
+  answer: 'Answer',
+  openChat: 'Open chat',
+  ignore: 'Ignore',
+  copy: 'Copy text',
+  done: 'Done',
+  sentInTeams: 'Sent in Teams',
+  tryAgain: 'Try again',
 } as const;
 
-export type ActKind = 'seen' | 'snooze' | 'dismiss';
+export type ActKind = 'seen' | 'snooze' | 'dismiss' | 'ignore' | 'done' | 'sent';
 
 /** The `/api/act` action, the toast words of today's page, and whether the server can take it back (`restore` only takes a dismissed card, and "seen" is stored as dismissed). */
 export const ACT: Record<ActKind, { action: string; label: string; toast: string; undo: boolean }> = {
   seen: { action: 'seen', label: LABEL.seen, toast: 'Seen, the card is gone.', undo: true },
   snooze: { action: 'snooze', label: LABEL.snooze, toast: 'Snoozed until tomorrow', undo: false },
   dismiss: { action: 'dismiss', label: LABEL.dismiss, toast: 'Hidden. Write feedback so the filter can be tuned.', undo: true },
+  ignore: { action: 'dismiss', label: LABEL.ignore, toast: 'Hidden', undo: true },
+  done: { action: 'done', label: LABEL.done, toast: 'Done. The card is below in Log time.', undo: false },
+  sent: { action: 'done', label: LABEL.sentInTeams, toast: 'Done. The card is below in Log time.', undo: false },
 };
 
 export interface NewCardButtons {

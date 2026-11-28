@@ -8,6 +8,14 @@ export interface CardKeyHandlers {
   snooze?: () => void;
   dismiss?: () => void;
   feedback?: () => void;
+  /** ⌘↵ on a draft (never plain Enter). */
+  approve?: () => void;
+  /** E on a draft. */
+  edit?: () => void;
+  /** R on a draft. */
+  reply?: () => void;
+  /** C: Open chat. */
+  chat?: () => void;
 }
 
 export interface DeskKeyHandlers {
@@ -33,7 +41,7 @@ const isControl = (el: EventTarget | Element | null) =>
  * The one key listener of the Agenda desk, alive only while the screen is mounted (plan: keys; pattern of Review).
  * Nothing fires in a text field, on a focused button or link, or while any `role=dialog` is open (Kickoff takeover,
  * the launch panel). J / K / arrows step through the rows and may repeat when held; every other key ignores
- * auto-repeat, so a held Enter or ⌫ acts once. Approve is never plain Enter (it comes with M4 as ⌘↵).
+ * auto-repeat, so a held Enter or ⌫ acts once. Approve is never plain Enter: it is ⌘↵ (M4), and a held ⌘↵ acts once.
  */
 export function useDeskKeys(handlers: DeskKeyHandlers) {
   const ref = useRef(handlers);
@@ -49,6 +57,15 @@ export function useDeskKeys(handlers: DeskKeyHandlers) {
         if (k === 'r') { e.preventDefault(); h.refresh(); return; }
       } else if (meta && !e.altKey && !e.shiftKey && (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'r')) {
         e.preventDefault();
+        return;
+      }
+      if (meta && !e.altKey && !e.shiftKey && e.key === 'Enter') {
+        // Approve: only with ⌘/Ctrl, never in a field or on a button, and a held key does nothing
+        if (isField(e.target) || isField(document.activeElement) || isControl(e.target) || isControl(document.activeElement)) return;
+        if (h.card.approve) {
+          e.preventDefault();
+          if (!e.repeat) h.card.approve();
+        }
         return;
       }
       if (meta || e.altKey) return;
@@ -74,10 +91,12 @@ export function useDeskKeys(handlers: DeskKeyHandlers) {
       switch (e.key) {
         case 'Enter': fn = c.run; break;
         case 's': case 'S': fn = c.other; break;
-        case 'e': case 'E': fn = c.seen; break;
+        case 'e': case 'E': fn = c.seen ?? c.edit; break;
         case 'h': case 'H': fn = c.snooze; break;
         case 'Backspace': fn = c.dismiss; break;
         case 'f': case 'F': fn = c.feedback; break;
+        case 'r': case 'R': fn = c.reply; break;
+        case 'c': case 'C': fn = c.chat; break;
         case 'n': case 'N': fn = h.idea; break;
         default: return;
       }

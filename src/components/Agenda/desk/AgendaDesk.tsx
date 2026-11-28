@@ -8,7 +8,8 @@ import CardList from './CardList';
 import CardDetail from './CardDetail';
 import LaunchPanel from './LaunchPanel';
 import Toast from './Toast';
-import { newCardButtons } from './deskActions';
+import { LABEL, newCardButtons } from './deskActions';
+import { canApprove, hasOpenDraft, isQuestion } from './deskLogic';
 import { useDeskActions } from './useDeskActions';
 
 interface Props {
@@ -72,6 +73,11 @@ export default function AgendaDesk({ onClassic }: Props) {
   const card = item?.kind === 'card' ? item.card : null;
   const idle = card !== null && !actions.busyIds.includes(card.id);
   const btn = newCardButtons(idle ? card : null);
+  // draft, question and stuck keys (M4): only for an idle card, and E / R only outside Edit
+  const live = idle && card ? card : null;
+  const draftOpen = !!live && hasOpenDraft(live);
+  const stuck = !!live && live.state === 'stuck';
+  const chatOk = !!live && !!live.session_id && (draftOpen || stuck || isQuestion(live));
 
   const paneRef = useRef(pane);
   paneRef.current = pane;
@@ -82,12 +88,16 @@ export default function AgendaDesk({ onClassic }: Props) {
     refresh: () => { if (!useAgendaStore.getState().now?.server?.collecting) void actions.collect(); },
     idea: () => ideaRef.current?.focus(),
     card: {
-      run: btn.run && card ? () => void actions.openLaunch(card, false) : undefined,
+      run: btn.run && card ? () => void actions.openLaunch(card, false) : stuck && live ? () => void actions.openLaunch(live, false, LABEL.tryAgain) : undefined,
       other: btn.other && card ? () => void actions.openLaunch(card, true) : undefined,
       seen: btn.seen && card ? () => void actions.act(card, 'seen') : undefined,
       snooze: btn.snooze && card ? () => void actions.act(card, 'snooze') : undefined,
       dismiss: btn.dismiss && card ? () => void actions.act(card, 'dismiss') : undefined,
       feedback: card ? () => actions.openFeedback(card.id) : undefined,
+      approve: live && canApprove(live) ? () => void actions.approve(live) : undefined,
+      edit: live && draftOpen && actions.mode[live.id] !== 'edit' ? () => actions.setMode(live.id, 'edit') : undefined,
+      reply: live && draftOpen ? () => actions.setMode(live.id, actions.mode[live.id] === 'reply' ? undefined : 'reply') : undefined,
+      chat: chatOk && live ? () => void actions.openChat(live) : undefined,
     },
     back: () => {
       if (paneRef.current !== 'detail') return false;
@@ -134,6 +144,18 @@ export default function AgendaDesk({ onClassic }: Props) {
             feedbackOpenFor: actions.feedback?.id ?? null,
             onFeedbackSave: (c, text) => actions.sendFeedback(c.id, text),
             onFeedbackClose: actions.closeFeedback,
+            onTryAgain: c => void actions.openLaunch(c, false, LABEL.tryAgain),
+            onApprove: c => void actions.approve(c),
+            onSave: (c, t) => void actions.saveDraft(c, t),
+            onCancelEdit: actions.cancelEdit,
+            onReply: (c, t, q) => void actions.reply(c, t, q),
+            onChat: c => void actions.openChat(c),
+            onCopy: c => void actions.copy(c),
+            modeOf: id => actions.mode[id],
+            setMode: actions.setMode,
+            textOf: k => actions.texts[k],
+            setText: actions.setText,
+            noticeOf: id => actions.notices[id],
           }}
         />
       </div>

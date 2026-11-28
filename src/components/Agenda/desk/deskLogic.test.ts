@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildGroups, ensureSelection, flatItems, stepSelection, viewCounts, ageText, lastTimeText, cardStatus, headerCount, sessionText, titleOf, waitingCount } from './deskLogic';
+import { buildGroups, ensureSelection, flatItems, stepSelection, viewCounts, ageText, lastTimeText, cardStatus, headerCount, sessionText, titleOf, waitingCount, replyPrompt } from './deskLogic';
 import { card, fixtureNow, nowOf } from './testData';
 
 const ids = (g: ReturnType<typeof buildGroups>) => g.map(x => ({ [x.key]: x.items.map(i => i.id) }));
@@ -88,5 +88,27 @@ describe('deskLogic', () => {
     const draft = cardStatus(card(1, { state: 'waiting', draft: { text: 'x', hash: 'h', assignee_id: null, assignee_name: null, status_id: null, status_name: null } }));
     expect(draft.dot).toBe('draft');
     expect(draft.dot).not.toBe(cardStatus(card(1, { state: 'approved' })).dot);
+  });
+});
+
+describe('replyPrompt (the text today\'s page composes in redo())', () => {
+  // the template of agenda/index.html redo(), copied as it is
+  const old = (c: { draft?: { text: string } | null; reason?: string | null; suggested_step?: { prompt?: string } | null } | undefined, text: string) => {
+    const prev = c?.draft ? `\n\nPrevious draft:\n${c.draft.text}` : (c?.reason ? `\n\nYour question was: ${c.reason}` : '');
+    return `${(c?.suggested_step || {} as { prompt?: string }).prompt || ''}\n\nMarek's instruction: ${text}${prev}`;
+  };
+  const step = { kind: 'x', label: 'quick-estimate', prompt: '/quick-estimate Acme: estimate the export.' };
+
+  it('matches a sample string character for character: with a draft, with a question, with neither', () => {
+    const withDraft = { draft: { text: 'Hi,\nold **draft**' }, reason: null, suggested_step: step };
+    expect(replyPrompt(withDraft as never, 'add the Excel variant')).toBe(
+      "/quick-estimate Acme: estimate the export.\n\nMarek's instruction: add the Excel variant\n\nPrevious draft:\nHi,\nold **draft**",
+    );
+    const question = { draft: null, reason: 'Staging or production?', suggested_step: null };
+    expect(replyPrompt(question as never, 'staging')).toBe("\n\nMarek's instruction: staging\n\nYour question was: Staging or production?");
+    expect(replyPrompt({ draft: null, reason: null, suggested_step: step } as never, 'x')).toBe("/quick-estimate Acme: estimate the export.\n\nMarek's instruction: x");
+    for (const c of [withDraft, question, { draft: null, reason: null, suggested_step: step }]) {
+      expect(replyPrompt(c as never, 'ok')).toBe(old(c as never, 'ok'));
+    }
   });
 });

@@ -96,6 +96,21 @@ class FixtureServer(unittest.TestCase):
         self.assertEqual([c["state"] for c in self.get("/api/now")["cards"] if c["id"] == 9001], ["running"])
         fs.OVERRIDES.clear()
 
+    def test_approve_edit_guard_and_mail(self):
+        fs.OVERRIDES.clear(); fs.DRAFT_EDITS.clear()
+        card = lambda i: next(c for c in self.get("/api/now")["cards"] if c["id"] == i)
+        h = card(9006)["draft"]["hash"]
+        self.assertTrue(self.post("/api/approve", {"id": 9006, "hash": h})[1]["ok"])
+        self.assertFalse(self.post("/api/approve", {"id": 9006, "hash": "0" * 64})[1]["ok"])  # stale fingerprint
+        _, r = self.post("/api/draft", {"id": 9006, "text": "Fixed [?] later"})
+        self.assertEqual(card(9006)["draft"]["hash"], r["hash"])
+        self.assertEqual(card(9006)["draft"]["version"], 2)
+        _, g = self.post("/api/approve", {"id": 9006, "hash": r["hash"]})
+        self.assertFalse(g["ok"]); self.assertIn("[?]", g["reason"])
+        _, m = self.post("/api/approve", {"id": 9007, "hash": card(9007)["draft"]["hash"]})
+        self.assertFalse(m["ok"]); self.assertIn("company rule", m["reason"])
+        fs.DRAFT_EDITS.clear()
+
     def test_refuses_real_port(self):
         old = fs.PORT
         fs.PORT = 8766

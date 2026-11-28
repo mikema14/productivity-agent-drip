@@ -83,6 +83,23 @@ class Score(unittest.TestCase):
         self.cli("act", "--db", str(self.db), "--item", str(b), "--action", "seen")
         self.assertEqual((self.scores()[1][1]["score"], self.scores()[1][1]["chose"]), (-1, "nothing, seen"))
 
+    def test_undo_of_seen_takes_back_its_score(self):
+        b = self.card(7, "Můžeš se podívat na export?")
+        self.cli("act", "--db", str(self.db), "--item", str(b), "--action", "seen")
+        self.assertEqual(len(self.scores()), 1)
+        self.assertEqual(self.cli("now")["scores"]["total"], 1)
+        self.assertTrue(self.cli("act", "--db", str(self.db), "--item", str(b), "--action", "restore")["ok"])
+        self.assertEqual(self.scores(), [])
+        self.assertEqual(self.cli("now")["scores"]["total"], 0)
+        # Not for me never scored: its Undo leaves other scores alone
+        a = self.card(8, "Můžeš se podívat na export 2?")
+        orig = "Look into the export problem, post nothing."
+        self.cli("score", "--item", str(a), stdin=json.dumps({"label": "průzkum", "orig": orig, "text": orig}))
+        c = self.card(9, "Můžeš se podívat na export 3?")
+        self.cli("act", "--db", str(self.db), "--item", str(c), "--action", "dismiss")
+        self.cli("act", "--db", str(self.db), "--item", str(c), "--action", "restore")
+        self.assertEqual(len(self.scores()), 1)
+
     def test_project_extract(self):
         root = self.tmp / "proj"; (root / "Inputs").mkdir(parents=True); (root / "Outputs").mkdir()
         (root / "SSOT.md").write_text("# P\n\nKlient chce jen CSV.\n\n## Register\nx\n")

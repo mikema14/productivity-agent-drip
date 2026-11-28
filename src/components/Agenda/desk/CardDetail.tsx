@@ -3,7 +3,9 @@ import { SOURCE_LABEL, VIEW_LABEL, cardStatus, folderTail, titleOf, type DeskIte
 import type { ActKind } from './deskActions';
 import FeedbackField from './FeedbackField';
 import type { DeskView } from './agendaStore';
-import { DetailDraft, DetailLogTime, DetailLogged, DetailNew, DetailQuestion, DetailRunning, DetailStuck, Message, PropsColumn } from './DetailParts';
+import { DetailLogTime, DetailLogged, DetailNew, Message, PropsColumn } from './DetailParts';
+import { DetailDraft, DetailQuestion, DetailRunning, DetailStuck } from './DraftParts';
+import type { DraftMode } from './useDeskActions';
 import Kbd from './Kbd';
 
 export interface DetailActions {
@@ -16,6 +18,20 @@ export interface DetailActions {
   feedbackOpenFor: number | null;
   onFeedbackSave: (c: AgendaCard, text: string) => Promise<boolean>;
   onFeedbackClose: () => void;
+  /** Stuck card: Try again opens the launch panel. */
+  onTryAgain: (c: AgendaCard) => void;
+  onApprove: (c: AgendaCard) => void;
+  onSave: (c: AgendaCard, text: string) => void;
+  onCancelEdit: (c: AgendaCard) => void;
+  onReply: (c: AgendaCard, text: string, question: boolean) => void;
+  onChat: (c: AgendaCard) => void;
+  onCopy: (c: AgendaCard) => void;
+  /** Edit / Reply state of a card, the text typed there, the server's reason for a refused Approve. */
+  modeOf: (id: number) => DraftMode | undefined;
+  setMode: (id: number, m: DraftMode | undefined) => void;
+  textOf: (key: string) => string | undefined;
+  setText: (key: string, v: string | undefined) => void;
+  noticeOf: (id: number) => string | undefined;
 }
 
 interface CardDetailProps {
@@ -79,9 +95,9 @@ export default function CardDetail({ item, view, now, onBack, onPrev, onNext, ac
           {inLog ? <DetailLogTime card={c} /> : null}
           {!inLog && c.state === 'new' ? <DetailNew card={c} actions={actions} /> : null}
           {!inLog && (c.state === 'running' || c.state === 'approving') ? <DetailRunning card={c} /> : null}
-          {!inLog && c.state === 'waiting' && !c.draft ? <DetailQuestion card={c} /> : null}
-          {!inLog && (c.state === 'stuck' || c.state === 'approve_failed') ? <DetailStuck card={c} /> : null}
-          {c.draft ? <DetailDraft card={c} /> : null}
+          {!inLog && c.state === 'waiting' && !c.draft ? <DetailQuestion card={c} actions={actions} /> : null}
+          {!inLog && (c.state === 'stuck' || c.state === 'approve_failed') ? <DetailStuck card={c} actions={actions} /> : null}
+          {c.draft ? <DetailDraft card={c} actions={actions} /> : null}
           {actions.feedbackOpenFor === c.id ? (
             <FeedbackField key={c.id} cardId={c.id} onSave={t => actions.onFeedbackSave(c, t)} onClose={actions.onFeedbackClose} />
           ) : (

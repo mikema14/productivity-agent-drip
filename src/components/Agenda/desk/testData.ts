@@ -25,7 +25,8 @@ export function fixtureNow(): AgendaNow {
   const raw = JSON.parse(readFileSync(resolve(__dirname, '../../../../agenda/tests/fixtures/fixture_agenda.json'), 'utf8')) as Record<string, Array<Record<string, unknown>>>;
   const stamp = (c: Record<string, unknown>) => {
     const { created_ago_min, ...rest } = c;
-    return { ...rest, created_at: new Date(Date.now() - Number(created_ago_min ?? 0) * 60000).toISOString() } as unknown as AgendaCard;
+    const at = new Date(Date.now() - Number(created_ago_min ?? 0) * 60000).toISOString();
+    return { ...rest, created_at: at, state_since: at } as unknown as AgendaCard;
   };
   const cards = raw.cards.map(stamp);
   cards.sort((a, b) => Number(!a.client) - Number(!b.client) || b.urgency - a.urgency || String(a.created_at).localeCompare(String(b.created_at)));
