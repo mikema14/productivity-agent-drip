@@ -336,7 +336,9 @@ def session_prompt(card: dict, step_prompt: str, images: list[str] | None = None
         "přesně (nic nespojuj ani nevynechávej), jinak to řekni vlastními slovy bez uvozovek; k datům nepiš dny "
         "v týdnu; cestu klikáním (menu → záložka) uveď jen tehdy, když víš jistě, že tam je a ukáže, co slibuješ, "
         "jinak popiš cíl a nabídni pomoc; kde na konkrétní volbě záleží, napiš její přesný název (např. v n8n "
-        "„Retry with currently saved workflow“, ne jen Retry).",
+        "„Retry with currently saved workflow“, ne jen Retry); postup dotáhni až k tomu, že změna opravdu platí "
+        "(v n8n 2 a novějším Save nestačí, nová verze běží až po Publish) a u mazání či úprav řekni přesně, "
+        "kterou položku (např. kterou ze dvou hlaviček).",
         ("Obrázky z příloh úkolu jsou už stažené, přečti je nástrojem Read: " + ", ".join(images)) if images else "",
         "Až budeš mít výsledek, ohlas stav stránce Drip v2 právě jedním z těchto příkazů a skonči. "
         "Soubor s konceptem zapiš nástrojem Write (ne přes Bash, žádné cat ani mkdir, složka existuje). "
