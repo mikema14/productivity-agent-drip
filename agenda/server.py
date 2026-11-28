@@ -429,9 +429,15 @@ def open_chat(item_id: int) -> dict:
         return {"ok": False, "error": "Session už v seznamu není."}
     # A live background session can't be opened elsewhere: stop it first (its conversation is kept and
     # continues in the Claude app). Marek asked to open it, so an unfinished turn there is his call.
-    if row.get("state") not in ("done", "failed", "stopped"):
+    # A "done" session can still be alive and idle (28 Nov: "That session is running in the background"), so
+    # stop anything not stopped and wait until the list says so.
+    if row.get("state") not in ("failed", "stopped"):
         subprocess.run([CLAUDE, "stop", short], capture_output=True, text=True, timeout=30, env=env())
-        time.sleep(1)
+        for _ in range(20):
+            time.sleep(0.5)
+            again = next((r for r in agents(force=True) if r.get("id") == short), None)
+            if not again or again.get("state") in ("failed", "stopped"):
+                break
     # --desktop refuses redirected output; `script` gives it a terminal of its own.
     p = subprocess.run(["script", "-q", "/dev/null", CLAUDE, "--desktop", "--resume", row["sessionId"]],
                        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30,
