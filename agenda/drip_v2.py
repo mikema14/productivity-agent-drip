@@ -1021,6 +1021,45 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
     return res
 
 
+def add_idea(conn, text: str, cfg: dict) -> dict:
+    """R57 „Nápad z hlavy“ → Teď: Marek's own idea becomes a card (source idea, key idea:<uuid>). It gets its step
+    like any new card (rules v2 at once, the step agent in the background, both logged, R53); Spustit goes through
+    the launch preview, where Marek must pick the project folder (R48)."""
+    text = (text or "").strip()
+    if not text:
+        raise Fail("idea needs --text", 1)
+    key, at_s = f"idea:{uuid.uuid4()}", iso(now_utc())
+    title = snippet(" ".join(text.split()), 90)
+    # the session runs in the folder Marek picks at Spustit, so the card is treated as having a project folder
+    ev = {"source": "idea", "key": key, "thread_key": key, "title": title, "who": "Marek", "text": text, "url": None,
+          "has_project_folder": True, "client_name": None}
+    step, alt = suggest_step(ev, None, cfg)
+    facts = {"date": at_s[:10], "source": "idea", "sender": "Marek", "sender_is_person": True, "title": title,
+             "url": None, "latest_text": snippet(text, 2000), "project_folder_exists": True,
+             "note": "Marek's own idea, typed into the Drip Agenda. He picks the project folder when he starts it."}
+    agent_on = cfg.get("step_agent", True) and os.environ.get("DRIP_AGENDA_STEP_AGENT", "1") != "0"
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        cur = conn.execute(
+            """INSERT INTO agenda_items (key, source, thread_key, state, title, who, snippet, url, urgency, trigger,
+               suggested_step, alt_step, event_at, last_event_at, created_at, updated_at, step_source, card_facts)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (key, "idea", key, "new", title, "Marek", snippet(text, 600), None, 1, "tvůj nápad",
+             json.dumps(step, ensure_ascii=False) if step else None, json.dumps(alt, ensure_ascii=False),
+             at_s, at_s, at_s, at_s, "pending" if agent_on else "rules", json.dumps(facts, ensure_ascii=False)))
+        add_event(conn, cur.lastrowid, None, "new", {"key": key, "reason": "tvůj nápad"})
+        log_rules_suggestion(conn, cur.lastrowid, step, alt)
+        if not agent_on:
+            add_event(conn, cur.lastrowid, None, None, {"method": "agent", "ok": False, "error": "agent off"},
+                      kind="suggest")
+        conn.execute("COMMIT")
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    return {"ok": True, "item": cur.lastrowid, "key": key, "step": (step or {}).get("label")}
+
+
 # ---------- now ----------
 
 def fmt_minutes(m: int) -> str:
@@ -1068,7 +1107,7 @@ def card_out(conn, r) -> dict:
         out["draft"] = {"text": r["draft_text"], "hash": r["draft_hash"],
                         "assignee_id": r["draft_assignee_id"], "assignee_name": r["draft_assignee_name"],
                         "status_id": r["draft_status_id"], "status_name": r["draft_status_name"]}
-        if r["source"] == "teams":  # „Kopírovat text“ copies this: Teams shows Markdown as asterisks (kontrola-5)
+        if r["source"] in ("teams", "idea"):  # „Kopírovat text“ copies this: Teams shows Markdown as ** (kontrola-5)
             out["draft"]["plain"] = md_to_plain(r["draft_text"])
     return out
 
@@ -1590,6 +1629,8 @@ def approve(conn, item_id, given_hash, cfg) -> dict:
             raise Fail("draft changed", 1)
         if item["source"] == "teams":  # F4: nothing goes to Teams from Drip; the card offers copy + "Odesláno v Teams"
             raise Fail("Do Teams Drip nic neposílá: zkopíruj odpověď z karty a pošli ji v Teams sám.", 1)
+        if item["source"] == "idea":  # R57: an idea has no task to comment on; the result stays with Marek
+            raise Fail("Nápad nemá kam vložit: výsledek je na kartě a v projektové složce, označ ho Hotovo.", 1)
         if item["source"] != "easy8" or not item["issue_id"]:
             raise Fail("only Easy8 items can be approved", 1)
         if not allowed(item["issue_id"], cfg):
@@ -1750,6 +1791,8 @@ def main(argv=None) -> int:
     s.add_argument("--billable", type=int, choices=[0, 1])
     s = sub.add_parser("suggest", parents=[common])
     s.add_argument("--item", type=int, required=True)
+    s = sub.add_parser("idea", parents=[common])
+    s.add_argument("--text", required=True)
     s = sub.add_parser("lock", parents=[common])
     s.add_argument("--owner", required=True)
     s.add_argument("--release", action="store_true")
@@ -1769,7 +1812,7 @@ def main(argv=None) -> int:
             target = Path(pinned.read_text().strip()) if pinned.exists() else None
             if target is None or Path(a.db).resolve() != target.resolve():
                 raise Fail("draft/act run only on the database of the Drip v2 page's server", 1)
-        if a.cmd in ("approve", "time", "suggest"):  # only the Agenda server may approve, log time or set a step
+        if a.cmd in ("approve", "time", "suggest", "idea"):  # only the Agenda server: approve, time, step, idea
             key_file = DATA / ".server-key"
             given = os.environ.get("DRIP_V2_SERVER_KEY", "")
             if not given or not key_file.exists() or given != key_file.read_text().strip():
@@ -1818,6 +1861,8 @@ def main(argv=None) -> int:
                                  a.status_id, a.status_name)
             elif a.cmd == "approve":
                 out = approve(conn, a.item, a.draft_hash, cfg)
+            elif a.cmd == "idea":
+                out = add_idea(conn, a.text, cfg)
             elif a.cmd == "time":
                 out = log_time(conn, a.db, a.item, a.minutes, a.comment, a.task, a.billable)
             elif a.cmd == "suggest":

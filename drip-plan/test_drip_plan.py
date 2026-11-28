@@ -239,6 +239,28 @@ class TestAdd(Base):
         self.assertEqual(self.count("SELECT COUNT(*) FROM list_items"), before)
 
 
+class TestAddIdea(Base):
+    def test_idea_goes_to_the_given_list_backlog_once(self):
+        before = self.count("SELECT COUNT(*) FROM list_items WHERE \"column\" = 'backlog'")
+        code, out, _ = self.run_cli("add-idea", "--title", "  připrav odhad  na export ", "--list-id", "L2")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.count("SELECT COUNT(*) FROM list_items WHERE \"column\" = 'backlog'"), before + 1)
+        item = re.search(r"ADDED (\S+)", out).group(1)
+        r = self.row(item)
+        self.assertEqual((r["title"], r["list_id"], r["task_id"], r["col"], r["ord"], r["billable"]),
+                         ("připrav odhad na export", "L2", None, "backlog", 1, 1))
+        # removed the same way as any plan item (archived, recoverable)
+        self.assertEqual(self.run_cli("remove", item[:8])[0], 0)
+        self.assertEqual(self.row(item)["archived"], 1)
+
+    def test_unknown_or_missing_list_takes_the_first(self):
+        for extra in ((), ("--list-id", "gone")):
+            code, out, _ = self.run_cli("add-idea", "--title", "Nápad " + str(len(extra)), *extra)
+            self.assertEqual(code, 0, out)
+            self.assertIn("[Folder]", out)
+        self.assertEqual(self.run_cli("add-idea", "--title", "  ")[0], 1)
+
+
 class TestBusy(Base):
     def test_locked_db_clean_error(self):
         holder = sqlite3.connect(self.db, isolation_level=None)

@@ -42,6 +42,10 @@ CONFIG = DATA / "config.json"
 SERVER_KEY = __import__("secrets").token_hex(16)
 DRIP_V2 = HERE / "drip_v2.py"
 HOOK = HERE / "capture_hook.py"
+# R57 „Do backlogu“: the idea goes into Drip's plan through drip_plan.py (the repo copy; Drip.app ships only agenda/)
+DRIP_PLAN = Path(os.environ.get("DRIP_AGENDA_PLAN") or WORK / "Drip/productivity-agent-drip/drip-plan/drip_plan.py")
+LOCAL_STORAGE = Path(os.environ.get("DRIP_AGENDA_LOCAL_STORAGE") or
+                     Path.home() / "Library/Application Support/drip/Local Storage/leveldb")
 BIN = Path.home() / ".local/bin"
 CLAUDE = str(BIN / "claude")
 EASY8 = str(BIN / "easy8")
@@ -347,6 +351,55 @@ def collect() -> dict:
         collect_lock.release()
 
 
+# ---------- „Nápad z hlavy“ (R57) ----------
+
+UUID_RE = rb"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+
+
+def stored_add_list(root: Path | None = None) -> str | None:
+    """Plan's „last list added to“ (localStorage plan_addTaskList, PlanBoard.defaultAddListId), read from Drip's
+    Local Storage files: the newest value wins (.ldb by number, then the .log, which holds the latest writes).
+    None when it can't be read; drip_plan.py then takes the first list, as Plan does."""
+    root = root or LOCAL_STORAGE
+    num = lambda f: int(re.sub(r"\D", "", f.stem) or 0)
+    found = None
+    try:
+        for f in sorted(root.glob("*.ldb"), key=num) + sorted(root.glob("*.log"), key=num):
+            for m in re.finditer(rb"plan_addTaskList[\s\S]{0,12}?\x01(" + UUID_RE + rb")", f.read_bytes()):
+                found = m.group(1).decode()
+    except OSError:
+        return found
+    return found
+
+
+def add_to_backlog(text: str) -> dict:
+    """R57 „Do backlogu“: one Backlog item through drip_plan.py add-idea, in Plan's default list."""
+    args = [sys.executable, str(DRIP_PLAN), "--db", str(ITEMS_DB), "add-idea", "--title", text]
+    lid = stored_add_list()
+    if lid:
+        args += ["--list-id", lid]
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=30, env=env())
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return {"ok": False, "error": f"drip_plan.py did not run: {e}"}
+    if p.returncode != 0:
+        return {"ok": False, "error": (p.stderr or p.stdout).strip()[-300:]}
+    m = re.search(r"ADDED (\S+) .*\[(.+?)\]", p.stdout)
+    return {"ok": True, "item": m.group(1) if m else None, "list": m.group(2) if m else None, "line": p.stdout.strip()}
+
+
+def add_idea(text: str, where: str) -> dict:
+    text = " ".join(str(text or "").split())[:2000]
+    if not text:
+        return {"ok": False, "error": "Write the idea first."}
+    if where == "backlog":
+        return add_to_backlog(text)
+    out = drip(["idea", "--text", text])
+    if out.get("ok"):
+        suggest_pending()  # the step agent suggests the step right away (R53)
+    return out
+
+
 # ---------- step agent (R53) ----------
 
 agent_inflight: set = set()
@@ -500,9 +553,11 @@ def fixed_rules(card: dict) -> str:
     English (R50)."""
     draft_file = DRAFTS / f"card-{card['id']}.md"
     cmd = f"python3 '{DRIP_V2}' --db '{ITEMS_DB}'"
-    mail, teams = card.get("source") == "mail", card.get("source") == "teams"
+    mail, teams, idea = (card.get("source") == x for x in ("mail", "teams", "idea"))
     what = "reply to the mail (only the body of the reply, no subject, no quote of the original mail)" if mail \
-        else "Teams reply (only the text of the message)" if teams else "Easy8 comment"
+        else "Teams reply (only the text of the message)" if teams \
+        else "result for Marek (what you did and where the files are, or the text he asked for)" if idea \
+        else "Easy8 comment"
     lines = [
         "Drip rules (always added):",
         "You have Marek's tools, skills and connectors and may write files in the project folder. But send nothing "
@@ -521,7 +576,7 @@ def fixed_rules(card: dict) -> str:
         "run the python3 command on its own as a single command, chain nothing to it (no &&, ;, heredoc):",
         f"- finished draft of the {what}: write the text (Markdown) to {draft_file} and run: "
         f"{cmd.replace(' --db', ' draft --db', 1)} --item {card['id']} --text-file '{draft_file}'" +
-        ("" if mail or teams else " [--assignee-id N --assignee-name \"Name\" --status-id N --status-name \"Status\"] "
+        ("" if mail or teams or idea else " [--assignee-id N --assignee-name \"Name\" --status-id N --status-name \"Status\"] "
                                   "(add assignee and status only when it is clear who should own the task after the comment)"),
         f"- you need Marek's decision, no draft: {cmd.replace(' --db', ' act --db', 1)} --item {card['id']} "
         "--action waiting --text \"<question>\"",
@@ -535,7 +590,7 @@ def session_prompt(card: dict, step_prompt: str, images: list[str] | None = None
     return editable_prompt(card, step_prompt, images) + "\n\n" + fixed_rules(card)
 
 
-SOURCE_CS = {"easy8": "Easy8", "teams": "Teams", "mail": "Mail"}
+SOURCE_CS = {"easy8": "Easy8", "teams": "Teams", "mail": "Mail", "idea": "Marek's own idea"}
 
 
 def folders() -> list[str]:
@@ -899,6 +954,11 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/click":
             what = " ".join(str(body.get("what") or "").split())[:80]
             return self._json(log_click(item, what or "?"))
+        if p == "/api/idea":
+            where = body.get("to")
+            if where not in ("now", "backlog"):
+                return self._json({"ok": False, "error": "unknown target"}, 400)
+            return self._json(add_idea(body.get("text"), where))
         if item is None and p != "/api/feedback":
             return self._json({"ok": False, "error": "chybí id karty"}, 400)
         if p == "/api/preview":

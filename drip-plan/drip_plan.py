@@ -544,6 +544,34 @@ def cmd_add(args, fetch=None) -> None:
         conn.close()
 
 
+def cmd_add_idea(args) -> None:
+    """Drip Agenda's „Nápad z hlavy“ → Do backlogu (R57): a plain item without a task, like Plan's „Add a task“ with
+    only a title. List = --list-id when it is an active list (Plan's last list added to), else the first active list
+    (PlanBoard.defaultAddListId); billable = the list's default."""
+    title = " ".join((args.title or "").split())
+    if not title:
+        raise PlanError("An idea needs --title")
+    conn = connect(args.db, write=True)
+    try:
+        lists = conn.execute('SELECT id, name, billable FROM lists WHERE COALESCE(archived, 0) = 0 '
+                             'ORDER BY "order" ASC, created_at ASC').fetchall()
+        if not lists:
+            raise PlanError("Drip has no active list")
+        lst = next((l for l in lists if l["id"] == args.list_id), lists[0])
+        order = conn.execute('SELECT COALESCE(MAX("order"), -1) + 1 FROM list_items WHERE list_id = ? AND "column" = ?',
+                             (lst["id"], args.column)).fetchone()[0]
+        item_id = str(uuid.uuid4())
+        billable = 0 if lst["billable"] == 0 else 1
+        since = today_since_for(None, args.column, None, today_local().isoformat())
+        conn.execute(
+            'INSERT INTO list_items (id, list_id, title, task_id, "column", "order", completed, billable, today_since) '
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (item_id, lst["id"], title, None, args.column, order, 0, billable, since))
+        _finish(conn, args, f"ADDED {item_id} \"{title}\" [{lst['name']}]: none → {args.column} (order {order})")
+    finally:
+        conn.close()
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Inspect and move items on Drip's plan; Easy8 read-only.")
     p.add_argument("--db", type=Path, default=DEFAULT_DB, help="SQLite file (default: the real Drip DB)")
@@ -581,6 +609,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--force", action="store_true")
     s.add_argument("--dry-run", action="store_true")
 
+    s = sub.add_parser("add-idea", help="add a plain item (no task) to Plan's default list")
+    s.add_argument("--title", required=True)
+    s.add_argument("--list-id")
+    s.add_argument("--column", choices=COLUMNS, default="backlog")
+    s.add_argument("--dry-run", action="store_true")
+
     s = sub.add_parser("add-list", help="add an Easy8 task (umbrella) as a Drip list, or a folder list")
     s.add_argument("task_id", nargs="?")
     s.add_argument("--name")
@@ -592,7 +626,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 COMMANDS = {"list": cmd_list, "status": cmd_status, "review": cmd_review, "move": cmd_move,
             "done": cmd_done, "reopen": cmd_reopen, "remove": cmd_remove, "add": cmd_add,
-            "add-list": cmd_add_list}
+            "add-list": cmd_add_list, "add-idea": cmd_add_idea}
 
 
 def main(argv=None) -> int:

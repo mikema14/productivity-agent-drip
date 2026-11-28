@@ -136,6 +136,8 @@ details.info[open] summary::after { transform: rotate(90deg); }
 .rrow .when { color: var(--text-2); }
 .rrow .alt, .preview .alt { color: var(--text-3); font-size: 12px; }
 .chip.src-mail { background: var(--green-soft); color: var(--green); }
+.idea-row { display: flex; gap: 8px; margin: 0 0 14px; }
+.idea-row input { flex: 1; min-width: 0; }
 </style>
 </head>
 <body>
@@ -149,6 +151,10 @@ details.info[open] summary::after { transform: rotate(90deg); }
     <div style="display:flex; gap:8px"><button class="ghost" onclick="toggle(0, 'fb')">Zpětná vazba</button>
     <button id="refresh" class="refresh" onclick="collect()">Načíst</button></div>
   </header>
+  <div class="idea-row"><input type="text" id="idea" placeholder="Idea from your head… (Enter = Now, ⌘Enter = Backlog)"
+      onkeydown="if(event.key==='Enter'){event.preventDefault();addIdea(event.metaKey||event.ctrlKey?'backlog':'now')}">
+    <button class="primary" onclick="addIdea('now')" title="Make a card now (Enter)">Now</button>
+    <button onclick="addIdea('backlog')" title="Add to Drip's Backlog (⌘Enter)">Backlog</button></div>
   <div id="fbtop"></div>
   <div id="root"></div>
 </div>
@@ -180,7 +186,7 @@ async function api(path, body) {
 
 const STATE = { new: 'nová', running: 'běží', waiting: 'čeká na tebe', approving: 'vkládá se', approve_failed: 'nevložilo se',
   stuck: 'zaseklo se', approved: 'vloženo do Easy8', done: 'hotovo', answered: 'odpověděl jsi' };
-const SRC = { easy8: 'Easy8', teams: 'Teams', mail: 'Mail' };
+const SRC = { easy8: 'Easy8', teams: 'Teams', mail: 'Mail', idea: 'Idea' };
 const MAIL_STATE = { approving: 'vytváří se koncept', approved: 'koncept v Outlooku', approve_failed: 'koncept nevznikl' };
 
 function cardHtml(c, kind) {
@@ -223,12 +229,18 @@ function cardHtml(c, kind) {
       else h += `<div class="draft">${esc(d.text)}</div>`;
       const extra = [d.assignee_name && `řešitel → ${d.assignee_name}`, d.status_name && `stav → ${d.status_name}`].filter(Boolean);
       h += c.source === 'mail' ? `<div class="draft-meta">Odpověď na mail · Schválit z ní udělá koncept v Outlooku, nic se neodešle</div>`
+        : c.source === 'idea' ? `<div class="draft-meta">Result of your idea · nothing goes anywhere from Drip</div>`
         : c.source === 'teams' ? `<div class="draft-meta">Odpověď do Teams · Drip nic neposílá: zkopíruj text a pošli ho v Teams sám</div>`
         : `<div class="draft-meta">Komentář do Easy8${c.task_id ? ' ' + esc(c.task_id) : ''}${extra.length ? ' · ' + esc(extra.join(' · ')) : ' · řešitel a stav se nemění'}</div>`;
       if (c.state === 'approve_failed' && c.reason) h += `<div class="reason">${c.source === 'mail' ? '' : 'Vložení se nepovedlo: '}${esc(c.reason)}</div>`;
       if (o.redo) h += `<div class="inline"><input type="text" id="redo-${id}" placeholder="Co má session změnit… (Enter pošle)" onkeydown="if(event.key==='Enter')redo(${id})"><button onclick="redo(${id})">Přepracovat</button></div>`;
       h += `<div class="actions">
         ${o.edit ? `<button class="primary" onclick="saveEdit(${id})">Uložit úpravu</button><button class="ghost" onclick="toggle(${id}, 'edit')">Zrušit</button>`
+                 : c.source === 'idea'
+                 ? `<button class="green" onclick="copyDraft(${id})">Copy text</button>
+                    <button onclick="act(${id}, 'done', 'Done. The card is below in Log time.')">Done</button>
+                    <button onclick="toggle(${id}, 'edit')">Edit</button>
+                    <button onclick="toggle(${id}, 'redo')">Reply in your own words</button>`
                  : c.source === 'teams'
                  ? `<button class="green" onclick="copyDraft(${id})">Kopírovat text</button>
                     <button onclick="act(${id}, 'done', 'Hotovo. Karta je dole v „Zapsat čas“.')" title="Text jsi poslal v Teams sám">Odesláno v Teams</button>
@@ -382,6 +394,17 @@ async function act(id, action, msg) { return once('act' + id, async () => { cons
 async function approve(id, hash) {
   await busyDo(id, async () => { const r = await api('/api/approve', { id, hash });
     if (r.ok) { toast(r.link !== undefined ? 'Koncept je v Outlooku, nic se neodeslalo. Karta je dole v „Zapsat čas“.' : 'Vloženo do Easy8. Karta je teď dole v „Zapsat čas“.'); ui.focus = id; } else toast('Neschváleno: ' + (r.reason || r.error), true); });
+}
+// R57 „Nápad z hlavy“: Now = a card with a suggested step, Backlog = one item in Drip's Backlog (drip_plan.py).
+async function addIdea(to) {
+  const el = document.getElementById('idea'); const text = (el.value || '').trim(); if (!text) return el.focus();
+  await once('idea', async () => {
+    const r = await api('/api/idea', { text, to });
+    if (!r.ok) return toast(r.error || 'The idea was not saved.', true);
+    el.value = '';
+    toast(to === 'now' ? 'Card added, the step is being suggested.' : `Added to Backlog${r.list ? ' (' + r.list + ')' : ''}.`);
+    if (to === 'now') { ui.focus = r.item; await load(true); showMoved(); }
+  });
 }
 // F4: a Teams reply is copied and sent by Marek in Teams; Drip sends nothing there.
 async function copyDraft(id) {
