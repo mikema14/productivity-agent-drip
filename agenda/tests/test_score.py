@@ -81,7 +81,7 @@ class Score(unittest.TestCase):
         self.assertEqual(self.scores()[0][1]["score"], 1)
         b = self.card(6, "Můžeš se podívat na export?")
         self.cli("act", "--db", str(self.db), "--item", str(b), "--action", "seen")
-        self.assertEqual((self.scores()[1][1]["score"], self.scores()[1][1]["chose"]), (-1, "nic, viděno"))
+        self.assertEqual((self.scores()[1][1]["score"], self.scores()[1][1]["chose"]), (-1, "nothing, seen"))
 
     def test_project_extract(self):
         root = self.tmp / "proj"; (root / "Inputs").mkdir(parents=True); (root / "Outputs").mkdir()

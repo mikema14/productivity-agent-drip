@@ -118,7 +118,7 @@ class Approve(unittest.TestCase):
             h = self.draft(text)
             out = self.run_cli("approve", "--item", "1", "--draft-hash", h)
             self.assertFalse(out["ok"], out)
-            self.assertIn("Uprav", out["error"])
+            self.assertIn("Edit it", out["error"])
         self.assertEqual(self.posts(), 0)
 
 

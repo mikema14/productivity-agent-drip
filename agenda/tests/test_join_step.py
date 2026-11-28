@@ -70,14 +70,14 @@ class JoinStep(unittest.TestCase):
         return [(i, k, at, json.loads(d)) for i, k, at, d in rows if kind is None or k == kind]
 
     def seen_card(self):
-        """The #704245 case: a thank-you on Marek's task, the agent says „nic, viděno“."""
+        """The #704245 case: a thank-you on Marek's task, the agent says „nothing, seen“."""
         self.ingest(easy8_issues=[ISSUE])
         card = self.card()
         seen = sa.parse(json.dumps({"result": json.dumps({"first_step": "nothing, seen", "backup_step": "research",
                                                           "prompt": "", "reason": "only a thank-you"})}), "easy8")
         self.cli("suggest", "--item", str(card["id"]), stdin=json.dumps(seen))
         card = self.card()
-        self.assertEqual((card["step_source"], card["suggested_step"]["label"]), ("agent", "nic, viděno"))
+        self.assertEqual((card["step_source"], card["suggested_step"]["label"]), ("agent", "nothing, seen"))
         return card
 
     def test_a_request_joining_a_seen_card_gets_a_working_step(self):
@@ -86,9 +86,9 @@ class JoinStep(unittest.TestCase):
         out = self.ingest(mail_messages=[MAIL])
         self.assertEqual(out["added"], 0, out)
         card = self.card()
-        # chosen again: rules v2 at once, the agent's answer pending, never the old „nic, viděno“
+        # chosen again: rules v2 at once, the agent's answer pending, never the old „nothing, seen“
         self.assertEqual(card["step_source"], "pending")
-        self.assertNotEqual(card["suggested_step"]["label"], "nic, viděno")
+        self.assertNotEqual(card["suggested_step"]["label"], "nothing, seen")
         self.assertIn("před úterkem", card["facts"]["latest_text"])
         self.assertIn("díky za podklady", card["facts"]["earlier_messages"][0]["text"])
         self.assertEqual(card["facts"]["latest_via"], "mail_client")
@@ -100,7 +100,7 @@ class JoinStep(unittest.TestCase):
         self.assertTrue(card["url"].startswith("https://es.easy8.com/issues/"))  # Schválit stays an Easy8 comment
         new = self.events(card["id"], "suggest")[before:]
         self.assertEqual([d["method"] for *_, d in new], ["rules_v2", "agent"])
-        self.assertTrue(new[0][3]["first_step"] and new[0][3]["first_step"] != "nic, viděno")
+        self.assertTrue(new[0][3]["first_step"] and new[0][3]["first_step"] != "nothing, seen")
         # both before Marek's first click
         self.cli("act", "--item", str(card["id"]), "--action", "seen", "--db", str(self.db),
                  DRIP_V2_NOW="2026-11-27T12:05:00Z")
@@ -118,7 +118,7 @@ class JoinStep(unittest.TestCase):
         self.assertTrue(out.get("stale"), out)
         card = self.card()
         self.assertEqual(card["step_source"], "pending")  # the server asks again with the merged content
-        self.assertNotEqual(card["suggested_step"]["label"], "nic, viděno")
+        self.assertNotEqual(card["suggested_step"]["label"], "nothing, seen")
         self.assertTrue(self.events(card["id"], "suggest")[-1][3].get("stale"))
 
     def test_a_running_card_keeps_its_session_and_state(self):
@@ -140,7 +140,7 @@ class JoinStep(unittest.TestCase):
                  DRIP_AGENDA_STEP_AGENT="0")
         card = self.card()
         self.assertEqual(card["step_source"], "rules")
-        self.assertNotEqual(card["suggested_step"]["label"], "nic, viděno")
+        self.assertNotEqual(card["suggested_step"]["label"], "nothing, seen")
         self.assertEqual([d["method"] for *_, d in self.events(card["id"], "suggest")][-2:], ["rules_v2", "agent"])
 
 
@@ -154,7 +154,7 @@ class Server(unittest.TestCase):
                 mock.patch.object(server, "drip", side_effect=lambda a, stdin=None, **k: sent.append((a, stdin)) or {}):
             server.agent_inflight.add(7)
             server.run_step_agent({"id": 7, "source": "easy8", "facts": {"latest_text": "x"}})
-        self.assertEqual(json.loads(sent[0][1])["facts_fp"], sa_fp({"latest_text": "x"}))
+        self.assertEqual(json.loads(next(x for x in sent if x[0][0] == "suggest")[1])["facts_fp"], sa_fp({"latest_text": "x"}))
 
     def test_stale_answer_asks_again(self):
         import server

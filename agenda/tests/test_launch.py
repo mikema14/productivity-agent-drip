@@ -38,6 +38,23 @@ class Launch(unittest.TestCase):
             out = server._start(41, None, **kw)
         return out, [a for a in calls if "--bg" in a[0]]
 
+    def test_start_scores_the_suggestion_and_prompt_starts_with_reading_the_project(self):
+        # R58: Spustit scores the agent's suggestion; R59: the session prompt starts with the sentence about SSOT.md
+        c = card(folder=HUBSPOT, step_source="agent")
+        calls = []
+        orig = server.editable_prompt(c, c["suggested_step"]["prompt"], [])
+        self.assertTrue(orig.startswith("Before anything else read SSOT.md, PROJECT_STATE.md and the relevant files in "
+                                        "Inputs/ and Outputs/ of this project folder and base your work on them."))
+        for text, alt in ((orig, False), (orig + " Only CSV.", False), (orig, True)):
+            with mock.patch.object(server, "find_card", return_value=c), \
+                    mock.patch.object(server, "drip", side_effect=lambda a, stdin=None, **k: calls.append((a, stdin)) or {"ok": True}), \
+                    mock.patch.object(server, "agents", return_value=[]), mock.patch.object(server, "fetch_images", return_value=[]), \
+                    mock.patch.object(server, "set_card_folder"), \
+                    mock.patch.object(server.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="backgrounded · abc12345", stderr="")):
+                self.assertTrue(server._start(41, None, text=text, label="x", alt=alt)["ok"])
+        sent = [json.loads(st) for a, st in calls if a[0] == "score"]
+        self.assertEqual([(x["alt"], x["text"] == x["orig"]) for x in sent], [(False, True), (False, False), (True, False)])  # alt: orig is the other step's prompt
+
     def test_preview_shows_prompt_rules_folder_skill_tools(self):
         with mock.patch.object(server, "find_card", return_value=card(folder=HUBSPOT)), \
                 mock.patch.object(server, "fetch_images", return_value=[]):
@@ -277,7 +294,7 @@ class Launch(unittest.TestCase):
         teams = {"source": "teams", "title": "Teams: David", "text": "máš 5 min na sync?", "who": "David", "url": "T"}
         step, alt = d.suggest_step(teams, None, {})
         self.assertNotEqual(step["label"], "/post")
-        self.assertEqual(alt["label"], "odpověď do Teams")
+        self.assertEqual(alt["label"], "reply in Teams")
         self.assertIn("Teams", alt["prompt"])
         self.assertIsNotNone(P)
 

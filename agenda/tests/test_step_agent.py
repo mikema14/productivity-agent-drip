@@ -1,5 +1,5 @@
 """R53: the step agent suggests the step, rules v2 are the fallback, both are logged before Marek's first click;
-„nic, viděno“ removes a card with no work. Made-up data only; the agent is never called for real here.
+„nothing, seen“ removes a card with no work. Made-up data only; the agent is never called for real here.
 
   python3 -m unittest discover -s agenda/tests
 """
@@ -62,7 +62,7 @@ class Parse(unittest.TestCase):
     def test_nothing_seen_needs_no_prompt(self):
         r = sa.parse(answer(first_step="nothing, seen", prompt=""), "teams")
         self.assertTrue(r["ok"], r)
-        self.assertEqual(sa.to_step(r["first_step"], r["prompt"])["label"], "nic, viděno")
+        self.assertEqual(sa.to_step(r["first_step"], r["prompt"])["label"], "nothing, seen")
 
     def test_no_post_on_teams_or_mail(self):
         self.assertEqual(sa.parse(answer(first_step="/post"), "teams")["first_step"], "research")
@@ -117,11 +117,11 @@ class Flow(unittest.TestCase):
         out = self.cli("suggest", "--item", str(card["id"]), stdin=json.dumps(dict(res, seconds=7.1)))
         self.assertEqual(out["used"], "agent", out)
         card = self.cli("now")["cards"][0]
-        self.assertEqual((card["step_source"], card["suggested_step"]["label"]), ("agent", "nic, viděno"))
+        self.assertEqual((card["step_source"], card["suggested_step"]["label"]), ("agent", "nothing, seen"))
         methods = [d["method"] for _, d in self.events(card["id"], "suggest")]
         self.assertEqual(methods, ["rules_v2", "agent"])
         self.assertEqual(self.events(card["id"], "click"), [])  # both before Marek's first click
-        # „nic, viděno“: the card goes away with no work, the click is logged
+        # „nothing, seen“: the card goes away with no work, the click is logged
         out = self.cli("act", "--item", str(card["id"]), "--action", "seen", "--db", str(self.db))
         self.assertEqual(out["state"], "dismissed")
         self.assertEqual(self.cli("now")["cards"], [])
@@ -151,6 +151,33 @@ class Flow(unittest.TestCase):
 
 
 class Server(unittest.TestCase):
+    def test_agent_input_has_examples_and_project_extract_only_with_a_folder(self):
+        # R58 + R59: the agent's input carries the similar -1 cards and the project folder's extract; no folder, no extract
+        import server
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "SSOT.md").write_text("# SSOT\n\nThe client wants CSV only.\n\n## Register\nrow\n")
+        (tmp / "PROJECT_STATE.md").write_text("## Log\n- 2026-11-27 asked for CSV\n")
+        (tmp / "Inputs").mkdir(); (tmp / "Inputs" / "spec.pdf").write_text("x")
+        runs = []
+
+        def fake_run(args, **k):
+            runs.append(args)
+            return mock.Mock(returncode=0, stdout="", stderr="")
+        for folder in (str(tmp), None):
+            runs.clear()
+            c = {"id": 6, "source": "easy8", "title": "TEST Drip Agenda – smazat: x", "folder": folder, "facts": {"title": "x"}}
+            with mock.patch.object(server.subprocess, "run", side_effect=fake_run), \
+                    mock.patch.object(server, "card_folder", return_value=folder), \
+                    mock.patch.object(server, "drip", side_effect=lambda a, stdin=None, **k: {"examples": ["easy8, X: \"t\" → suggested /post → Marek chose another step: research"]}
+                                      if a[0] == "examples" else {}):
+                server.agent_inflight.add(6)
+                server.run_step_agent(c)
+            msg = runs[0][2]
+            self.assertIn("Marek chose another step: research", msg)
+            self.assertEqual("The client wants CSV only." in msg, folder is not None)
+            self.assertEqual("spec.pdf" in msg, folder is not None)
+
+
     def test_timeout_goes_to_rules(self):
         import server
         sent = []
@@ -159,7 +186,7 @@ class Server(unittest.TestCase):
                 mock.patch.object(server, "drip", side_effect=lambda a, stdin=None, **k: sent.append((a, stdin)) or {}):
             server.agent_inflight.add(5)
             server.run_step_agent({"id": 5, "source": "teams", "facts": {}})
-        args, stdin = sent[0]
+        args, stdin = next(x for x in sent if x[0][0] == "suggest")
         self.assertEqual(args, ["suggest", "--item", "5"])
         self.assertIn("no answer in 60 s", json.loads(stdin)["error"])
         self.assertNotIn(5, server.agent_inflight)

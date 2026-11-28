@@ -7,8 +7,8 @@
  "placeholders": "{url} {title} {who} {text} {item} {client} {first line of the request} = obsah karty",
  "language": "Každý prompt z Agendy je anglicky. Koncept pro lidi (komentář, mail, zpráva) se píše jazykem příchozí položky.",
  "teams_reply": {
-  "label": "odpověď do Teams",
-  "note": "v mapě nemá příkaz; pošleš v Teams sám",
+  "label": "reply in Teams",
+  "note": "no command in the map; you send it in Teams yourself",
   "prompt": "Draft a reply to {who} in their language, as the plain text of a Teams message. Drip sends nothing to Teams: Marek copies it from the card and sends it himself.",
   "minutes_hint": null
  },
@@ -50,14 +50,14 @@
    "post"
   ],
   "průzkum": [],
-  "odpověď do Teams": []
+  "reply in Teams": []
  },
  "changes": [
   "2026-11-28 převzato z návrhu v2 jako záloha za agenta (R53); stará sada je v step-rules-r49.json.",
   "Názvy kroků na kartě podle Process Map (R49): text v závorce z návrhu je v 'note'.",
   "F5: V7 platí pro každý mail od člověka (source mail i mail_client) a je první, aby mail dostal /inbox před pravidly se slovy.",
   "F3: V2 (/project-init) se nepoužije na projekty Fakturace a helpdeskové dotazy (projekt '01 P4 - Customer, Lead, Internal', support@, tracker helpdesk).",
-  "F4: na kartě z Teams se místo /post (komentář do Easy8) nabídne 'odpověď do Teams' (teams_reply): text na kartu, Marek ho pošle v Teams sám.",
+  "F4: na kartě z Teams se místo /post (komentář do Easy8) nabídne 'reply in Teams' (teams_reply): text na kartu, Marek ho pošle v Teams sám.",
   "R49: kde je krok /post, prompt začíná příkazem /post {url} (V9, V12 a záloha), aby ho session opravdu spustila."
  ],
  "fallback": {
@@ -65,7 +65,7 @@
    "kind": "research",
    "label": "průzkum",
    "prompt": "Look into {item}: what is it and what is being asked of me?",
-   "note": "v mapě nemá příkaz",
+   "note": "no command in the map",
    "minutes_hint": null
   },
   "alt": {
@@ -95,7 +95,7 @@
     "kind": "research",
     "label": "průzkum",
     "prompt": "Look into the mail from {who}: what do they want and what is missing?",
-    "note": "v mapě nemá příkaz",
+    "note": "no command in the map",
     "minutes_hint": null
    },
    "follow_up": [
@@ -111,7 +111,7 @@
     "c193cdc5 (TopGis)",
     "caae9306 (Deeplexus)"
    ],
-   "why": "Mail od člověka (klient i kolega): /inbox; jako první pravidlo pro mail (F5, kontrola-4)"
+   "why": "Mail from a person (client or colleague): /inbox; first rule for mail (F5, kontrola-4)"
   },
   {
    "id": "V1",
@@ -137,7 +137,7 @@
     "kind": "research",
     "label": "průzkum",
     "prompt": "Look into {url}: what does {who} want from me, and what is missing?",
-    "note": "v mapě nemá příkaz",
+    "note": "no command in the map",
     "minutes_hint": null
    },
    "alt_if_estimate_words": {
@@ -159,7 +159,7 @@
    "evidence_tune": [
     "b0009eac (29. 10., Robův komentář: 'double-check his findings')"
    ],
-   "why": "Kolega posílá něco ke kontrole (nabídku, výsledky, svůj závěr)"
+   "why": "A colleague sends something to check (an offer, results, their conclusion)"
   },
   {
    "id": "V2",
@@ -189,7 +189,7 @@
     "kind": "research",
     "label": "průzkum",
     "prompt": "Look into {url}: what is being asked of me, by when, and what is missing?",
-    "note": "v mapě nemá příkaz",
+    "note": "no command in the map",
     "minutes_hint": null
    },
    "alt_if_estimate_words": {
@@ -219,7 +219,7 @@
     "ca5ae393",
     "c18c61d2 (7 ze 7 nových úkolů začalo /project-init)"
    ],
-   "why": "Nový úkol pro mě a k němu ještě není projektová složka"
+   "why": "A new task for me and it has no project folder yet"
   },
   {
    "id": "V3",
@@ -250,7 +250,7 @@
     "kind": "research",
     "label": "průzkum",
     "prompt": "Find out what happened: {text}. Report the cause in 3 lines, change nothing.",
-    "note": "v mapě nemá příkaz",
+    "note": "no command in the map",
     "minutes_hint": null
    },
    "follow_up": [
@@ -278,7 +278,7 @@
     "4f95a0ba (5. 11.)",
     "65ee05b3 (10 položek)"
    ],
-   "why": "Něco nefunguje (výstraha z automatizace, kolega hlásí chybu)"
+   "why": "Something is not working (an automation alert, a colleague reports an error)"
   },
   {
    "id": "V4",
@@ -302,7 +302,7 @@
     "label": "/workflow-repair",
     "prompt": "Read what {who} asks in {url} and plan the smallest change: what changes, why, which nodes or pages. Stop for my yes. Then build it, have a separate agent check it, and draft a short reply to {who} in their language. Post nothing without my yes.",
     "minutes_hint": 60,
-    "note": "n8n do 3 nodů; 4 a víc /architect; u dokumentů a stránek bez příkazu"
+    "note": "n8n up to 3 nodes; 4 or more /architect; for documents and pages no command"
    },
    "alt": {
     "kind": "reply",
@@ -327,7 +327,7 @@
     "c2434997 (Jan Kroupar: aktualizace článku)",
     "935b8a1e (Robo nechce tlačítko)"
    ],
-   "why": "Kolega chce změnu v něčem, co jsem postavil"
+   "why": "A colleague wants a change to something I built"
   },
   {
    "id": "V5",
@@ -347,7 +347,7 @@
     "kind": "research",
     "label": "průzkum",
     "prompt": "Look into {url}: is there anything for me to act on?",
-    "note": "v mapě nemá příkaz",
+    "note": "no command in the map",
     "minutes_hint": null
    },
    "follow_up": [
@@ -408,7 +408,7 @@
     "c18c61d2 (odhad až po /project-init)",
     "Process Map: Presales"
    ],
-   "why": "Žádost o odhad a projekt už existuje"
+   "why": "An estimate request and the project already exists"
   },
   {
    "id": "V8",
@@ -422,7 +422,7 @@
     "label": "meeting follow-up",
     "prompt": "Find in the transcript of {meeting} where {topic} was discussed, quote those lines with timestamps, then list the agreed next steps and my tasks. Keep the direction agreed in the meeting; timing facts become dates.",
     "minutes_hint": 30,
-    "note": "v mapě nemá příkaz; Leexi"
+    "note": "no command in the map; Leexi"
    },
    "alt": {
     "kind": "design",
@@ -448,7 +448,7 @@
     "537634f3 (Deeplexus 21. 10.)",
     "01cad4d0 (27. 10.)"
    ],
-   "why": "Po schůzce: úkol nebo závěr z Leexi"
+   "why": "After a meeting: a task or conclusion from Leexi"
   },
   {
    "id": "V9",
@@ -466,7 +466,7 @@
     "label": "/client-brief",
     "prompt": "Prepare me for the meeting with {who}: if it is a client, run /client-brief {client}. Otherwise give me 5 talking points, what changed since we last spoke, and the open questions, in the language of the meeting.",
     "minutes_hint": 15,
-    "note": "u interní schůzky příprava bez příkazu"
+    "note": "for an internal sync: prep without a command"
    },
    "alt": {
     "kind": "reply",
@@ -488,7 +488,7 @@
     "1ade462d (sync s Valerim)",
     "01cad4d0 (26. 10.)"
    ],
-   "why": "Blíží se schůzka nebo sync"
+   "why": "A meeting or sync is coming up"
   },
   {
    "id": "V10",
@@ -526,7 +526,7 @@
     "8c46363c (Robův use case)",
     "85890f40 (DZ: další fáze)"
    ],
-   "why": "Nápad nebo návrh dalšího postupu od kolegy"
+   "why": "An idea or a proposed next step from a colleague"
   },
   {
    "id": "V11",
@@ -543,7 +543,7 @@
     "label": "průzkum",
     "prompt": "Check {url}: what changed since my last comment, is it solved, and is anything waiting on me? Answer in 3 lines. Draft a comment only if one is owed.",
     "minutes_hint": 15,
-    "note": "v mapě nemá příkaz"
+    "note": "no command in the map"
    },
    "alt": {
     "kind": "reply",
@@ -566,7 +566,7 @@
     "914505e6",
     "9ff2be44"
    ],
-   "why": "Změna na mém úkolu bez prosby (stav, MR, rutina, termín)"
+   "why": "A change on my task with no request (status, MR, routine, due date)"
   },
   {
    "id": "V12",
@@ -582,7 +582,7 @@
     "label": "průzkum",
     "prompt": "Look into what {who} wrote: {text}. Find the facts it depends on and propose what I should do. If a reply is enough, draft it in {who}'s language. Send nothing.",
     "minutes_hint": 15,
-    "note": "v mapě nemá příkaz"
+    "note": "no command in the map"
    },
    "alt": {
     "kind": "reply",
@@ -600,7 +600,7 @@
    "evidence_tune": [
     "V ladicím období začalo 21 z 38 položek tím, že se Marek nejdřív díval, co se děje; přímo odpovídal jen u 1 (9ff658f8)"
    ],
-   "why": "Zpráva nebo zmínka, na kterou nesedlo nic výš"
+   "why": "A message or mention that nothing above matched"
   }
  ]
 }

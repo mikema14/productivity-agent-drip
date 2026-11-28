@@ -405,7 +405,7 @@ def suggest_step(ev: dict, folder: str | None, cfg: dict) -> tuple[dict | None, 
     is then Marek's own prompt on the card's content."""
     url, title = ev.get("url") or "", ev.get("title") or ""
     context = f"{title}\n{url}\n{ev.get('who') or ''}: {snippet(ev.get('text') or '', 600)}".strip()
-    alt = {"label": "jiný prompt", "prompt": context, "minutes_hint": None}
+    alt = {"label": "other prompt", "prompt": context, "minutes_hint": None}
     data = load_rules_file()
     hay = norm_text(f"{title} {ev.get('text') or ''}")
     words = data.get("estimate_words") or ESTIMATE_WORDS
@@ -422,7 +422,7 @@ def suggest_step(ev: dict, folder: str | None, cfg: dict) -> tuple[dict | None, 
         fb = data.get("fallback") or {}
         if fb.get("step"):
             step = fill(fb["step"], ev)
-            step.update(rule="fallback", why="žádné pravidlo nesedí")
+            step.update(rule="fallback", why="no rule fits")
             alt_step = fill(fb.get("alt"), ev)
     # F4: /post writes an Easy8 comment; on a Teams card the reply is text Marek sends in Teams himself
     if ev["source"] == "teams" and data.get("teams_reply"):
@@ -741,7 +741,7 @@ def mail_event(m: dict, cfg: dict) -> dict | None:
     who = f"{name} <{sender}>" if name and name.lower() != sender else sender
     return {"source": "mail", "key": f"mail:{m['id']}", "thread_key": mail_thread(subject), "mail_id": m["id"],
             "at": parse_time(m.get("receivedDateTime") or m.get("sentDateTime")), "who": who, "text": text,
-            "title": subject or "(bez předmětu)", "url": m.get("webLink"), "from_marek": from_marek,
+            "title": subject or "(no subject)", "url": m.get("webLink"), "from_marek": from_marek,
             "automated": auto, "sender_domain": domain, "linked_issue_ids": linked, "drip_marker": False,
             "mentions_marek": False, "forwarded": bool(re.match(r"\s*(fw|fwd|wg|tr)\s*:", subject, re.I)),
             # None = recipients unknown (only the search summary); True/False = Marek is / is not in To
@@ -957,7 +957,7 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
                 if needs_agent(conn, open_item):
                     fields["step_source"] = "pending"
             # kontrola-5: a card nobody started yet gets its step chosen again on the merged content (a thank-you
-            # card with „nic, viděno“ must not keep it when a request joins); a running card keeps its session
+            # card with „nothing, seen“ must not keep it when a request joins); a running card keeps its session
             resuggest = open_item["state"] in ("new", "info")
             if resuggest:
                 facts = joined_facts(open_item, ev, at_s)
@@ -1044,10 +1044,10 @@ def add_idea(conn, text: str, cfg: dict) -> dict:
             """INSERT INTO agenda_items (key, source, thread_key, state, title, who, snippet, url, urgency, trigger,
                suggested_step, alt_step, event_at, last_event_at, created_at, updated_at, step_source, card_facts)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (key, "idea", key, "new", title, "Marek", snippet(text, 600), None, 1, "tvůj nápad",
+            (key, "idea", key, "new", title, "Marek", snippet(text, 600), None, 1, "your idea",
              json.dumps(step, ensure_ascii=False) if step else None, json.dumps(alt, ensure_ascii=False),
              at_s, at_s, at_s, at_s, "pending" if agent_on else "rules", json.dumps(facts, ensure_ascii=False)))
-        add_event(conn, cur.lastrowid, None, "new", {"key": key, "reason": "tvůj nápad"})
+        add_event(conn, cur.lastrowid, None, "new", {"key": key, "reason": "your idea"})
         log_rules_suggestion(conn, cur.lastrowid, step, alt)
         if not agent_on:
             add_event(conn, cur.lastrowid, None, None, {"method": "agent", "ok": False, "error": "agent off"},
@@ -1062,7 +1062,7 @@ def add_idea(conn, text: str, cfg: dict) -> dict:
 
 # ---------- R58: does the step agent's suggestion hold? ----------
 
-SEEN_LABEL = "nic, viděno"
+SEEN_LABEL = "nothing, seen"
 
 
 def has_score(conn, item_id) -> bool:
@@ -1084,8 +1084,8 @@ def prompt_diff(orig: str, text: str) -> str:
 
 def record_score(conn, item, how: str, chose: str | None = None, orig: str = "", text: str = "") -> dict | None:
     """R58: one score per card, on Marek's first decision about the step agent's suggestion. +1 = Spustit with the
-    suggested step and an unchanged prompt, or „nic, viděno“ the agent suggested; -1 = Jiný krok, an edited prompt,
-    or „nic, viděno“ against the suggestion (then what he chose and the prompt diff are stored)."""
+    suggested step and an unchanged prompt, or „nothing, seen“ the agent suggested; -1 = Jiný krok, an edited prompt,
+    or „nothing, seen“ against the suggestion (then what he chose and the prompt diff are stored)."""
     if (item["step_source"] or "") != "agent" or has_score(conn, item["id"]):
         return None
     step = json.loads(item["suggested_step"] or "{}")
@@ -1212,7 +1212,7 @@ def week_minus_cards(conn, days: int = 7) -> list[dict]:
 
 
 def propose_lessons(conn, lessons: list[str], cfg: dict) -> dict:
-    """A weekly session proposed (at most 3) lessons: they wait on a card „Lekce pro agenta“; Schválit = Marek's ok."""
+    """A weekly session proposed (at most 3) lessons: they wait on a card "Lessons for the agent"; Schválit = Marek's ok."""
     if not lessons_on(cfg):
         raise Fail("agent lessons are off (config agent_lessons)", 1)
     lessons = [" ".join(str(x).split()) for x in lessons if str(x).strip()][:3]
@@ -1230,7 +1230,7 @@ def propose_lessons(conn, lessons: list[str], cfg: dict) -> dict:
             """INSERT INTO agenda_items (key, source, thread_key, state, title, who, snippet, urgency, trigger,
                draft_text, draft_hash, event_at, last_event_at, created_at, updated_at, step_source)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (key, "lesson", key, "waiting", "Lekce pro agenta", "Drip", f"{len(lessons)} lessons from this week's -1 cards",
+            (key, "lesson", key, "waiting", "Lessons for the agent", "Drip", f"{len(lessons)} lessons from this week's -1 cards",
              0, "weekly lessons", text, h, at_s, at_s, at_s, at_s, "rules"))
         add_event(conn, cur.lastrowid, None, "waiting", {"lessons": lessons})
         conn.execute("COMMIT")
@@ -1242,7 +1242,7 @@ def propose_lessons(conn, lessons: list[str], cfg: dict) -> dict:
 
 
 def apply_lessons(conn, item_id, given_hash) -> dict:
-    """Marek's ok on „Lekce pro agenta“: the lessons go into the agent's prompt as a new version; the version
+    """Marek's ok on "Lessons for the agent": the lessons go into the agent's prompt as a new version; the version
     before is kept for a rollback."""
     import step_agent as sa
     conn.execute("BEGIN IMMEDIATE")
@@ -1406,7 +1406,7 @@ def append_feedback(text: str, item=None):
         path.write_text("# Drip v2 – zpětná vazba\n\nJedna řádka = jedna poznámka z panelu (datum, položka, text).\n\n",
                         encoding="utf-8")
     stamp = now_utc().astimezone().strftime("%Y-%m-%d %H:%M")
-    where = f"položka {item['id']} ({item['title']})" if item else "panel"
+    where = f"item {item['id']} ({item['title']})" if item else "panel"
     with path.open("a", encoding="utf-8") as f:
         f.write(f"- {stamp} · {where}: {text.strip()}\n")
 
@@ -1422,7 +1422,7 @@ ACT_FROM = {
     "stuck": {"new", "running", "waiting", "approve_failed", "stuck"},
     "retry": {"stuck", "approve_failed"},
     "waiting": {"new", "info", "snoozed", "running", "waiting", "stuck", "approve_failed"},
-    # R53 „nic, viděno“: the card goes away with no work; the click is logged (state event + the page's click event)
+    # R53 „nothing, seen“: the card goes away with no work; the click is logged (state event + the page's click event)
     "seen": {"new", "info", "snoozed", "waiting", "stuck", "approve_failed"},
 }
 ACT_TO = {"dismiss": "dismissed", "snooze": "snoozed", "start": "running", "running": "running",
@@ -1430,10 +1430,10 @@ ACT_TO = {"dismiss": "dismissed", "snooze": "snoozed", "start": "running", "runn
           "seen": "dismissed"}
 
 
-STATE_CS = {"new": "nová", "info": "pro info", "running": "už běží", "waiting": "čeká na tebe",
-            "approving": "vkládá se", "approved": "vložená", "approve_failed": "nevložená",
-            "answered": "zodpovězená", "dismissed": "není pro tebe", "snoozed": "odložená", "done": "hotová",
-            "stuck": "zaseklá"}
+STATE_CS = {"new": "new", "info": "for info", "running": "running", "waiting": "waiting on you",
+            "approving": "posting", "approved": "posted", "approve_failed": "not posted",
+            "answered": "answered", "dismissed": "not for me", "snoozed": "snoozed", "done": "done",
+            "stuck": "stuck"}
 
 
 def act(conn, item_id, action, session_id=None, text=None, check=False) -> dict:
@@ -1452,7 +1452,7 @@ def act(conn, item_id, action, session_id=None, text=None, check=False) -> dict:
         item = get_item(conn, item_id)
         if item["state"] not in ACT_FROM[action]:
             raise Fail(f"cannot {action} an item in state {item['state']}", 1, state=item["state"],
-                       message=f"Karta je ve stavu „{STATE_CS.get(item['state'], item['state'])}“, tohle s ní teď nejde.")
+                       message=f"The card is '{STATE_CS.get(item['state'], item['state'])}'; that is not possible with it now.")
         if check:  # the panel asks before it launches anything; nothing is written
             conn.execute("ROLLBACK")
             return {"ok": True, "item": item_id, "state": item["state"], "allowed": action}
@@ -1469,7 +1469,7 @@ def act(conn, item_id, action, session_id=None, text=None, check=False) -> dict:
             fields["reason"] = None
         if action == "snooze":
             fields["snooze_until"] = (local_today() + timedelta(days=1)).isoformat()
-        if action == "seen":  # R58: „nic, viděno“ scores the agent's suggestion
+        if action == "seen":  # R58: „nothing, seen“ scores the agent's suggestion
             record_score(conn, item, "seen")
         if action == "promote" and needs_agent(conn, item):
             fields["step_source"] = "pending"
@@ -1797,8 +1797,8 @@ def approve_mail(conn, item_id, given_hash) -> dict:
             if started and now_utc() - parse_time(started) < timedelta(minutes=APPROVE_STALE_MIN + 2):
                 conn.execute("COMMIT")
                 return {"ok": False, "item": item_id, "state": "approving", "error": "approval in progress"}
-            reason = ("Nevím jistě, jestli koncept v Outlooku vznikl. Podívej se do Konceptů v Outlooku; "
-                      "Schválit znovu vytvoří další koncept.")
+            reason = ("I am not sure the draft was created in Outlook. Look in Drafts in Outlook; "
+                      "Approve again will create another draft.")
             set_state(conn, item, "approve_failed", {"reason": reason}, reason=reason)
             conn.execute("COMMIT")
             return {"ok": False, "item": item_id, "state": "approve_failed", "reason": reason}
@@ -1822,8 +1822,8 @@ def approve_mail(conn, item_id, given_hash) -> dict:
         set_state(conn, item, "approved", {"outlook": res}, reason=None, out_link=res.get("link"))
         state, reason = "approved", None
     else:
-        reason = ("Koncept v Outlooku nevznikl: " + (res.get("error") or "konektor nevrátil koncept")) if not res["calls"] \
-            else f"Outlook vrátil {res['calls']} pokusů o koncept; zkontroluj Koncepty v Outlooku."
+        reason = ("The draft was not created in Outlook: " + (res.get("error") or "the connector returned no draft")) if not res["calls"] \
+            else f"Outlook returned {res['calls']} attempts at a draft; check Drafts in Outlook."
         set_state(conn, item, "approve_failed", {"outlook": res}, reason=reason, out_link=res.get("link"))
         state = "approve_failed"
     conn.execute("COMMIT")
@@ -1833,14 +1833,14 @@ def approve_mail(conn, item_id, given_hash) -> dict:
 
 def approve(conn, item_id, given_hash, cfg) -> dict:
     pre = get_item(conn, item_id)
-    if pre["source"] == "lesson":  # R58: Marek's „ok“ on „Lekce pro agenta“
+    if pre["source"] == "lesson":  # R58: Marek's „ok“ on "Lessons for the agent"
         return apply_lessons(conn, item_id, given_hash)
     if pre["source"] == "mail":
         if pre["draft_text"] and pre["state"] in ("waiting", "approve_failed") and NOT_FOR_EASY8.search(pre["draft_text"]):
-            raise Fail("Koncept ještě obsahuje poznámky pro tebe nebo mezery [?]. Uprav ho, pak schval.", 1)
+            raise Fail("The draft still has notes for you or gaps [?]. Edit it, then approve.", 1)
         return approve_mail(conn, item_id, given_hash)
     if pre["draft_text"] and pre["state"] in ("waiting", "approve_failed") and NOT_FOR_EASY8.search(pre["draft_text"]):
-        raise Fail("Koncept ještě obsahuje poznámky pro tebe nebo mezery [?]. Uprav ho, pak schval.", 1)
+        raise Fail("The draft still has notes for you or gaps [?]. Edit it, then approve.", 1)
     known = known_journals(conn, item_id)
     if known is None and pre["state"] in ("waiting", "approve_failed") and pre["issue_id"]:
         known = journal_ids(pre["issue_id"])  # before posting: what is already there
@@ -1867,9 +1867,9 @@ def approve(conn, item_id, given_hash, cfg) -> dict:
                 item["draft_text"], item["draft_assignee_id"], item["draft_status_id"]) != given_hash:
             raise Fail("draft changed", 1)
         if item["source"] == "teams":  # F4: nothing goes to Teams from Drip; the card offers copy + "Odesláno v Teams"
-            raise Fail("Do Teams Drip nic neposílá: zkopíruj odpověď z karty a pošli ji v Teams sám.", 1)
+            raise Fail("Drip sends nothing to Teams: copy the reply from the card and send it in Teams yourself.", 1)
         if item["source"] == "idea":  # R57: an idea has no task to comment on; the result stays with Marek
-            raise Fail("Nápad nemá kam vložit: výsledek je na kartě a v projektové složce, označ ho Hotovo.", 1)
+            raise Fail("An idea has nowhere to post to: the result is on the card and in the project folder; mark it Done.", 1)
         if item["source"] != "easy8" or not item["issue_id"]:
             raise Fail("only Easy8 items can be approved", 1)
         if not allowed(item["issue_id"], cfg):
