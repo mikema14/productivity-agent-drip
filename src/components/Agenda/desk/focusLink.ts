@@ -189,3 +189,17 @@ export async function startCardFocus(card: Pick<AgendaCard, 'id' | 'title' | 'ta
   }
   return { ok: true };
 }
+
+/**
+ * Focus from a Today plan item that no card is joined to (C9): the same start as a card's, with the item's title as the
+ * session note, but no record and no link (there is no card to join the time to). Never while a focus or a break runs.
+ */
+export async function startPlanFocus(item: { title: string; task_id: string | null }): Promise<CardFocusResult> {
+  const t = useTimerStore.getState();
+  if (t.status === 'focus') return { ok: false, error: 'A focus session is already running. Finish it in Now first.' };
+  if (t.status === 'break') return { ok: false, error: 'A break is running. Skip it in Now first.' };
+  t.setIntention((item.title ?? '').trim());
+  await t.startFocus(item.task_id ? String(item.task_id) : undefined);
+  if (useTimerStore.getState().status !== 'focus') return { ok: false, error: 'The timer did not start.' };
+  return { ok: true };
+}

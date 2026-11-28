@@ -127,7 +127,7 @@ describe('AgendaDesk: Focus from a card (C2)', () => {
   it('when the bridge refuses the wrapper (frozen), the saved session is found afterwards and linked once', async () => {
     const save = vi.fn(async () => 's7');
     window.timerAPI = Object.freeze({ ...window.timerAPI, saveSession: save, getSessions: vi.fn(async () => [
-      { id: 's6', start_at: new Date(Date.now() - 3600_000).toISOString(), source: 'pomodoro', task_id: '704221', duration_minutes: 25 },
+      { id: 's6', start_at: new Date(Date.now() - 60 * 60_000).toISOString(), source: 'pomodoro', task_id: '704221', duration_minutes: 25 },
       { id: 's7', start_at: new Date().toISOString(), source: 'pomodoro', task_id: '704221', duration_minutes: 1 },
     ]) }) as unknown as Window['timerAPI'];
     const { user, srv } = await open();
@@ -188,7 +188,7 @@ describe('AgendaDesk: Focus from a card (C2)', () => {
     expect(timer().startMainTimer).not.toHaveBeenCalled();
   });
 
-  const stale = (taskId: string | null) => localStorage.setItem('drip.agenda.focusCard', JSON.stringify({ cardId: 9101, taskId, startedAt: Date.now() - 3600_000 }));
+  const stale = (taskId: string | null) => localStorage.setItem('drip.agenda.focusCard', JSON.stringify({ cardId: 9101, taskId, startedAt: Date.now() - 60 * 60_000 }));
   const nowFocus = async (taskId?: string) => {
     window.timerAPI.getSessions = vi.fn(async () => [{ id: 's9', start_at: new Date(Date.now() - 120_000).toISOString(), source: 'pomodoro', task_id: taskId ?? null, duration_minutes: 2 }]) as unknown as Window['timerAPI']['getSessions'];
     await act(async () => { await useTimerStore.getState().startFocus(taskId); setTimer({ sessionStartTime: new Date(Date.now() - 120_000) }); await useTimerStore.getState().finishEarly(); });

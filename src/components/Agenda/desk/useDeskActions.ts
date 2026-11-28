@@ -5,7 +5,10 @@ import { ACT, LABEL, LATER_CHOICES, type ActKind } from './deskActions';
 import { replyPrompt } from './deskLogic';
 import type { ToastState } from './Toast';
 import { useDeskTime } from './useDeskTime';
-import { startCardFocus } from './focusLink';
+import { startCardFocus, startPlanFocus } from './focusLink';
+import { useListsStore } from '../../../stores/listsStore';
+import { MOVE_TARGETS, type PlanRow } from './todayLogic';
+import type { ListItemColumn } from '../../../types';
 
 interface Reply { ok?: boolean; error?: string; message?: string; reason?: string | null; item?: unknown; list?: string; link?: string | null; already_open?: boolean; hash?: string }
 
@@ -158,6 +161,31 @@ export function useDeskActions(onUndone: (id: number) => void) {
     else say(r.error, { error: true });
   }), [once, say]);
 
+  /** Today (C9), a plan item no card is joined to: one click line named Focus, then the timer starts on its task. */
+  const focusItem = useCallback((row: PlanRow) => once(`focusitem${row.item.id}`, null, async () => {
+    await logClick(null, LABEL.focus);
+    const r = await startPlanFocus(row.item);
+    if (r.ok) say(row.item.task_id ? `Focus started on task ${row.item.task_id}. Pause or finish it in Now.` : 'Focus started. Pause or finish it in Now.');
+    else say(r.error, { error: true });
+  }), [once, say]);
+
+  /** Today: Move to This week / Backlog, the same `moveItem` call Plan's board makes (it goes to the end of that column). One click line with the button's name. */
+  const moveItem = useCallback((row: PlanRow, to: Exclude<ListItemColumn, 'today'>) => once(`moveitem${row.item.id}`, null, async () => {
+    const target = MOVE_TARGETS.find(t => t.to === to);
+    await logClick(row.card?.id ?? null, target?.label ?? 'Move');
+    const lists = useListsStore.getState();
+    const order = lists.items.filter(i => i.column === to && !i.archived && !i.completed).length;
+    await lists.moveItem(row.item.id, to, order);
+    say(`Moved to ${to === 'backlog' ? 'Backlog' : 'This week'}.`);
+  }), [once, say]);
+
+  /** Today: Done, the same `updateItem` call as Plan's tick. */
+  const doneItem = useCallback((row: PlanRow) => once(`doneitem${row.item.id}`, null, async () => {
+    await logClick(row.card?.id ?? null, LABEL.done);
+    await useListsStore.getState().updateItem(row.item.id, { completed: 1 });
+    say('Done. It is off the list for today.');
+  }), [once, say]);
+
   /** The idea line: true = saved. */
   const addIdea = useCallback(async (text: string, to: 'now' | 'backlog'): Promise<boolean> => {
     let saved = false;
@@ -303,7 +331,7 @@ export function useDeskActions(onUndone: (id: number) => void) {
   return {
     toast, launch, feedback, busyIds, mode, texts, notices, setMode, setText,
     laterFor, toggleLater, closeLater, later,
-    act, undo, focus, openLaunch, startRun, closeLaunch, addIdea, collect, openFeedback, closeFeedback, sendFeedback,
+    act, undo, focus, focusItem, moveItem, doneItem, openLaunch, startRun, closeLaunch, addIdea, collect, openFeedback, closeFeedback, sendFeedback,
     approve, saveDraft, cancelEdit, reply, openChat, copy, timeOf, setTime, logTime,
   };
 }

@@ -40,6 +40,7 @@ const SCHEMES = arg('schemes', 'dark').split(',');
 const ONLY_NOW = arg('only', '') === 'now'; // C6: just the four Now states (ready, running, paused, break)
 const ONLY_REVIEW = arg('only', '') === 'review'; // C7: Review list, timeline, new entry, templates
 const ONLY_C8 = arg('only', '') === 'c8'; // C8: Settings, Plan board (all, one list), new-list window
+const ONLY_C9 = arg('only', '') === 'c9'; // C9: Today (a meeting, then a plan item selected)
 const SIZES = arg('sizes', '1200x800,800x600').split(',').map(s => s.split('x').map(Number));
 
 function fail(msg) {
@@ -97,6 +98,7 @@ function bridgeInit() {
   ];
   const proposals = [
     { id: 'p1', event_uid: 'e1', title: 'Weekly sync', start_at: at(13, 0), end_at: at(13, 30), duration_minutes: 30, date: today, accepted: 0, dismissed: 0, task_id: null, comment: null, logged: 0, billable: 1 },
+    { id: 'p2', event_uid: 'e2', title: 'Daily huddle', start_at: at(9, 30), end_at: at(10, 0), duration_minutes: 30, date: today, accepted: 1, dismissed: 0, task_id: null, comment: null, logged: 1, billable: 1 },
   ];
   const lists = [
     { id: 'l1', name: 'Acme Corp', color: '#3b82f6', icon_path: null, task_id: null, order: 0, archived: 0, billable: 1, created_at: at(8, 0) },
@@ -285,12 +287,23 @@ async function main() {
           await nav.getByRole('button', { name: label }).click();
         };
 
-        if (!ONLY_NOW && !ONLY_REVIEW && !ONLY_C8) {
+        if (!ONLY_NOW && !ONLY_REVIEW && !ONLY_C8 && !ONLY_C9) {
           await go('Waiting on you');
           await page.getByText('Fixture: Acme export fails on large files').first().waitFor({ timeout: 20_000 });
           await measure('agenda');
         }
 
+        if (ONLY_C9) {
+          // C9: Today on stubbed bridges and the fixture cards; only rows are selected, no button of a detail is pressed.
+          await go('Today');
+          await page.getByRole('group', { name: 'Meetings' }).waitFor({ timeout: 20_000 });
+          await measure('c9-today');
+          await page.getByRole('group', { name: 'Planned for today' }).getByRole('option').first().click();
+          await page.getByRole('button', { name: 'Move to This week' }).waitFor();
+          await measure('c9-today-plan');
+          await ctx.close();
+          continue;
+        }
         if (ONLY_C8) {
           // C8: stubbed bridges only; nothing is saved, moved or created (Settings is not saved, the new-list window is left with Cancel).
           await go('Settings');

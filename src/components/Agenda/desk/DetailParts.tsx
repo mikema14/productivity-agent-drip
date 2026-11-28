@@ -40,7 +40,7 @@ export function FocusTag({ cardId }: { cardId: number }) {
  * had last. While a focus or a break runs the button is disabled and says why; on the card that owns the focus it
  * shows the clock.
  */
-export function FocusButton({ card, actions }: { card: AgendaCard; actions: DetailActions }) {
+export function FocusButton({ card, actions }: { card: AgendaCard; actions: Pick<DetailActions, 'busy' | 'onFocus'> }) {
   const look = useFocusLook();
   if (look.cardId === card.id) {
     return <button type="button" className="ad-btn" disabled title="The timer is running on this card. Pause or finish it in Now."><FocusClock /></button>;

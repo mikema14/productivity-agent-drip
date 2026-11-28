@@ -1,0 +1,138 @@
+import type { AgendaCard, AgendaNow } from './agendaApi';
+import { buildGroups, flatItems } from './deskLogic';
+import type { CalendarProposal, ListItem, ListItemColumn, TaskList } from '../../../types';
+import { DAY_TARGET_MINUTES } from '../../Timer/TimerDayTimeline';
+import { carriedDays } from '../../DailyLog/reviewLogic';
+
+/**
+ * Pure logic of the Today view (C9): one list for the day, in three groups. Meetings (read only, from the calendar
+ * proposals of today), Waiting on you (the same cards in the same order as that view: client first, P23) and Planned
+ * for today (open plan items of the Today column). A plan item that a waiting card is joined to shows once, as the card.
+ */
+
+export interface MeetingRow { kind: 'meeting'; key: string; proposal: CalendarProposal }
+export interface CardRow { kind: 'card'; key: string; id: number; card: AgendaCard }
+export interface PlanRow {
+  kind: 'plan';
+  key: string;
+  item: ListItem;
+  listName: string | null;
+  /** The card this item came from (Later), when the Agenda still holds it. */
+  card: AgendaCard | null;
+  /** Workdays it has sat in Today (0 = entered today). */
+  carried: number;
+}
+export type TodayRow = MeetingRow | CardRow | PlanRow;
+
+export interface TodayGroup {
+  key: 'meetings' | 'waiting' | 'plan';
+  label: string;
+  rows: TodayRow[];
+}
+
+export interface TodayInput {
+  now: AgendaNow | null;
+  items: ListItem[];
+  lists: TaskList[];
+  proposals: CalendarProposal[];
+  /** Local date `YYYY-MM-DD`. */
+  today: string;
+}
+
+export const GROUP_LABEL: Record<TodayGroup['key'], string> = { meetings: 'Meetings', waiting: 'Waiting on you', plan: 'Planned for today' };
+
+export const keyOf = { card: (id: number) => `card:${id}`, plan: (id: string) => `plan:${id}`, meeting: (id: string) => `meeting:${id}` };
+
+/** Every card the Agenda holds, whatever its list (a deferred card is snoozed, so it is outside Waiting on you). */
+function allCards(now: AgendaNow | null): AgendaCard[] {
+  return now ? [...now.cards, ...now.info, ...now.to_log] : [];
+}
+
+/** The open items of the Today column, in plan order (the order Plan's column shows). */
+export function openTodayItems(items: ListItem[]): ListItem[] {
+  return items.filter(i => i.column === 'today' && !i.archived && !i.completed).sort((a, b) => a.order - b.order);
+}
+
+export function buildToday({ now, items, lists, proposals, today }: TodayInput): TodayGroup[] {
+  const meetings = proposals
+    .filter(p => p.dismissed === 0)
+    .sort((a, b) => a.start_at.localeCompare(b.start_at))
+    .map((p): MeetingRow => ({ kind: 'meeting', key: keyOf.meeting(p.id), proposal: p }));
+
+  // the very order of the Waiting on you view: Client, then Other (Running stays out)
+  const waitingCards = buildGroups(now, 'waiting').filter(g => g.key === 'client' || g.key === 'other').flatMap(g => flatItems([g]));
+  const waiting = waitingCards.flatMap((i): CardRow[] => (i.kind === 'card' ? [{ kind: 'card', key: keyOf.card(i.id), id: i.id, card: i.card }] : []));
+  const joined = new Set(waiting.map(r => r.card.plan?.item_id).filter((x): x is string => !!x));
+
+  const cards = allCards(now);
+  const listName = new Map(lists.map(l => [l.id, l.name] as const));
+  const plan = openTodayItems(items)
+    .filter(i => !joined.has(i.id)) // the card row stands for the item
+    .map((i): PlanRow => ({
+      kind: 'plan',
+      key: keyOf.plan(i.id),
+      item: i,
+      listName: listName.get(i.list_id) ?? null,
+      card: cards.find(c => c.plan?.item_id === i.id) ?? null,
+      carried: carriedDays(i.today_since, today),
+    }));
+
+  const groups: TodayGroup[] = [
+    { key: 'meetings', label: GROUP_LABEL.meetings, rows: meetings },
+    { key: 'waiting', label: GROUP_LABEL.waiting, rows: waiting },
+    { key: 'plan', label: GROUP_LABEL.plan, rows: plan },
+  ];
+  return groups.filter(g => g.rows.length > 0);
+}
+
+export const flatRows = (groups: TodayGroup[]): TodayRow[] => groups.flatMap(g => g.rows);
+
+/** The number in the sidebar and the list header: every row, once. */
+export const todayCount = (groups: TodayGroup[]): number => flatRows(groups).length;
+
+/** J / K over every row across the groups; a key that is not in the list starts at the first row. */
+export function stepToday(rows: TodayRow[], key: string | null, dir: 1 | -1): string | null {
+  if (rows.length === 0) return key;
+  const idx = key === null ? -1 : rows.findIndex(r => r.key === key);
+  if (idx < 0) return rows[0].key;
+  return rows[Math.min(rows.length - 1, Math.max(0, idx + dir))].key;
+}
+
+/** The selected key when it is still on screen, else the first row. */
+export function ensureToday(rows: TodayRow[], key: string | null): string | null {
+  return key !== null && rows.some(r => r.key === key) ? key : rows[0]?.key ?? null;
+}
+
+export interface Capacity {
+  meetingMinutes: number;
+  focusMinutes: number;
+  freeMinutes: number;
+}
+
+/** What is left of the day's focus target after today's meetings and the focus already done (never below 0). */
+export function capacityOf(proposals: CalendarProposal[], focusMinutes: number): Capacity {
+  const meetingMinutes = proposals.filter(p => p.dismissed === 0).reduce((n, p) => n + p.duration_minutes, 0);
+  return { meetingMinutes, focusMinutes, freeMinutes: Math.max(0, DAY_TARGET_MINUTES - meetingMinutes - focusMinutes) };
+}
+
+/** `3 h 10 m`, `45 m`, `2 h`. */
+export function hoursText(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h && m ? `${h} h ${m} m` : h ? `${h} h` : `${m} m`;
+}
+
+/** `3 h 10 m free of 6 h`. */
+export const capacityText = (c: Capacity): string => `${hoursText(c.freeMinutes)} free of ${hoursText(DAY_TARGET_MINUTES)}`;
+
+/** `09:30` from a calendar proposal's ISO start (local time). */
+export function clockOf(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** Where a plan item can go from Today: the two other columns, named as Plan names its card moves. */
+export const MOVE_TARGETS: ReadonlyArray<{ to: Exclude<ListItemColumn, 'today'>; label: string }> = [
+  { to: 'this_week', label: 'Move to This week' },
+  { to: 'backlog', label: 'Move to Backlog' },
+];

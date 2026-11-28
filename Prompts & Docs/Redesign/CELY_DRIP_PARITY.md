@@ -321,3 +321,14 @@ Jen vzhled, bez změny logiky a textů (`boardLogic.ts`, `listsStore.ts` beze zm
 - Settings: `Save` zapisuje stejných 13 klíčů ve stejném pořadí (test `Settings.test.tsx`).
 - Okna nového záznamu a šablon ve Review nemají Escape; zůstalo jak bylo (C12).
 - Snímky: `node e2e/screens.mjs --out cely-c8-after --schemes dark,light --only c8` (nové `--only c8`: Settings, tabule vše, tabule jeden seznam, okno nového seznamu; stubnuté mosty, nic se neukládá) → `e2e/screenshots/cely-c8-after/` (16 obrázků, kontrast 0 u všech). `npm run e2e:smoke` odloženo: běží Drip (`node --check e2e/smoke.mjs` prošlo).
+
+## C9 · Pohled Today (hotovo)
+
+Nový pohled `Today` v Agendě (položka panelu pod Running, s počtem). Jeden seznam na dnešek ve třech skupinách: `Meetings` (schůzky z kalendáře, jen ke čtení), `Waiting on you` (stejné karty ve stejném pořadí jako pohled Waiting on you, klient první, P23) a `Planned for today` (otevřené položky sloupce Today z `listsStore`). Hlavička: počet řádků a `3 h 20 m free of 6 h` (cíl dne z `DAY_TARGET_MINUTES` minus schůzky minus dnešní fokus; konstanta se neopisuje).
+
+- Soubory: `desk/todayLogic.ts` (čistá logika), `desk/useTodayData.ts` (čtení schůzek a fokusu dne, jeden načítač v panelu), `desk/TodayView.tsx`, `desk/PlanItemDetail.tsx` (detail položky a schůzky), úpravy `AgendaDesk`, `agendaStore` (`todayKey`), `deskLogic`, `useDeskActions` (`focusItem`, `moveItem`, `doneItem`), `focusLink` (`startPlanFocus`), `Layout/Sidebar`, `agendaTokens.css` (tečka `sq`).
+- Počty: každý řádek je v seznamu jednou. Položka plánu spojená s kartou: odložená karta (uspaná) je řádek položky se značkou `from card`; čekající karta s položkou je řádek karty, položka se nezobrazí podruhé. Číslo u položky panelu = počet řádků.
+- Schůzka: detail jen čte, jediné tlačítko `Open Review` (klávesa G R). Položka plánu: `Focus` (spojená s kartou přes kartu jako C2, jinak jen timer na jejím úkolu), `Done`, `Move to This week`, `Move to Backlog` (stejná volání `listsStore` jako tabule Plan, každý klik jeden `/api/click`).
+- J/K prochází všechny řádky napříč skupinami. Běžící fokus je vidět na řádku (`Focusing mm:ss`) u položky, jejíž úkol timer drží, a u karty, která fokus spustila.
+- Beze změny: `listsStore`, `logStore`, `timerStore`, `db.ts`, `electron/`. Nový pohled nic nezapisuje sám; kalendář se synchronizuje stejnou funkcí jako Review.
+- Snímky: `node e2e/screens.mjs --out cely-c9 --schemes dark,light --only c9` (nové `--only c9`: Today se schůzkou a s vybranou položkou plánu) → `e2e/screenshots/cely-c9/` (8 obrázků, kontrast 0 u všech).

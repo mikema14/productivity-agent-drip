@@ -1,5 +1,5 @@
 import type { AgendaCard, AgendaLogged, AgendaNow } from './agendaApi';
-import type { DeskView } from './agendaStore';
+import type { CardView, DeskView } from './agendaStore';
 
 /** Pure logic of the desk screen: which card is in which view and group, search, next/previous, wording. */
 
@@ -16,7 +16,7 @@ export interface DeskGroup {
 /** States that ask for Marek's own act (same list as the classic page). */
 const WAITING_STATES = ['new', 'waiting', 'stuck', 'approve_failed'];
 
-export const VIEW_LABEL: Record<DeskView, string> = { waiting: 'Waiting on you', running: 'Running', log: 'Log time', info: 'For info' };
+export const VIEW_LABEL: Record<DeskView, string> = { waiting: 'Waiting on you', running: 'Running', today: 'Today', log: 'Log time', info: 'For info' };
 
 const PLAN_WORD: Record<string, string> = { today: 'Today', this_week: 'This week', backlog: 'Backlog' };
 
@@ -37,7 +37,8 @@ export const titleOf = (x: { title?: string | null }): string => (x.title ?? '')
  */
 export const waitingCount = (now: AgendaNow | null): number => (now?.cards ?? []).filter(isWaiting).length;
 
-export function viewCounts(now: AgendaNow | null): Record<DeskView, number> {
+/** Today's number is not here: it also counts meetings and plan items (`todayLogic.todayCount`). */
+export function viewCounts(now: AgendaNow | null): Record<CardView, number> {
   const cards = now?.cards ?? [];
   return {
     waiting: waitingCount(now),
@@ -73,7 +74,7 @@ function matches(item: DeskItem, query: string): boolean {
 
 /** Groups of a view in the order /api/now returns the cards: Client, Other, Running (Waiting on you), one group (the rest). */
 export function buildGroups(now: AgendaNow | null, view: DeskView, query = ''): DeskGroup[] {
-  if (!now) return [];
+  if (!now || view === 'today') return []; // Today is built by `todayLogic.buildToday`
   const cards = now.cards;
   const group = (key: DeskGroup['key'], label: string, items: DeskItem[]): DeskGroup => ({ key, label, items: items.filter(i => matches(i, query)) });
   let groups: DeskGroup[];
@@ -126,7 +127,7 @@ export function ensureSelection(items: DeskItem[], id: number | null): number | 
   return id !== null && items.some(i => i.id === id) ? id : items[0]?.id ?? null;
 }
 
-export type DotKind = 'new' | 'run' | 'ask' | 'stuck' | 'draft' | 'done' | 'info';
+export type DotKind = 'new' | 'run' | 'ask' | 'stuck' | 'draft' | 'done' | 'info' | 'sq';
 
 export interface CardStatus {
   dot: DotKind;

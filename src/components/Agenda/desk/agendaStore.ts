@@ -30,7 +30,9 @@ export function keepSelection(prev: AgendaNow | null, next: AgendaNow, id: numbe
   return after?.id ?? next.cards[next.cards.length - 1].id;
 }
 
-export type DeskView = 'waiting' | 'running' | 'log' | 'info';
+export type DeskView = 'waiting' | 'running' | 'today' | 'log' | 'info';
+/** The views that list only Agenda cards (Today also lists meetings and plan items). */
+export type CardView = Exclude<DeskView, 'today'>;
 
 /** What the sidebar asks the Agenda to do (it lives outside the desk): consumed once by AgendaDesk (`view`, `feedback`, `rules`); AgendaView also switches to the desk for those and handles `classic`. */
 export type AgendaCommandKind = 'view' | 'feedback' | 'rules' | 'classic';
@@ -42,6 +44,9 @@ interface AgendaStoreState {
   view: DeskView;
   search: string;
   setView: (view: DeskView) => void;
+  /** Today (C9): the selected row by key (`card:<id>`, `plan:<item id>`, `meeting:<proposal id>`); a card row also selects that card, any other row selects no card. */
+  todayKey: string | null;
+  selectToday: (key: string | null) => void;
   setSearch: (search: string) => void;
   command: AgendaCommand | null;
   sendCommand: (kind: AgendaCommandKind) => void;
@@ -80,6 +85,8 @@ export const useAgendaStore = create<AgendaStoreState>((set, get) => {
     view: 'waiting',
     search: '',
     setView: view => set({ view }),
+    todayKey: null,
+    selectToday: key => set({ todayKey: key, selectedId: key && key.startsWith('card:') ? Number(key.slice(5)) : null }),
     setSearch: search => set({ search }),
     command: null,
     sendCommand: kind => set(s => ({ command: { kind, n: (s.command?.n ?? 0) + 1 } })),
