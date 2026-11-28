@@ -165,11 +165,75 @@ COLLECT_PROMPT = """You are the Drip v2 collector. Only call tools, never answer
 3. {M}chat_message_search with query "*", afterDateTime "{C}", limit 25, offset 0. If the result has a nextOffset, call it again with that offset (at most 5 more pages).
 4. {M}teams_list_chats with limit 25.
 5. {M}outlook_email_search with recipient "{ME}", query "NOT from:es@easy8.com", afterDateTime "{H}", limit 25, offset 0. If the result has a nextOffset, call it again with that offset (at most 2 more pages).
+5b. The same as step 5 with recipient "{ME_OLD}" (Marek's old address; at most 1 more page).
 6. {M}outlook_email_search with folderName "Sent Items", afterDateTime "{H}", limit 25.
 For every mail from step 2 whose summary has no "/issues/<number>" link, call {M}read_resource with its uri (at most 10).
 Then reply only DONE."""
-MAIL_ME = "Marek.Mikesz@easysoftware.com"
-MAIL_HOURS = 72  # mail that waits on Marek: the last 72 h (R46)
+# People write to marek.mikesz@easy8.com; the old address gets mostly automations (kontrola-4, 8a). Both are searched.
+MAIL_ME, MAIL_ME_OLD = "marek.mikesz@easy8.com", "marek.mikesz@easysoftware.com"
+MAIL_HOURS = int(os.environ.get("DRIP_AGENDA_MAIL_HOURS") or 72)  # mail that waits on Marek: the last 72 h (R46)
+MAIL_DETAIL_MAX = 10
+READ_PROMPT = """Call {M}read_resource once for each of these uris, nothing else, then reply only DONE.
+{U}"""
+
+
+def known_keys() -> set:
+    try:
+        conn = sqlite3.connect(f"file:{ITEMS_DB}?mode=ro", uri=True)
+        rows = conn.execute("SELECT key, merged_keys FROM agenda_items").fetchall()
+        conn.close()
+    except sqlite3.Error:
+        return set()
+    out = set()
+    for key, merged in rows:
+        out.add(key)
+        try:
+            out.update(json.loads(merged or "[]"))
+        except ValueError:
+            pass
+    return out
+
+
+def mail_details(messages: list, cap: Path) -> int:
+    """Search results don't say who is in To and who only in Cc (Valeri's VARS mail: Marek in Cc, a question to the
+    client). For new mail from a person, read the whole message (read only) and add to / cc / body. Returns how many."""
+    cfg = dv.load_config()
+    seen = known_keys()
+    todo = []
+    for m in messages:
+        ev = dv.mail_event(m, cfg)
+        if ev and not ev["automated"] and not ev["from_marek"] and ev["key"] not in seen and m.get("uri"):
+            todo.append(m)
+    todo = todo[:MAIL_DETAIL_MAX]
+    if not todo:
+        return 0
+    rd = cap / "read"
+    rd.mkdir(exist_ok=True)
+    settings = {"hooks": {"PostToolUse": [{"matcher": "mcp__.*", "hooks": [
+        {"type": "command", "command": f"python3 '{HOOK}'"}]}]}}
+    try:
+        subprocess.run([CLAUDE, "-p", READ_PROMPT.format(M=M365, U="\n".join(m["uri"] for m in todo)), "--model", "haiku",
+                        "--settings", json.dumps(settings), "--allowedTools", f"{M365}read_resource", "--tools", "",
+                        "--output-format", "json", "--no-session-persistence"],
+                       capture_output=True, text=True, timeout=120, cwd=str(HERE), env=env(DRIP_CAPTURE_DIR=rd))
+    except subprocess.TimeoutExpired:
+        pass
+    by_id = {m["id"]: m for m in todo}
+    n = 0
+    for f in sorted(rd.glob("*.json")):
+        try:
+            c = json.loads(f.read_text())
+        except ValueError:
+            continue
+        for o in json_pieces(c.get("response")):
+            if not isinstance(o, dict) or o.get("id") not in by_id:
+                continue
+            addr = lambda key: [str((r.get("emailAddress") or r).get("address") or "").lower()
+                                for r in (o.get(key) or []) if isinstance(r, dict)]
+            by_id[o["id"]].update(to=addr("toRecipients"), cc=addr("ccRecipients") + addr("bccRecipients"),
+                                  body=dv.strip_html((o.get("body") or {}).get("content") or o.get("bodyPreview") or "")[:3000])
+            n += 1
+    return n
 
 
 def collect() -> dict:
@@ -187,7 +251,7 @@ def collect() -> dict:
             {"type": "command", "command": f"python3 '{HOOK}'"}]}]}}
         tools = [f"{EASY8_MCP}easy8_issues_list", f"{M365}outlook_email_search", f"{M365}chat_message_search",
                  f"{M365}teams_list_chats", f"{M365}read_resource"]
-        prompt = COLLECT_PROMPT.format(E=EASY8_MCP, M=M365, C=cursor, ME=MAIL_ME,
+        prompt = COLLECT_PROMPT.format(E=EASY8_MCP, M=M365, C=cursor, ME=MAIL_ME, ME_OLD=MAIL_ME_OLD,
                                        H=iso(utcnow() - timedelta(hours=MAIL_HOURS)))
         # A good run takes ~20 s; a run that hangs (seen 28 Nov: no tool call in 10 min) is cut after 4 min
         # and tried once more, so new cards are at most ~8 min late instead of 25.
@@ -229,6 +293,8 @@ def collect() -> dict:
         mails = lambda cs: [o for c in cs for o in json_pieces(c.get("response"))
                             if isinstance(o, dict) and o.get("id") and "subject" in o]
         mail_messages, mail_sent = mails(inbox), mails(sent)
+        mail_messages = list({m["id"]: m for m in mail_messages}.values())  # both addresses can find one mail
+        mail_details(mail_messages, cap)
         for c in notif + by("read_resource"):
             blob = json.dumps(c.get("response"))
             if "reaction has been added" in blob.lower():

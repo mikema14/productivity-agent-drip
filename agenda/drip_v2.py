@@ -234,6 +234,7 @@ PROBLEM_RE = re.compile(
     r"needs a look|still open|\bHIGH\b|\bCRITICAL\b|\bFAIL(ED)?\b|\bnot green\b|"
     r"\b[1-9]\d* (new )?(blockers?|problems?|problem\(s\)|findings?|errors?)\b", re.I)
 OTHER_MAREKS = ("lochman", "rubik")
+MAREK_VOCATIVE = re.compile(r"\bmarku\b|@marek\b|\bhi marek\b|\bahoj marku\b", re.I)
 
 
 def asks(text: str) -> bool:
@@ -280,6 +281,12 @@ def classify(ev: dict, cfg: dict) -> tuple[str | None, str]:
     if ev["source"] == "mail":
         if ev.get("automated"):
             return None, ev["automated"]
+        # Marek only in Cc or on a list (kontrola-4: Valeri's VARS check-in asks the client): for info, unless the
+        # mail speaks to him by name ("Marku, ...").
+        if ev.get("to_marek") is False and not MAREK_VOCATIVE.search(text):
+            return "info", "mail, you are in copy"
+        if ev.get("to_marek") and ev.get("forwarded"):
+            return "card", "mail forwarded to you"
         return ("card", "mail from a person that asks you") if asks(f"{ev.get('title') or ''} {text}") \
             else ("info", "mail from a person")
     # teams
@@ -616,7 +623,7 @@ AUTO_DOMAIN = re.compile(r"(^|\.)(mail|email|e|em|news|newsletter|info|marketing
 AUTO_NAME = re.compile(r"\bbot\b|\balert\b|\(@|no-?reply|newsletter|notification", re.I)
 AUTO_SUBJECT = re.compile(r"^(accepted|declined|tentative|canceled|cancelled|updated invitation|invitation|"
                           r"notification|automatic reply|out of office|undeliverable|delivery status|přijato|odmítnuto|"
-                          r"automatická odpověď)\b|^\[test - would go to", re.I)
+                          r"automatická odpověď|you have been added to)\b|^\[test - would go to", re.I)
 AUTO_BODY = re.compile(r"unsubscribe|odhlásit|odhlášení|view (it )?in (your )?browser|you('|’)re receiving this|"
                        r"manage (your )?preferences", re.I)
 REPLY_PREFIX = re.compile(r"^\s*((re|fw|fwd|aw|wg|odp|tr|sv|vs)\s*(\[\d+\])?\s*:\s*)+", re.I)
@@ -633,7 +640,8 @@ def mail_event(m: dict, cfg: dict) -> dict | None:
     sender = (m.get("sender") or "").strip().lower()
     name = m.get("senderName") or ""
     subject = m.get("subject") or ""
-    text = " ".join(str(m.get("summary") or "").split())
+    # the whole body when the collector read the mail (to / cc / body), else the search summary
+    text = " ".join(str(m.get("body") or m.get("summary") or "").split())
     local, _, domain = sender.partition("@")
     from_marek = sender in MAREK_MAILS or sender.startswith("/o=")
     auto = None
@@ -653,7 +661,9 @@ def mail_event(m: dict, cfg: dict) -> dict | None:
             "at": parse_time(m.get("receivedDateTime") or m.get("sentDateTime")), "who": who, "text": text,
             "title": subject or "(bez předmětu)", "url": m.get("webLink"), "from_marek": from_marek,
             "automated": auto, "sender_domain": domain, "linked_issue_ids": linked, "drip_marker": False,
-            "mentions_marek": False}
+            "mentions_marek": False, "forwarded": bool(re.match(r"\s*(fw|fwd|wg|tr)\s*:", subject, re.I)),
+            # None = recipients unknown (only the search summary); True/False = Marek is / is not in To
+            "to_marek": (any(a in MAREK_MAILS for a in m["to"]) if isinstance(m.get("to"), list) else None)}
 
 
 def normalise(payload: dict, cfg: dict, users: dict | None = None) -> list[dict]:

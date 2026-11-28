@@ -43,6 +43,38 @@ class MailFilter(unittest.TestCase):
         self.assertEqual(d.classify(ev, CFG)[0], "info")
 
 
+class MailRecipients(unittest.TestCase):
+    """kontrola-4, 8a: people write to marek.mikesz@easy8.com; Marek only in Cc is not "asks you"."""
+
+    def test_copy_only_is_info_even_with_check(self):
+        m = mail(20, "valeri.moscovciuc@easy8.com", "VARS – krátký check-in k integraci", "Dobrý den, pane X, ...",
+                 "Valeri Moscovciuc")
+        m.update(to=["petr@vars.cz"], cc=["mike.stibor@easy8.com", "marek.mikesz@easy8.com"],
+                 body="Dobrý den, pane X, chtěl bych si ověřit, jak Vám to funguje. Navrhuji krátký check-in call?")
+        self.assertEqual(d.classify(d.mail_event(m, CFG), CFG), ("info", "mail, you are in copy"))
+
+    def test_copy_but_named_is_a_card(self):
+        m = mail(21, "jana@acme.cz", "Export", "x", "Jana")
+        m.update(to=["boss@acme.cz"], cc=["marek.mikesz@easy8.com"], body="Marku, můžeš prosím poslat export?")
+        self.assertEqual(d.classify(d.mail_event(m, CFG), CFG)[0], "card")
+
+    def test_forward_to_new_address_is_a_card(self):
+        m = mail(22, "daniel.zach@easysoftware.com", "Fw: Failed to send this reminder for Ionik Tech",
+                 "From: Alfred - AI Sales Agent <help@easysoftware.com>", "Daniel Zach")
+        m.update(to=["marek.mikesz@easy8.com"], cc=[], body="From: Alfred - AI Sales Agent. Failed to send the reminder.")
+        self.assertEqual(d.classify(d.mail_event(m, CFG), CFG), ("card", "mail forwarded to you"))
+
+    def test_teams_added_notice_is_noise(self):
+        m = mail(23, "slavek.lizner@easy8.com", "You have been added to a team in Microsoft Teams", "added you", "Slávek")
+        self.assertIsNone(d.classify(d.mail_event(m, CFG), CFG)[0])
+
+    def test_collector_searches_both_addresses(self):
+        import server
+        p = server.COLLECT_PROMPT.format(E="e", M="m", C="c", ME=server.MAIL_ME, ME_OLD=server.MAIL_ME_OLD, H="h")
+        self.assertIn('recipient "marek.mikesz@easy8.com"', p)
+        self.assertIn('recipient "marek.mikesz@easysoftware.com"', p)
+
+
 class MailIngestApprove(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
