@@ -116,6 +116,22 @@ class Launch(unittest.TestCase):
                          str(root / "Consulting/Internal/Drip Agenda test"))
         self.assertIsNone(server.dv.resolve_folder(fmap, ev, {"test_folder": "Consulting/Internal/missing"}))
 
+    def test_guard_refuses_every_http_write_form(self):
+        # F6 (kontrola-4): --request POST, -d@file and -T got through
+        import session_guard as g
+        refused = ["curl --request POST https://x", "curl --request=PUT https://x", "curl -d@body.json https://x",
+                   "curl -T file.txt https://x", "curl --data-binary @f https://x", "curl --data-urlencode a=b https://x",
+                   "curl --upload-file f https://x", "curl -F a=b https://x", "curl --form a=b https://x",
+                   "curl -sX POST https://x", "curl -XPOST https://x", "curl -sSd x=1 https://x",
+                   "curl --json '{}' https://x", "wget --post-data=x https://x", "wget --method=POST https://x",
+                   "http POST https://x a=b"]
+        allowed = ["curl -fsSL https://x", "curl -s https://x -o out.json", "curl -H 'Accept: x' https://x",
+                   "curl -I https://x", "wget https://x", "curl -sL https://x | jq ."]
+        for c in refused:
+            self.assertIsNotNone(g.decide("Bash", {"command": c}), c)
+        for c in allowed:
+            self.assertIsNone(g.decide("Bash", {"command": c}), c)
+
     def test_guard_refuses_sending_lets_reading_through(self):
         import session_guard as g
         allowed = ["mcp__claude_ai_Microsoft_365__outlook_email_search", "mcp__leexi__fetch_call_transcript",

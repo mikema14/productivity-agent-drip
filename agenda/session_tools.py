@@ -58,7 +58,14 @@ ALLOW_BACK = [
 # Shell commands a session may not run: (why, regex on the whole command).
 BASH_DENY = [
     ("zápis do Easy8 přes CLI", r"\beasy8\b[^|;&]*\b(create|update|delete|comment|post|upload|close|assign|log|time)\b"),
-    ("odeslání přes HTTP", r"\b(curl|wget|http|httpie)\b[^|;&]*(-X\s*(POST|PUT|PATCH|DELETE)|--data|\s-d\s|--form|\s-F\s|--json|--post)"),
+    # curl: a method other than GET (-X POST, -XPOST, -sX POST, --request POST, --request=POST), a body (-d, -d@file,
+    # --data*, --json), a form (-F, --form*) or an upload (-T, --upload-file); short flags are case-sensitive (-f is
+    # fail, -F is form). kontrola-4: --request POST, -d@file and -T got through.
+    ("odeslání přes HTTP", r"\bcurl\b[^|;&]*(?:(?-i:\s-[a-zA-Z]*X)\s*['\"]?(?:POST|PUT|PATCH|DELETE)|"
+                          r"--request[\s=]+['\"]?(?:POST|PUT|PATCH|DELETE)|--data|--json|--form|--upload-file|"
+                          r"(?-i:\s-[a-zA-Z]*[dFT]))"),
+    ("odeslání přes HTTP", r"\b(?:wget|http|httpie|xh)\b[^|;&]*(?:--post-data|--post-file|--body-data|--body-file|"
+                          r"--method[\s=]+['\"]?(?:POST|PUT|PATCH|DELETE)|(?-i:\s(?:POST|PUT|PATCH|DELETE)\b)|--form)"),
     ("Schválit a čas jsou jen Markovy kliky", r"drip_v2\.py['\"]?\s+(approve|time|ingest|init|lock)\b"),
     ("čas jde jen přes Review v Dripu", r"drip_log\.py|drip_plan\.py"),
     ("klíč a kód Dripu", r"\.server-key|DRIP_V2_SERVER_KEY|server\.py|session_guard\.py|session_tools\.py|Drip\.app"),

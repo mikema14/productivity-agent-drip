@@ -413,7 +413,7 @@ def session_tools(card: dict) -> dict:
     hook = {"worktree": {"bgIsolation": "none"}, "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
         {"type": "command", "command": f"'{sys.executable}' '{GUARD}'"}]}]}}
     return {"deny": deny, "own_deny": own_deny, "settings": json.dumps(hook),
-            "bash": [why for why, _ in session_tools_cfg.BASH_DENY],
+            "bash": list(dict.fromkeys(why for why, _ in session_tools_cfg.BASH_DENY)),
             "write_verbs": sorted(session_tools_cfg.STRONG_WRITE_VERBS) +
                            sorted(session_tools_cfg.WRITE_VERBS - session_tools_cfg.STRONG_WRITE_VERBS),
             "allow_back": list(session_tools_cfg.ALLOW_BACK)}
