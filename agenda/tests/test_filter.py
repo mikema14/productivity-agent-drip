@@ -43,6 +43,10 @@ class Filter(unittest.TestCase):
         evs = d.easy8_events(issue(d.TEST_TASK_PREFIX + " x", journals=[j]), self.cfg)
         self.assertEqual([e["from_marek"] for e in evs], [True])
 
+    def test_step_prompt_fills_text(self):
+        step = d.fill({"label": "oprava", "prompt": "Najdi příčinu a oprav: {text}"}, {"text": "401 since Thursday"})
+        self.assertEqual(step["prompt"], "Najdi příčinu a oprav: 401 since Thursday")
+
 
 if __name__ == "__main__":
     unittest.main()

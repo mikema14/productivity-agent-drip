@@ -323,7 +323,9 @@ def fill(step: dict | None, ev: dict) -> dict | None:
         if isinstance(out.get(k), str):
             for ph in ("url", "title", "who"):
                 out[k] = out[k].replace("{" + ph + "}", str(ev.get(ph) or ""))
-            out[k] = out[k].replace("{snippet}", snippet(ev.get("text") or "", 600))
+            # the step rules write {text} (28 Nov: it reached sessions as a literal "{text}")
+            for ph in ("{snippet}", "{text}"):
+                out[k] = out[k].replace(ph, snippet(ev.get("text") or "", 600))
     out.setdefault("minutes_hint", None)
     return out
 
