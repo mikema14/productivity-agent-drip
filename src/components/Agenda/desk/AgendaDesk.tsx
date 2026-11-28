@@ -6,6 +6,10 @@ import { useDeskKeys } from './useDeskKeys';
 import ViewsNav from './ViewsNav';
 import CardList from './CardList';
 import CardDetail from './CardDetail';
+import LaunchPanel from './LaunchPanel';
+import Toast from './Toast';
+import { newCardButtons } from './deskActions';
+import { useDeskActions } from './useDeskActions';
 
 interface Props {
   /** Switch to the classic page (the iframe). */
@@ -13,9 +17,9 @@ interface Props {
 }
 
 /**
- * The Agenda desk (variant B, the work desk), read-only in M2: views, grouped list, detail. Three panels while the
+ * The Agenda desk (variant B, the work desk): views, grouped list, detail, and (M3) the actions of a new card, Undo, the launch panel, the idea line and Refresh. Three panels while the
  * container is wider than 1000 px, one panel (list or detail with a back button) below. Data and polling come from
- * the Agenda store; this screen makes no write on its own (the store's one `open:drip` click aside).
+ * the Agenda store; every write goes through `useDeskActions` (one click line per action, key or mouse).
  */
 export default function AgendaDesk({ onClassic }: Props) {
   const now = useAgendaStore(s => s.now);
@@ -25,6 +29,7 @@ export default function AgendaDesk({ onClassic }: Props) {
   const selectedId = useAgendaStore(s => s.selectedId);
   const [pane, setPane] = useState<'list' | 'detail'>('list');
   const searchRef = useRef<HTMLInputElement>(null);
+  const ideaRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { void useAgendaStore.getState().connect(); }, []);
 
@@ -54,12 +59,36 @@ export default function AgendaDesk({ onClassic }: Props) {
     setPane('list');
   }, []);
 
+  // Undo brought a card back: show it again in Waiting on you, selected
+  const onUndone = useCallback((id: number) => {
+    const st = useAgendaStore.getState();
+    st.setView('waiting');
+    st.setSearch('');
+    st.select(id);
+  }, []);
+  const actions = useDeskActions(onUndone);
+
+  const item = findItem(now, selectedId);
+  const card = item?.kind === 'card' ? item.card : null;
+  const idle = card !== null && !actions.busyIds.includes(card.id);
+  const btn = newCardButtons(idle ? card : null);
+
   const paneRef = useRef(pane);
   paneRef.current = pane;
   useDeskKeys({
     next: () => move(1),
     prev: () => move(-1),
     search: () => { searchRef.current?.focus(); searchRef.current?.select(); },
+    refresh: () => { if (!useAgendaStore.getState().now?.server?.collecting) void actions.collect(); },
+    idea: () => ideaRef.current?.focus(),
+    card: {
+      run: btn.run && card ? () => void actions.openLaunch(card, false) : undefined,
+      other: btn.other && card ? () => void actions.openLaunch(card, true) : undefined,
+      seen: btn.seen && card ? () => void actions.act(card, 'seen') : undefined,
+      snooze: btn.snooze && card ? () => void actions.act(card, 'snooze') : undefined,
+      dismiss: btn.dismiss && card ? () => void actions.act(card, 'dismiss') : undefined,
+      feedback: card ? () => actions.openFeedback(card.id) : undefined,
+    },
     back: () => {
       if (paneRef.current !== 'detail') return false;
       setPane('list');
@@ -67,11 +96,15 @@ export default function AgendaDesk({ onClassic }: Props) {
     },
   });
 
-  const item = findItem(now, selectedId);
   return (
-    <div className="agenda-desk" data-testid="agenda-desk">
+    <div
+      className="agenda-desk"
+      data-testid="agenda-desk"
+      // a mouse click leaves no focus on a button (keys would stop); a keyboard press keeps it
+      onClick={e => { const b = (e.target as HTMLElement).closest('button'); if (b && e.detail > 0) b.blur(); }}
+    >
       <div className="ad-app" data-pane={pane}>
-        <ViewsNav now={now} view={view} error={error} onView={showView} onClassic={onClassic} />
+        <ViewsNav now={now} view={view} error={error} onView={showView} onClassic={onClassic} onRefresh={() => void actions.collect()} onFeedback={() => actions.openFeedback(null)} />
         <CardList
           ref={searchRef}
           view={view}
@@ -81,9 +114,40 @@ export default function AgendaDesk({ onClassic }: Props) {
           loaded={now !== null}
           onSelect={id => { useAgendaStore.getState().select(id); setPane('detail'); }}
           onSearch={text => useAgendaStore.getState().setSearch(text)}
+          ideaRef={ideaRef}
+          onIdea={actions.addIdea}
+          feedback={actions.feedback?.id === null ? { onSave: t => actions.sendFeedback(null, t), onClose: actions.closeFeedback } : null}
         />
-        <CardDetail item={item} view={view} now={now} onBack={() => setPane('list')} onPrev={() => move(-1)} onNext={() => move(1)} />
+        <CardDetail
+          item={item}
+          view={view}
+          now={now}
+          onBack={() => setPane('list')}
+          onPrev={() => move(-1)}
+          onNext={() => move(1)}
+          actions={{
+            busy: card ? actions.busyIds.includes(card.id) : false,
+            onRun: c => void actions.openLaunch(c, false),
+            onOther: c => void actions.openLaunch(c, true),
+            onAct: (c, kind) => void actions.act(c, kind),
+            onFeedback: c => actions.openFeedback(c.id),
+            feedbackOpenFor: actions.feedback?.id ?? null,
+            onFeedbackSave: (c, text) => actions.sendFeedback(c.id, text),
+            onFeedbackClose: actions.closeFeedback,
+          }}
+        />
       </div>
+      {actions.launch ? (
+        <LaunchPanel
+          key={actions.launch.card.id}
+          card={actions.launch.card}
+          preview={actions.launch.preview}
+          busy={actions.busyIds.includes(actions.launch.card.id)}
+          onClose={actions.closeLaunch}
+          onRun={(text, folder) => void actions.startRun(text, folder)}
+        />
+      ) : null}
+      <Toast toast={actions.toast} onUndo={id => void actions.undo(id)} />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { SOURCE_LABEL, SOURCE_LETTER, ageText, cardStatus, type DeskItem } from './deskLogic';
+import { SOURCE_LABEL, SOURCE_LETTER, ageText, cardStatus, titleOf, type DeskItem } from './deskLogic';
 
 interface Props {
   item: DeskItem;
@@ -7,7 +7,7 @@ interface Props {
   onSelect: (id: number) => void;
 }
 
-/** One dense row (B5–B8): state dot, title, age; below it source, task number, client, step or state. Read-only. */
+/** One dense row (B5–B8): state dot, title, age; below it source, task number, client, step or state.  */
 export default function CardRow({ item, selected, onSelect }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -19,7 +19,7 @@ export default function CardRow({ item, selected, onSelect }: Props) {
     return (
       <div ref={ref} role="option" aria-selected={selected} className="ad-row" onClick={() => onSelect(item.id)}>
         <span className="ad-st done" aria-hidden="true" />
-        <span className="t" title={l.title}>{l.title}</span>
+        <span className="t" title={titleOf(l)}>{titleOf(l)}</span>
         <span className="age">{ageText(l.at)}</span>
         <span className="s">
           <span className="ad-gr">Logged{l.minutes ? ` ${l.minutes} min` : ''}</span>
@@ -37,7 +37,7 @@ export default function CardRow({ item, selected, onSelect }: Props) {
   return (
     <div ref={ref} role="option" aria-selected={selected} className="ad-row" data-card-id={c.id} onClick={() => onSelect(item.id)}>
       <span className={`ad-st ${st.dot}`} aria-hidden="true" />
-      <span className="t" title={c.title}>{c.title}</span>
+      <span className="t" title={titleOf(c)}>{titleOf(c)}</span>
       <span className="age">{ageText(c.created_at)}</span>
       <span className="s">
         <span className={`ad-src ${c.source}`} title={SOURCE_LABEL[c.source]}>{SOURCE_LETTER[c.source]}</span>

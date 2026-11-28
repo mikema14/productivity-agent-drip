@@ -1,6 +1,8 @@
-import { forwardRef } from 'react';
+import { forwardRef, type RefObject } from 'react';
 import type { DeskView } from './agendaStore';
-import { VIEW_LABEL, flatItems, type DeskGroup } from './deskLogic';
+import { VIEW_LABEL, flatItems, headerCount, type DeskGroup } from './deskLogic';
+import IdeaLine from './IdeaLine';
+import FeedbackField from './FeedbackField';
 import CardRow from './CardRow';
 import Kbd from './Kbd';
 
@@ -12,6 +14,10 @@ interface Props {
   loaded: boolean;
   onSelect: (id: number) => void;
   onSearch: (text: string) => void;
+  ideaRef: RefObject<HTMLInputElement>;
+  onIdea: (text: string, to: 'now' | 'backlog') => Promise<boolean>;
+  /** The general feedback field (Feedback button), null = closed. */
+  feedback: { onSave: (text: string) => Promise<boolean>; onClose: () => void } | null;
 }
 
 const EMPTY: Record<DeskView, [string, string]> = {
@@ -22,13 +28,14 @@ const EMPTY: Record<DeskView, [string, string]> = {
 };
 
 /** Middle column (B4): header with search, then the grouped rows. */
-const CardList = forwardRef<HTMLInputElement, Props>(function CardList({ view, groups, selectedId, search, loaded, onSelect, onSearch }, searchRef) {
+const CardList = forwardRef<HTMLInputElement, Props>(function CardList({ view, groups, selectedId, search, loaded, onSelect, onSearch, ideaRef, onIdea, feedback }, searchRef) {
   const total = flatItems(groups).length;
+  const counted = headerCount(view, groups);
   return (
     <section className="ad-list" aria-label={VIEW_LABEL[view]}>
       <div className="ad-lhead">
         <h2>{VIEW_LABEL[view]}</h2>
-        <span className="c">{total}</span>
+        <span className="c">{counted}</span>
         <label className="ad-search">
           <input
             ref={searchRef}
@@ -47,6 +54,8 @@ const CardList = forwardRef<HTMLInputElement, Props>(function CardList({ view, g
           <Kbd>⌘K</Kbd>
         </label>
       </div>
+      <IdeaLine inputRef={ideaRef} onAdd={onIdea} />
+      {feedback ? <FeedbackField cardId={null} onSave={feedback.onSave} onClose={feedback.onClose} /> : null}
       <div className="ad-scroll" role="listbox" aria-label={`${VIEW_LABEL[view]} cards`}>
         {groups.map(g => (
           <div key={g.key} role="group" aria-label={g.label}>

@@ -1,0 +1,124 @@
+import { useEffect, useRef, useState } from 'react';
+import type { AgendaCard, LaunchPreview } from './agendaApi';
+import { LABEL } from './deskActions';
+import { SOURCE_LETTER, titleOf } from './deskLogic';
+import Kbd from './Kbd';
+
+interface Props {
+  card: AgendaCard;
+  preview: LaunchPreview;
+  busy: boolean;
+  onClose: () => void;
+  onRun: (text: string, folder: string) => void;
+}
+
+const list = (v: string[] | string | undefined): string => (Array.isArray(v) ? v.join('; ') : v ?? '');
+
+/**
+ * The launch panel (B14-B17): the whole prompt the session gets (editable), Drip's fixed rules, folder, tools. Enter in
+ * the prompt runs it (only with a folder), Shift+Enter is a new line, ⌘E jumps to the prompt, Esc closes. The text you
+ * type lives here, so a data refresh under it never overwrites it. A held key (auto-repeat) never runs anything.
+ */
+export default function LaunchPanel({ card, preview, busy, onClose, onRun }: Props) {
+  const [text, setText] = useState(preview.text);
+  const [folder, setFolder] = useState(preview.folder ?? '');
+  const promptRef = useRef<HTMLTextAreaElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const t = preview.tools ?? {};
+
+  useEffect(() => {
+    const el = promptRef.current;
+    if (el) { el.focus(); el.setSelectionRange(0, 0); el.scrollTop = 0; }
+  }, []);
+
+  const why = !folder ? 'Pick a project folder first' : !text.trim() ? 'The prompt is empty' : 'Runs in the background; the card moves to Running';
+  const ready = !!folder && !!text.trim();
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (!e.repeat) onClose();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'e') {
+      e.preventDefault();
+      promptRef.current?.focus();
+      return;
+    }
+    if (e.key === 'Tab') {
+      // focus stays inside the panel
+      const f = [...(rootRef.current?.querySelectorAll<HTMLElement>('textarea, select, button:not(:disabled), summary') ?? [])];
+      if (!f.length) return;
+      const i = f.indexOf(document.activeElement as HTMLElement);
+      const next = e.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : (i === f.length - 1 ? 0 : i + 1);
+      e.preventDefault();
+      f[next].focus();
+      return;
+    }
+    const target = e.target as HTMLElement;
+    if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (target === promptRef.current || target === rootRef.current)) {
+      e.preventDefault();
+      if (!e.repeat && !e.nativeEvent.isComposing) onRun(text, folder);
+    }
+  };
+
+  return (
+    <div className="ad-stage">
+      <div className="ad-scrim" onClick={onClose} aria-hidden="true" />
+      <div
+        ref={rootRef}
+        className="ad-pal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ad-pal-title"
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+      >
+        <div className="ad-palhead">
+          <div className="crumb">
+            <span className={`ad-src ${card.source}`}>{SOURCE_LETTER[card.source]}</span>
+            {card.task_id ? <span className="ad-id">{card.task_id}</span> : null}
+            <span>{titleOf(card)}</span>
+            {card.folder_label ? <span className={`ad-tag${card.client ? ' cl' : ''}`}>{card.folder_label}</span> : null}
+          </div>
+          <h2 id="ad-pal-title" className="big">Run step <span className="ad-step">{preview.label}</span></h2>
+        </div>
+        <div className="ad-palbody">
+          <div className="ad-palopts">
+            <div className="opt"><span className="k">Step</span><span className="v ad-id">{preview.label}{preview.alt ? ' (other step)' : ''}</span>
+              <span className="why">{preview.skill ? `Skill ${preview.skill}` : `No skill${preview.note ? ` (${preview.note})` : ''}; the session gets only the text`}
+                {preview.rule === 'agent' ? ` · suggested by the agent${preview.why ? `: ${preview.why}` : ''}` : preview.rule ? ` · rule ${preview.rule}${preview.why ? `: ${preview.why}` : ''}` : ''}</span></div>
+            <div className="opt">
+              <label className="k" htmlFor="ad-folder">Folder</label>
+              <select id="ad-folder" value={folder} onChange={e => setFolder(e.target.value)}>
+                <option value="">Pick a project folder…</option>
+                {preview.folders.map(f => <option key={f.path} value={f.path}>{f.label}</option>)}
+              </select>
+              {preview.folder ? <span className="why">found by Drip: {preview.folder_label}</span> : null}
+            </div>
+            <div className="opt"><span className="k">Tools</span><span className="v">The same as your own session in this folder.</span>
+              <span className="why">Only your Approve sends anything out.</span></div>
+            <details className="opt">
+              <summary className="k">Refused at once</summary>
+              <span className="why">
+                {(t.deny ?? []).map(g => `${g.label} (${g.tools.join(', ')})`).join('; ')}; every connector tool whose name sends or changes ({(t.verbs ?? []).slice(0, 14).join(', ')} …) or does not clearly only read{(t.allow_back ?? []).length ? `, except ${(t.allow_back ?? []).join(', ')}` : ''};
+                in the shell: {list(t.bash)}; no reading or searching: {list(t.files)}.
+              </span>
+            </details>
+          </div>
+          <div className="ad-palprompt">
+            <label className="k" htmlFor="ad-prompt"><span>Session prompt</span><span>you can edit it here <Kbd>⌘E</Kbd></span></label>
+            <textarea id="ad-prompt" ref={promptRef} value={text} onChange={e => setText(e.target.value)} spellCheck={false} />
+            <details className="rules"><summary className="k">Drip rules, always added after the prompt, unchanged</summary><pre>{preview.rules}</pre></details>
+          </div>
+        </div>
+        <div className="ad-palfoot">
+          <span className="hint">The card moves to Running.</span>
+          <span className="sp" />
+          <button type="button" className="ad-btn ghost" data-key="Esc" onClick={onClose}>{LABEL.cancel}</button>
+          <button type="button" className="ad-btn pri lg" data-key="↵" disabled={busy || !ready} title={busy ? 'Starting…' : why} onClick={() => onRun(text, folder)}>{LABEL.launch}</button>
+        </div>
+      </div>
+    </div>
+  );
+}

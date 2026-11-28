@@ -1,8 +1,22 @@
-import type { AgendaNow } from './agendaApi';
-import { SOURCE_LABEL, VIEW_LABEL, cardStatus, folderTail, type DeskItem } from './deskLogic';
+import type { AgendaCard, AgendaNow } from './agendaApi';
+import { SOURCE_LABEL, VIEW_LABEL, cardStatus, folderTail, titleOf, type DeskItem } from './deskLogic';
+import type { ActKind } from './deskActions';
+import FeedbackField from './FeedbackField';
 import type { DeskView } from './agendaStore';
 import { DetailDraft, DetailLogTime, DetailLogged, DetailNew, DetailQuestion, DetailRunning, DetailStuck, Message, PropsColumn } from './DetailParts';
 import Kbd from './Kbd';
+
+export interface DetailActions {
+  busy: boolean;
+  onRun: (c: AgendaCard) => void;
+  onOther: (c: AgendaCard) => void;
+  onAct: (c: AgendaCard, kind: ActKind) => void;
+  onFeedback: (c: AgendaCard) => void;
+  /** Card id whose feedback field is open (null = none or the general one). */
+  feedbackOpenFor: number | null;
+  onFeedbackSave: (c: AgendaCard, text: string) => Promise<boolean>;
+  onFeedbackClose: () => void;
+}
 
 interface CardDetailProps {
   item: DeskItem | null;
@@ -11,10 +25,11 @@ interface CardDetailProps {
   onBack: () => void;
   onPrev: () => void;
   onNext: () => void;
+  actions: DetailActions;
 }
 
-/** Right panel (B9–B12, read-only in M2): head with J / K, title, status, message and the part for the card's state. */
-export default function CardDetail({ item, view, now, onBack, onPrev, onNext }: CardDetailProps) {
+/** Right panel (B9–B12): head with J / K, title, status, message and the part for the card's state (a new card has its buttons, M3). */
+export default function CardDetail({ item, view, now, onBack, onPrev, onNext, actions }: CardDetailProps) {
   const back = (
     <button type="button" className="ad-back" onClick={onBack}>‹ {VIEW_LABEL[view]}</button>
   );
@@ -24,8 +39,8 @@ export default function CardDetail({ item, view, now, onBack, onPrev, onNext }: 
 
   const nav = (
     <span className="nav">
-      <button type="button" className="ad-btn ghost" aria-label="Previous card" onClick={onPrev}><Kbd>K</Kbd></button>
-      <button type="button" className="ad-btn ghost" aria-label="Next card" onClick={onNext}><Kbd>J</Kbd></button>
+      <button type="button" className="ad-btn ghost" aria-label="Previous card" title="Previous card (K or ↑)" onClick={onPrev}><span aria-hidden="true">↑</span> <Kbd>K</Kbd></button>
+      <button type="button" className="ad-btn ghost" aria-label="Next card" title="Next card (J or ↓)" onClick={onNext}><span aria-hidden="true">↓</span> <Kbd>J</Kbd></button>
     </span>
   );
 
@@ -36,7 +51,7 @@ export default function CardDetail({ item, view, now, onBack, onPrev, onNext }: 
         {back}
         <div className="ad-dhead"><b>{SOURCE_LABEL[l.source as keyof typeof SOURCE_LABEL] ?? l.source}</b>{nav}</div>
         <div className="ad-dbody" style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}>
-          <div className="ad-main"><h3 className="ad-h">{l.title}</h3><DetailLogged logged={l} /></div>
+          <div className="ad-main"><h3 className="ad-h">{titleOf(l)}</h3><DetailLogged logged={l} /></div>
         </div>
       </section>
     );
@@ -56,17 +71,22 @@ export default function CardDetail({ item, view, now, onBack, onPrev, onNext }: 
       <div className="ad-dbody">
         <div className="ad-main">
           <h3 className="ad-h">
-            {c.url ? <a href={c.url} target="_blank" rel="noopener noreferrer">{c.title}</a> : c.title}
+            {c.url ? <a href={c.url} target="_blank" rel="noopener noreferrer">{titleOf(c)}</a> : titleOf(c)}
             {c.is_test ? <> <span className="ad-tag">Test</span></> : null}
           </h3>
           <div className="ad-status"><span className={`ad-st ${st.dot}`} aria-hidden="true" />{st.label}</div>
           <Message card={c} />
           {inLog ? <DetailLogTime card={c} /> : null}
-          {!inLog && c.state === 'new' ? <DetailNew card={c} /> : null}
+          {!inLog && c.state === 'new' ? <DetailNew card={c} actions={actions} /> : null}
           {!inLog && (c.state === 'running' || c.state === 'approving') ? <DetailRunning card={c} /> : null}
           {!inLog && c.state === 'waiting' && !c.draft ? <DetailQuestion card={c} /> : null}
           {!inLog && (c.state === 'stuck' || c.state === 'approve_failed') ? <DetailStuck card={c} /> : null}
           {c.draft ? <DetailDraft card={c} /> : null}
+          {actions.feedbackOpenFor === c.id ? (
+            <FeedbackField key={c.id} cardId={c.id} onSave={t => actions.onFeedbackSave(c, t)} onClose={actions.onFeedbackClose} />
+          ) : (
+            <div className="ad-acts"><button type="button" className="ad-btn ghost" data-key="F" onClick={() => actions.onFeedback(c)}>Feedback on the card</button></div>
+          )}
         </div>
         <PropsColumn card={c} folder={folderTail(c.folder)} />
       </div>

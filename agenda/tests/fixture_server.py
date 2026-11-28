@@ -30,6 +30,10 @@ DATA_FILE = Path(os.environ.get("DRIP_FIXTURE_DATA", HERE / "fixtures" / "fixtur
 POSTS_LOG = Path(os.environ.get("DRIP_FIXTURE_POSTS_LOG", HERE / "posts.log"))
 ACT_ACTIONS = ("dismiss", "snooze", "retry", "notime", "done", "promote", "seen", "restore")
 log_lock = threading.Lock()
+# Stateful answers (M3): act/start change what /api/now returns until the server restarts, so Undo can be tried.
+# card id -> new state ("dismissed" / "snoozed" hide the card, "running" shows it under Running).
+OVERRIDES = {}
+OVERRIDE_FOR = {"dismiss": "dismissed", "seen": "dismissed", "snooze": "snoozed"}
 
 FIXED_RULES = (
     "Drip rules (always added):\n"
@@ -65,7 +69,15 @@ def fresh_card(c, now):
 
 def now_payload():
     data, now = load(), utcnow()
-    cards = [fresh_card(c, now) for c in data["cards"]]
+    cards = []
+    for c in data["cards"]:
+        c = fresh_card(c, now)
+        st = OVERRIDES.get(c["id"])
+        if st in ("dismissed", "snoozed"):
+            continue
+        if st:
+            c["state"] = st
+        cards.append(c)
     cards.sort(key=lambda c: (not c["client"], -c["urgency"], c["created_at"]))
     info = [fresh_card(c, now) for c in data["info"]]
     to_log = [fresh_card(c, now) for c in data["to_log"]]
@@ -188,6 +200,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(preview_payload(item, bool(body.get("alt"))))
         if path == "/api/act" and body.get("action") not in ACT_ACTIONS:
             return self._json({"ok": False, "error": "unknown action"}, 400)
+        if path == "/api/act":
+            action = body["action"]
+            if action in OVERRIDE_FOR:
+                OVERRIDES[item] = OVERRIDE_FOR[action]
+            elif action == "restore":
+                OVERRIDES.pop(item, None)
+        if path == "/api/start" and not body.get("reply"):
+            OVERRIDES[item] = "running"
         if path == "/api/approve" and not re.fullmatch(r"[0-9a-f]{64}", str(body.get("hash") or "")):
             return self._json({"ok": False, "error": "draft fingerprint missing"}, 400)
         if path == "/api/draft":

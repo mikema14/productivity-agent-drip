@@ -1,7 +1,9 @@
 import type { AgendaCard, AgendaLogged } from './agendaApi';
-import { SOURCE_LABEL, SOURCE_LETTER, ageText, lastTimeText, messageText } from './deskLogic';
+import { SOURCE_LABEL, SOURCE_LETTER, ageText, lastTimeText, messageText, sessionText } from './deskLogic';
+import { ACT, LABEL, newCardButtons } from './deskActions';
+import type { DetailActions } from './CardDetail';
 
-/** Read-only parts of the detail (M2): the message, the suggested step, the session, the draft, the problem. No buttons yet. */
+/** Parts of the detail: the message, the suggested step (with the new card's buttons, M3), the session, the draft, the problem. */
 
 export function Message({ card }: { card: AgendaCard }) {
   const text = messageText(card);
@@ -18,16 +20,20 @@ export function Message({ card }: { card: AgendaCard }) {
   );
 }
 
-export function DetailNew({ card }: { card: AgendaCard }) {
+export function DetailNew({ card, actions }: { card: AgendaCard; actions: DetailActions }) {
   const step = card.suggested_step;
-  if (card.step_source === 'pending') {
-    return <div className="ad-box"><span className="lbl">Suggested step</span><span>The agent is suggesting a step…</span></div>;
-  }
-  if (!step) {
-    return <div className="ad-box"><span className="lbl">Suggested step</span><span>No sure step. Write your own.</span></div>;
-  }
-  const seen = step.agent_step === 'nothing, seen';
-  return (
+  const b = newCardButtons(card);
+  const off = actions.busy;
+  const pending = card.step_source === 'pending';
+  const seen = step?.agent_step === 'nothing, seen';
+  const seenBtn = (main: boolean) => (
+    <button type="button" className={`ad-btn${main ? ' pri' : ' ghost'}`} data-key="E" disabled={off} title="The card disappears with no work" onClick={() => actions.onAct(card, 'seen')}>{ACT.seen.label}</button>
+  );
+  const box = pending ? (
+    <div className="ad-box"><span className="lbl">Suggested step</span><span>The agent is suggesting a step…</span></div>
+  ) : !step ? (
+    <div className="ad-box"><span className="lbl">Suggested step</span><span>No sure step. Write your own.</span></div>
+  ) : (
     <div className="ad-box">
       <span className="lbl">{seen ? 'The agent says' : 'Suggested step'}</span>
       <span className="nm">{step.label}</span>
@@ -36,13 +42,28 @@ export function DetailNew({ card }: { card: AgendaCard }) {
       {card.alt_step ? <span className="why">Other step: {card.alt_step.label}</span> : null}
     </div>
   );
+  return (
+    <>
+      {box}
+      <div className="ad-acts">
+        {b.run ? <button type="button" className="ad-btn pri lg" data-key="↵" disabled={off} onClick={() => actions.onRun(card)}>{LABEL.run}</button> : null}
+        {b.seenIsMain ? seenBtn(true) : null}
+        {b.other ? <button type="button" className="ad-btn lg" data-key="S" disabled={off} onClick={() => actions.onOther(card)}>{LABEL.other}</button> : null}
+      </div>
+      <div className="ad-acts sec">
+        {b.seen && !b.seenIsMain ? seenBtn(false) : null}
+        {b.snooze ? <button type="button" className="ad-btn ghost" data-key="H" disabled={off} onClick={() => actions.onAct(card, 'snooze')}>{ACT.snooze.label}</button> : null}
+        {b.dismiss ? <button type="button" className="ad-btn ghost" data-key="⌫" disabled={off} onClick={() => actions.onAct(card, 'dismiss')}>{ACT.dismiss.label}</button> : null}
+      </div>
+    </>
+  );
 }
 
 export function DetailRunning({ card }: { card: AgendaCard }) {
   const s = card.session;
   const text = card.state === 'approving'
     ? (card.source === 'mail' ? 'Creating a draft in Outlook…' : 'Posting to Easy8…')
-    : `Session ${s ? s.label : 'starting'}${s?.name ? ` · ${s.name}` : ''}`;
+    : sessionText(s);
   return <div className="ad-note or" style={{ color: 'var(--b-fg)' }}>{text}</div>;
 }
 

@@ -15,10 +15,12 @@ interface Props {
   error: string | null;
   onView: (view: DeskView) => void;
   onClassic: () => void;
+  onRefresh: () => void;
+  onFeedback: () => void;
 }
 
 /** Left column (B2, B3): the views with counts, freshness of the three sources, the week's suggestions, Classic. */
-export default function ViewsNav({ now, view, error, onView, onClassic }: Props) {
+export default function ViewsNav({ now, view, error, onView, onClassic, onRefresh, onFeedback }: Props) {
   const counts = viewCounts(now);
   const srv = now?.server;
   const sc = (now?.scores ?? {}) as { good?: number; total?: number };
@@ -41,10 +43,13 @@ export default function ViewsNav({ now, view, error, onView, onClassic }: Props)
             {s === 'easy8' ? 'Easy8' : s === 'teams' ? 'Teams' : 'Mail'} {agoText(now?.sources?.[s]?.fetched_at)}
           </div>
         ))}
-        {srv?.collecting && <div>Loading…</div>}
         {sc.total ? <div>Suggestions this week: {sc.good ?? 0} of {sc.total}</div> : null}
         {problems && <div className="ad-foot-line">{problems}</div>}
         {error && <div className="ad-foot-line" role="alert" style={{ color: 'var(--b-red)' }}>{error}</div>}
+      </div>
+      <div className="ad-row-btns">
+        <button type="button" className="ad-btn" data-key="⌘R" disabled={!!srv?.collecting} onClick={onRefresh} title="Read Easy8, Teams and mail again">{srv?.collecting ? 'Loading…' : 'Refresh'}</button>
+        <button type="button" className="ad-btn ghost" onClick={onFeedback} title="Feedback on Drip v2">Feedback</button>
       </div>
       <button type="button" className="ad-btn ghost" onClick={onClassic} title="Back to the classic Agenda page">Classic</button>
     </aside>

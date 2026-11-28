@@ -84,6 +84,18 @@ class FixtureServer(unittest.TestCase):
         self.get("/api/now"); self.get("/api/rules")
         self.assertEqual(len(self.lines()), n + 4)                       # GET writes nothing
 
+    def test_act_and_restore_are_stateful(self):
+        fs.OVERRIDES.clear()
+        ids = lambda: [c["id"] for c in self.get("/api/now")["cards"]]
+        before = ids()
+        self.post("/api/act", {"id": 9001, "action": "dismiss"})
+        self.assertNotIn(9001, ids())
+        self.post("/api/act", {"id": 9001, "action": "restore"})
+        self.assertEqual(ids(), before)  # back in its place
+        self.post("/api/start", {"id": 9001, "text": "t", "folder": "/f", "label": "l", "alt": False})
+        self.assertEqual([c["state"] for c in self.get("/api/now")["cards"] if c["id"] == 9001], ["running"])
+        fs.OVERRIDES.clear()
+
     def test_refuses_real_port(self):
         old = fs.PORT
         fs.PORT = 8766
