@@ -267,8 +267,10 @@ function previewHtml(id) {
     <span class="lbl">Pravidla Dripu, přidají se za zadání vždy a beze změny</span><pre>${esc(p.rules)}</pre>
     <div class="kv">Složka: ${folder}</div>
     <div class="kv">Skill: ${skill}${rule}</div>
-    <div class="kv">Smí: ${(t.allow || []).map(g => `<b>${esc(g.label)}</b> (${esc(g.tools.join(', '))})`).join('; ')}</div>
-    <div class="kv">Nesmí: ${esc((t.deny || []).join(', '))}; cokoli dalšího session rovnou odmítne. Ven jde jen tvoje Schválit.</div>
+    <div class="kv">Nástroje: <b>stejné jako tvoje session v této složce</b> (tvoje nastavení, skilly, Easy8, Outlook, Teams, Leexi, n8n, zápis souborů v projektu).</div>
+    <div class="kv">Odmítne se hned, nic nečeká na schválení: ${(t.deny || []).map(g => `<b>${esc(g.label)}</b> (${esc(g.tools.join(', '))})`).join('; ')};
+      každý nástroj konektoru, který v názvu odesílá nebo mění (${esc((t.verbs || []).slice(0, 14).join(', '))} …) nebo jen nečte${(t.allow_back || []).length ? ', kromě ' + esc(t.allow_back.join(', ')) : ''};
+      v příkazové řádce: ${esc((t.bash || []).join('; '))}. Ven jde jen tvoje Schválit.</div>
     <div class="actions"><button class="primary" id="pvgo-${id}" ${busy || !ready ? 'disabled' : ''} title="${ready ? '' : 'Nejdřív vyber složku projektu'}" onclick="launch(${id})">${busy ? 'Spouštím…' : 'Spustit'}</button>
       <button class="ghost" onclick="closePreview(${id})">Zrušit</button></div></div>`;
 }

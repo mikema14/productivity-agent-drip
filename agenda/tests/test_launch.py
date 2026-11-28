@@ -46,9 +46,9 @@ class Launch(unittest.TestCase):
         self.assertIn("Pravidla Dripu", p["rules"])
         self.assertEqual(p["folder_label"], "Consulting/Internal/Hubspot sync")
         self.assertEqual((p["skill"], p["rule"]), ("/second-opinion", "R3"))
-        labels = [g["label"] for g in p["tools"]["allow"]]
-        self.assertIn("Leexi (čtení)", labels)
-        self.assertIn("Easy8 zápis", p["tools"]["deny"])
+        denied = [t for g in p["tools"]["deny"] for t in g["tools"]]
+        self.assertIn("easy8_issues_comments_create", denied)
+        self.assertIn("send", p["tools"]["verbs"])
 
     def test_edited_text_reaches_the_session_unchanged(self):
         c = card(folder=HUBSPOT)
@@ -58,13 +58,13 @@ class Launch(unittest.TestCase):
         args, cwd = bg[0]
         self.assertEqual(args[-1], text + "\n\n" + server.fixed_rules(c))
         self.assertEqual(cwd, HUBSPOT)
-        allowed = args[args.index("--allowedTools") + 1:args.index("--disallowedTools")]
+        # Marek's own setup (R47a): his permission mode, no allow-list, sending tools refused, the guard hook on
+        self.assertEqual(args[args.index("--permission-mode") + 1], "bypassPermissions")
+        self.assertNotIn("--allowedTools", args)
         denied = args[args.index("--disallowedTools") + 1:args.index("--")]
-        self.assertIn("mcp__leexi__query_calls", allowed)
-        self.assertIn("mcp__claude_ai_Microsoft_365__outlook_email_search", allowed)
-        self.assertNotIn("mcp__claude_ai_Microsoft_365__outlook_create_reply_draft", allowed)
         self.assertIn("mcp__claude_ai_Easy8_MCP__easy8_issues_comments_create", denied)
         self.assertIn("mcp__claude_ai_Microsoft_365__outlook_create_draft", denied)
+        self.assertIn("session_guard.py", args[args.index("--settings") + 1])
 
     def test_no_folder_no_start_and_work_root_never(self):
         out, bg = self.start(card(), text="x")
@@ -89,14 +89,33 @@ class Launch(unittest.TestCase):
         out, bg = self.start(card(title="#704237 TEST Drip Agenda – smazat: x"), text="x")
         self.assertEqual(bg[0][1], str(server.WORK / "Drip"))
 
-    def test_mail_card_reads_only_mail(self):
-        c = card(source="mail", folder=HUBSPOT, mail_id="AAMk")
-        out, bg = self.start(c, text="x")
-        args = bg[0][0]
-        allowed = args[args.index("--allowedTools") + 1:args.index("--disallowedTools")]
-        mcp = [t for t in allowed if t.startswith("mcp__")]
-        self.assertEqual(sorted(mcp), ["mcp__claude_ai_Microsoft_365__outlook_email_search",
-                                       "mcp__claude_ai_Microsoft_365__read_resource"])
+    def test_guard_refuses_sending_lets_reading_through(self):
+        import session_guard as g
+        allowed = ["mcp__claude_ai_Microsoft_365__outlook_email_search", "mcp__leexi__fetch_call_transcript",
+                   "mcp__claude_ai_Easy8_MCP__easy8_issues_get", "mcp__claude_ai_n8n__search_workflow_executions",
+                   "mcp__claude_ai_Microsoft_365__read_resource", "mcp__claude_ai_Microsoft_365__get_me"]
+        refused = ["mcp__claude_ai_Easy8_MCP__easy8_issues_comments_create", "mcp__claude_ai_Easy8_MCP__easy8_issues_update",
+                   "mcp__claude_ai_Easy8_MCP__easy8_time_entries_create", "mcp__claude_ai_Microsoft_365__outlook_create_draft",
+                   "mcp__claude_ai_Microsoft_365__teams_send_message",  # a sending tool nobody listed
+                   "mcp__claude_ai_n8n__update_workflow", "mcp__claude_ai_n8n__publish_workflow",
+                   "mcp__claude_ai_n8n__execute_workflow", "mcp__claude_ai_Slack__slack_post_message",
+                   "mcp__montis-icu__coach_cockpit"]  # no reading verb: refused unless allowed back
+        for t in allowed:
+            self.assertIsNone(g.decide(t, {}), t)
+        for t in refused:
+            self.assertIsNotNone(g.decide(t, {}), t)
+        bash_ok = ["easy8 issue show -id 1 -include journals -json", "ls -la", "git status",
+                   f"python3 '{server.DRIP_V2}' draft --db '{server.ITEMS_DB}' --item 4 --text-file '/x/card-4.md'"]
+        bash_no = ["easy8 issue update -id 1 -notes hi", "easy8 issue comment -id 1 hi",
+                   "curl -X POST https://es.easy8.com/issues/1.json -d @x", f"python3 '{server.DRIP_V2}' approve --item 4",
+                   "cat ~/Library/Application\\ Support/drip/agenda/.server-key", "sqlite3 productivity.db 'delete from x'",
+                   "osascript -e 'tell app \"Mail\" to send'", "git push origin main"]
+        for c in bash_ok:
+            self.assertIsNone(g.decide("Bash", {"command": c}), c)
+        for c in bash_no:
+            self.assertIsNotNone(g.decide("Bash", {"command": c}), c)
+        self.assertIsNotNone(g.decide("Edit", {"file_path": str(server.HERE / "drip_v2.py")}))
+        self.assertIsNone(g.decide("Write", {"file_path": str(server.WORK / "Drip/notes.md")}))
 
     def test_step_rules_list(self):
         r = server.step_rules()

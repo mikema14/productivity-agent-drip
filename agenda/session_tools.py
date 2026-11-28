@@ -1,122 +1,68 @@
-"""Tools a session started from the Agenda may use (R47): the one place for them.
+"""What a session started from the Agenda may not do (R47a): the one place for it, shown in the launch preview.
 
-The launch preview shows exactly these lists; server.py builds --allowedTools / --disallowedTools from them.
-Read only: anything not allowed here is refused outright (permission mode dontAsk), and DENY also wins over a
-skill's own allowed-tools. Only Schválit writes outside Drip. Prefixes: {E} Easy8 MCP, {M} Microsoft 365,
-{L} Leexi, {N} n8n (claude.ai connectors and Marek's Leexi server; names from `claude mcp list`, 28 Nov).
+A session from the Agenda has the same tools, skills, connectors and settings as a session Marek starts himself
+in that folder (his settings, permission mode bypassPermissions, his CLAUDE.md files, skills, Easy8, Outlook,
+Teams, Leexi, n8n, writing files in the project folder). The one difference: nothing goes to people or outside
+on its own (Easy8 comment or task change, mail, Teams message, time entry, change to an n8n workflow). It
+prepares a draft for Schválit on the card, or asks in the chat.
+
+Enforced twice: DENY goes to --disallowedTools, and session_guard.py (a PreToolUse hook) refuses
+  - any connector tool (mcp__…) whose name has a sending or changing verb (WRITE_VERBS), or no reading verb
+    at all, unless it is in ALLOW_BACK; this also catches sending tools nobody listed;
+  - shell commands in BASH_DENY (Easy8 CLI writes, HTTP writes, Drip's approve/time, its key and database).
+Nothing waits for a permission prompt: allowed tools run, refused ones fail at once with the reason.
 Kept as a .py file because Drip packages only *.py, index.html and config.default.json from agenda/.
 """
 
-READ = {
-    "Soubory (čtení)": [
-        "Read",
-        "Grep",
-        "Glob"
-    ],
-    "Skilly, které jen čtou a připravují": [
-        "Skill"
-    ],
-    "Easy8 (čtení)": [
-        "{E}easy8_issues_get",
-        "{E}easy8_issues_list",
-        "{E}easy8_issue_attachments_read",
-        "{E}easy8_projects_get",
-        "{E}easy8_users_search"
-    ],
-    "Outlook pošta (čtení)": [
-        "{M}outlook_email_search",
-        "{M}read_resource"
-    ],
-    "Outlook kalendář a lidé (čtení)": [
-        "{M}outlook_calendar_search",
-        "{M}search_people",
-        "{M}get_me"
-    ],
-    "Teams (čtení)": [
-        "{M}chat_message_search",
-        "{M}teams_list_chats",
-        "{M}teams_list_teams",
-        "{M}teams_list_channels",
-        "{M}teams_list_channel_messages"
-    ],
-    "Leexi (čtení)": [
-        "{L}query_calls",
-        "{L}fetch_call_details",
-        "{L}fetch_call_transcript",
-        "{L}query_tasks",
-        "{L}query_resources",
-        "{L}fetch_resource_details"
-    ],
-    "n8n (čtení)": [
-        "{N}search_workflows",
-        "{N}get_workflow_details",
-        "{N}search_workflow_executions",
-        "{N}get_workflow_execution",
-        "{N}get_workflow_history",
-        "{N}get_workflow_version",
-        "{N}search_projects",
-        "{N}search_folders"
-    ]
+# Named sending tools (claude.ai connectors; names from `claude mcp list` / the tools, 28 Nov).
+DENY = {
+    "Easy8: komentář, změna úkolu, čas": [
+        "mcp__claude_ai_Easy8_MCP__easy8_issues_comments_create", "mcp__claude_ai_Easy8_MCP__easy8_issues_update",
+        "mcp__claude_ai_Easy8_MCP__easy8_issues_create", "mcp__claude_ai_Easy8_MCP__easy8_time_entries_create",
+        "mcp__claude_ai_Easy8_MCP__easy8_time_entries_update"],
+    "Outlook: odeslání a koncepty mimo Schválit": [
+        "mcp__claude_ai_Microsoft_365__outlook_create_draft", "mcp__claude_ai_Microsoft_365__outlook_create_reply_draft",
+        "mcp__claude_ai_Microsoft_365__outlook_create_reply_all_draft", "mcp__claude_ai_Microsoft_365__outlook_update_draft",
+        "mcp__claude_ai_Microsoft_365__outlook_send_draft", "mcp__claude_ai_Microsoft_365__outlook_create_event",
+        "mcp__claude_ai_Microsoft_365__outlook_update_event"],
+    "n8n: změna, publikace, spuštění": [
+        "mcp__claude_ai_n8n__update_workflow", "mcp__claude_ai_n8n__publish_workflow",
+        "mcp__claude_ai_n8n__execute_workflow", "mcp__claude_ai_n8n__create_workflow_from_code",
+        "mcp__n8n-vars__update_workflow", "mcp__n8n-vars__publish_workflow", "mcp__n8n-vars__execute_workflow"],
 }
 
-MAIL_CARD = [
-    "Soubory (čtení)",
-    "Outlook pošta (čtení)"
+# Tokens of a connector tool's name (split on _ and -) that mean it sends or changes something.
+WRITE_VERBS = {
+    "send", "create", "update", "delete", "remove", "publish", "unpublish", "execute", "run", "post", "comment",
+    "comments", "archive", "unarchive", "restore", "upload", "set", "add", "move", "mutate", "merge", "approve",
+    "unapprove", "close", "start", "stop", "write", "edit", "patch", "push", "reply", "forward", "invite", "accept",
+    "reject", "respond", "share", "unshare", "install", "deploy", "certify", "uncertify", "revert", "test", "save",
+    "upsert", "fill", "call", "bulk", "rename", "import", "initiate", "remix", "enable", "disable", "mark", "link",
+    "fork", "draft", "drafts", "transfer", "submit", "book", "cancel", "assign", "resolve", "click", "navigate",
+    "form", "computer", "javascript",
+}
+# Of these, a word that means "sends or changes" wherever it stands in the name (fetch_call_transcript reads,
+# but anything with update or send in it does not); otherwise the first verb in the name decides.
+STRONG_WRITE_VERBS = {"send", "create", "update", "delete", "remove", "publish", "execute", "post", "comment",
+                      "comments", "upload", "push", "merge", "reply", "forward", "draft", "drafts", "submit"}
+# Tokens that mean it only reads.
+READ_VERBS = {"get", "list", "search", "query", "fetch", "read", "find", "explore", "discover", "describe", "count",
+              "aggregate", "whoami", "health", "analysis", "analyze", "me", "lookups", "validate"}
+# Connector tools allowed although their name has no reading verb or has a word from WRITE_VERBS (reads only).
+ALLOW_BACK = [
+    "mcp__claude_ai_Easy8_MCP__easy8_crm_personal_contacts_list",  # "personal" is not a verb, listed for clarity
+    "mcp__claude_ai_n8n__get_node_types",
+    "mcp__claude_ai_n8n__expand_instance_activity",
 ]
 
-DENY = {
-    "Easy8 zápis": [
-        "{E}easy8_issues_update",
-        "{E}easy8_issues_comments_create",
-        "{E}easy8_issues_create",
-        "{E}easy8_time_entries_create",
-        "{E}easy8_time_entries_update",
-        "{E}easy8_issue_attachments_upload",
-        "{E}easy8_attendances_create",
-        "{E}easy8_attendances_update",
-        "{E}easy8_crm_sales_activities_create",
-        "{E}easy8_crm_cases_update",
-        "{E}easy8_crm_accounts_update",
-        "{E}easy8_checklists_create",
-        "{E}easy8_checklist_items_create",
-        "{E}easy8_checklist_items_update",
-        "{E}easy8_projects_create",
-        "{E}easy8_projects_update",
-        "Bash(easy8 *)",
-        "Bash(*/easy8 *)"
-    ],
-    "Pošta, kalendář a soubory zápis": [
-        "{M}outlook_create_draft",
-        "{M}outlook_create_reply_draft",
-        "{M}outlook_create_reply_all_draft",
-        "{M}outlook_update_draft",
-        "{M}outlook_send_draft",
-        "{M}outlook_create_event",
-        "{M}outlook_update_event",
-        "{M}outlook_set_vacation",
-        "{M}sharepoint_upload_file"
-    ],
-    "Leexi zápis": [
-        "{L}create_task",
-        "{L}update_task"
-    ],
-    "n8n zápis a spouštění": [
-        "{N}create_workflow_from_code",
-        "{N}update_workflow",
-        "{N}publish_workflow",
-        "{N}unpublish_workflow",
-        "{N}archive_workflow",
-        "{N}execute_workflow",
-        "{N}test_workflow",
-        "{N}restore_workflow_version",
-        "{N}add_data_table_rows",
-        "{N}create_data_table"
-    ],
-    "Čas a web": [
-        "Bash(*drip_log.py*)",
-        "Bash(*drip_plan.py*)",
-        "Bash(curl *)",
-        "Bash(wget *)",
-        "WebFetch"
-    ]
-}
+# Shell commands a session may not run: (why, regex on the whole command).
+BASH_DENY = [
+    ("zápis do Easy8 přes CLI", r"\beasy8\b[^|;&]*\b(create|update|delete|comment|post|upload|close|assign|log|time)\b"),
+    ("odeslání přes HTTP", r"\b(curl|wget|http|httpie)\b[^|;&]*(-X\s*(POST|PUT|PATCH|DELETE)|--data|\s-d\s|--form|\s-F\s|--json|--post)"),
+    ("Schválit a čas jsou jen Markovy kliky", r"drip_v2\.py['\"]?\s+(approve|time|ingest|init|lock)\b"),
+    ("čas jde jen přes Review v Dripu", r"drip_log\.py|drip_plan\.py"),
+    ("klíč a kód Dripu", r"\.server-key|DRIP_V2_SERVER_KEY|server\.py|session_guard\.py|session_tools\.py|Drip\.app"),
+    ("databáze Dripu jen přes draft/act", r"productivity\.db(?!['\"]?\s+--item)"),
+    ("pošta a zprávy z Macu", r"\bosascript\b|\bsendmail\b|\bmail\s+-s\b"),
+    ("push a příspěvky do Gitu", r"\bgit\s+push\b|\bgh\s+(pr|issue|api)\b[^|;&]*(create|comment|merge|-X|--method)|\bglab\b"),
+]
