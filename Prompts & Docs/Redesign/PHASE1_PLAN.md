@@ -224,7 +224,7 @@ Data the e2e creates (unavoidable, all handled above): `settings.timer_state` on
 6. **Running / paused / break / kickoff states** in FocusBlock; Timer tests for those states, cancel confirm, +5 min.
 7. **NowAside**: toggle, `TimerDayTimeline` restyle (NOW tag, 12-segment bar), `TimerTaskList` hairlines, footer link; tests for count + navigation.
 8. **E2E tooling**: vite.config and devtools gates, `e2e/db-guard.mjs`, `e2e/smoke.mjs`, npm script, `.gitignore` entry for `e2e/screenshots/`. Run it once with the installed app quit; attach the report and screenshots to the review.
-9. **Cleanup**: delete `.focus-timer-display`, `.led-running` if unused; update `Prompts & Docs/UI_DESIGN_SYSTEM.md` with the Now tokens (KeyButton, hairline, LED) so Phase 2 has a reference.
+9. **Cleanup**: delete `.focus-timer-display`, `.led-running` if unused; update `Prompts & Docs/archive/UI_DESIGN_SYSTEM.md` with the Now tokens (KeyButton, hairline, LED) so Phase 2 has a reference.
 
 ---
 
