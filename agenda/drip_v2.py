@@ -669,7 +669,7 @@ def easy8_events(raw: dict, cfg: dict, users: dict | None = None) -> list[dict]:
         routine = routine_match(text, cfg) if uid == MAREK_ID else None
         ev = dict(base, key=f"easy8:{iid}:{j['id']}", at=at, who=who, text=text,
                   url=f"{url}#change-{j['id']}", from_marek=(uid == MAREK_ID and not routine and not test_task),
-                  drip_marker=bool(re.search(r"(<|&lt;)!--\s*drip:", notes)),
+                  drip_marker=bool(re.search(r"(<|&lt;)!--\s*drip:", notes)), notes=notes, author_id=uid,
                   routine=bool(routine), routine_skill=(routine or {}).get("skill"),
                   bot=uid in cfg.get("easy8_bot_user_ids", []),
                   mentions_marek=f"@{MAREK_LOGIN}" in notes.lower(),
@@ -1053,6 +1053,15 @@ def notification_skips(notif: list, read: list, resolved: dict = None, searched:
     return out
 
 
+def posted_by_approve(conn, thread_key: str, notes: str) -> bool:
+    """True when `notes` shows the draft of an approved or done card in this thread (older cards, no stored id)."""
+    for r in conn.execute("SELECT draft_text FROM agenda_items WHERE thread_key = ? AND state IN ('approved', 'done') "
+                          "AND draft_text IS NOT NULL AND approve_marker IS NOT NULL", (thread_key,)):
+        if same_comment(r["draft_text"], notes):
+            return True
+    return False
+
+
 def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
     fetched = parse_time(payload.get("fetched_at")) or now_utc()
     cutoff = fetched - timedelta(days=cfg.get("max_age_days", 3))
@@ -1105,6 +1114,13 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
                 skip(ev["key"], ev["title"], "Drip's own comment", ev["thread_key"])
             else:
                 skip(ev["key"], ev["title"], f"older than {cfg.get('max_age_days', 3)} days", ev["thread_key"])
+            continue
+        if ev["source"] == "easy8" and ev.get("author_id") == MAREK_ID and ev.get("notes") and \
+                posted_by_approve(conn, ev["thread_key"], ev["notes"]):
+            # Easy8 strips the hidden marker, so a comment Drip posted on Approve is recognised by its text instead
+            res["skipped"] += 1
+            seen.add(ev["key"])
+            skip(ev["key"], ev["title"], "Drip's own comment", ev["thread_key"])
             continue
         open_item = conn.execute(open_q, (ev["thread_key"], *OPEN_STATES)).fetchone()
         linked = None
@@ -2298,9 +2314,10 @@ def read_back(issue_id: int, marker: str, draft_text: str | None = None, since: 
         author = (j.get("user") or {}).get("id", j.get("author_id"))
         return author is not None and int(author) == MAREK_ID and same_comment(draft_text, notes)
 
-    n = sum(1 for j in journals if ours(j))
-    return n, {"assignee_id": (issue.get("assigned_to") or {}).get("id"),
-               "status_id": (issue.get("status") or {}).get("id")}
+    mine = [j for j in journals if ours(j)]
+    return len(mine), {"assignee_id": (issue.get("assigned_to") or {}).get("id"),
+                       "status_id": (issue.get("status") or {}).get("id"),
+                       "journal_id": mine[0].get("id") if len(mine) == 1 else None}
 
 
 def journal_ids(issue_id: int) -> list:
@@ -2349,7 +2366,13 @@ def finish_approve(conn, item_id, n: int, posted: bool, recovered: bool, now_fie
     mismatch = fields_mismatch(item, now_fields) if n == 1 and now_fields else None
     if n == 1 and not mismatch:
         if item["state"] != "approved":
-            set_state(conn, item, "approved", {"posted": posted, "recovered": recovered}, reason=None)
+            extra = {}
+            if (now_fields or {}).get("journal_id") is not None:
+                # the comment Drip just posted must never come back as a new card (Easy8 strips the hidden marker)
+                key = f"easy8:{item['issue_id']}:{now_fields['journal_id']}"
+                merged = json.loads(item["merged_keys"] or "[]")
+                extra["merged_keys"] = json.dumps(merged + ([key] if key not in merged else []))
+            set_state(conn, item, "approved", {"posted": posted, "recovered": recovered}, reason=None, **extra)
         state, reason = "approved", None
     else:
         reason = mismatch or (f"marker found {n} times" if n > 1 else
