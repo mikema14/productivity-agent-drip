@@ -36,7 +36,7 @@ export function OverviewHeader({ count, waiting, lists, loggedMinutes, mode, onM
     <div className="ad-lhead">
       <h2>Overview</h2>
       <span className="c" data-testid="overview-count">{count}</span>
-      <span className="c" data-testid="overview-stats">{waiting} waiting on you · {lists} {lists === 1 ? 'list' : 'lists'} · <span data-testid="overview-logged">{hoursText(loggedMinutes)}</span> logged this week</span>
+      <span className="c" data-testid="overview-stats">{waiting} waiting on you · {lists} {lists === 1 ? 'list' : 'lists'} · <span data-testid="overview-logged">{hoursText(loggedMinutes)}</span> tracked this week</span>
       <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {toolbar ? (
           <>

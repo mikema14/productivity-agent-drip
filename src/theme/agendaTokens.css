@@ -197,7 +197,7 @@ nav[aria-label='Primary'] :focus-visible { outline: 2px solid var(--b-acc); outl
 /* ---- M5: time (length, custom minutes, Easy8 task with suggestions) ---- */
 .ad-time { margin-top: 14px; display: grid; gap: 14px; }
 .ad-seg { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.ad-seg .ad-btn[aria-pressed='true'] { border-color: var(--b-acc); background: color-mix(in srgb, var(--b-acc) 12%, var(--b-panel)); color: var(--b-acc-tx); }
+.ad-seg .ad-btn[aria-pressed='true'], .ad-btn.ghost[aria-pressed='true'] { border-color: var(--b-acc); background: color-mix(in srgb, var(--b-acc) 12%, var(--b-panel)); color: var(--b-acc-tx); }
 .ad-min, .ad-taskf { font: inherit; font-size: 13.5px; padding: 5px 9px; min-height: 30px; border: 1px solid var(--b-line); border-radius: 7px; background: var(--b-panel); color: var(--b-fg); }
 .ad-min { width: 58px; padding: 5px 7px; }
 .ad-taskf { width: 160px; font-family: 'JetBrains Mono', Menlo, monospace; }

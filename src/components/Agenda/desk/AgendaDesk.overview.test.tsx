@@ -198,7 +198,7 @@ describe('AgendaDesk: Overview (C10)', () => {
   it('the stats row has Logged this week (the week\'s minutes of all tasks) and the column says This week; an item known only by its creation date says added', async () => {
     await open();
     expect(screen.getByTestId('overview-logged')).toHaveTextContent('1 h 45 m');
-    expect(screen.getByTestId('overview-stats')).toHaveTextContent('logged this week');
+    expect(screen.getByTestId('overview-stats')).toHaveTextContent('tracked this week');
     expect(screen.getByRole('listbox', { name: 'Overview rows' })).toHaveTextContent('This week');
     expect(screen.queryByText('Time so far')).toBeNull();
     expect(rowOf('Pricing update')).toHaveTextContent('added 20 Nov');
