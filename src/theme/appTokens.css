@@ -19,7 +19,7 @@
   --txt-primary: 24 24 27; --txt-secondary: 91 91 102; --txt-muted: 98 98 109; --txt-dim: 112 112 124;
   /* running timer (amber, darker in the light set), break, error, accent */
   --drip-focus: 154 74 5; --drip-focus-light: 180 83 9; --drip-focus-bright: 124 45 18; --drip-focus-dark: 124 45 18; --drip-focus-shadow: 99 40 14;
-  --drip-break: 4 120 87; --drip-break-light: 5 150 105; --drip-break-dark: 6 95 70;
+  --drip-break: 6 95 70; --drip-break-light: 4 120 87; --drip-break-dark: 4 78 58;
   --drip-alert: 196 31 46; --drip-alert-light: 153 27 27;
   --drip-accent: 94 106 210; --drip-accent-tx: 70 82 192;
   --drip-on: 255 255 255; --drip-scrim: 20 20 30;
