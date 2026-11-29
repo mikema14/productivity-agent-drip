@@ -122,5 +122,90 @@ class Approve(unittest.TestCase):
         self.assertEqual(self.posts(), 0)
 
 
+class OwnCommentComesBack(unittest.TestCase):
+    """29 Nov #704265: Easy8 strips Drip's hidden marker, so the comment Approve posted came back as a new card."""
+    ASK = "Dobrý den, můžete prosím poslat export z n8n?\n"
+
+    def setUp(self):
+        Approve.setUp(self)
+        c = sqlite3.connect(self.db)
+        c.execute("UPDATE agenda_items SET thread_key = 'easy8:704221', key = 'easy8:704221:assigned:2026-11-29'")
+        c.commit(); c.close()
+    run_cli, draft, posts = Approve.run_cli, Approve.draft, Approve.posts
+
+    def collect(self, journals, subject=None):
+        """Feed the task as the collector would: the issue with its journals as the fake Easy8 holds them."""
+        marek = {"id": 28668, "name": "Marek Mikesz"}
+        issue = {"id": 704221, "subject": subject or "TEST Drip Agenda \u2013 smazat: export", "author": marek,
+                 "assigned_to": marek, "project": {"id": 1, "name": "P"}, "created_on": "2026-11-29T07:00:00Z"}
+        payload = {"fetched_at": d_now(), "easy8_issues": [{"issue": issue, "journals": journals}]}
+        f = self.tmp / "payload.json"; f.write_text(json.dumps(payload))
+        out = self.run_cli("ingest", "--input", str(f))
+        self.assertTrue(out["ok"], out)
+        return out
+
+    def journals(self):
+        return json.loads(self.state.read_text())["journals"]
+
+    def cards(self):
+        c = sqlite3.connect(self.db)
+        n = c.execute("SELECT COUNT(*) FROM agenda_items").fetchone()[0]
+        c.close()
+        return n
+
+    def reasons(self):
+        c = sqlite3.connect(self.db)
+        rows = c.execute("SELECT detail FROM agenda_events WHERE kind = 'collect'").fetchall()
+        c.close()
+        return [x["reason"] for r in rows for x in json.loads(r[0]).get("skipped_items", [])]
+
+    def approve(self):
+        h = self.draft(self.ASK)
+        out = self.run_cli("approve", "--item", "1", "--draft-hash", h)
+        self.assertEqual(out["state"], "approved", out)
+        return out
+
+    def test_comment_posted_by_approve_does_not_become_a_card(self):
+        self.approve()
+        self.assertEqual(self.cards(), 1)
+        c = sqlite3.connect(self.db)
+        keys = json.loads(c.execute("SELECT merged_keys FROM agenda_items WHERE id = 1").fetchone()[0])
+        c.close()
+        self.assertEqual(keys, ["easy8:704221:1001"])
+        out = self.collect(self.journals())
+        self.assertEqual(out["ids"]["added"] + out["ids"]["info"], [], out)
+        self.assertEqual(self.cards(), 1)
+        self.assertTrue({"already known", "Drip's own comment"} & set(self.reasons()), self.reasons())
+
+    def test_colleague_comment_in_the_same_minute_still_makes_a_card(self):
+        self.approve()
+        js = self.journals() + [{"id": 1002, "user": {"id": 5, "name": "Petra"}, "notes": "<p>Můžete to poslat ještě dnes?</p>",
+                                 "created_on": d_now()}]
+        out = self.collect(js)
+        self.assertEqual(len(out["ids"]["added"]), 1, out)
+
+    def test_marek_hand_written_comment_on_a_test_task_still_makes_a_card(self):
+        self.approve()
+        js = self.journals() + [{"id": 1002, "user": {"id": 28668, "name": "Marek Mikesz"},
+                                 "notes": "<p>Je ten export hotový, nebo se má pustit znovu?</p>", "created_on": d_now()}]
+        out = self.collect(js)
+        self.assertEqual(len(out["ids"]["added"]), 1, out)
+
+    def test_older_approved_card_without_a_stored_comment_id(self):
+        self.approve()
+        c = sqlite3.connect(self.db)
+        c.execute("UPDATE agenda_items SET merged_keys = '[]' WHERE id = 1")
+        c.commit(); c.close()
+        out = self.collect(self.journals())
+        self.assertEqual(out["ids"]["added"] + out["ids"]["info"], [], out)
+        self.assertEqual(self.cards(), 1)
+        self.assertIn("Drip's own comment", self.reasons())
+
+
+def d_now():
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 if __name__ == "__main__":
     unittest.main()
