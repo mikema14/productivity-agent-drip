@@ -131,12 +131,12 @@ class Launch(unittest.TestCase):
     def test_test_task_maps_to_config_folder(self):
         import tempfile
         root = Path(tempfile.mkdtemp())
-        (root / "Consulting/Internal/Drip Agenda test").mkdir(parents=True)
-        (root / "Consulting/Internal/Drip Agenda test/CLAUDE.md").write_text("# test")
+        (root / "Drip/Drip Agenda test").mkdir(parents=True)
+        (root / "Drip/Drip Agenda test/CLAUDE.md").write_text("# test")
         fmap = {"root": str(root), "issues": {}, "projects": {}, "folders": []}
         ev = {"source": "easy8", "test_task": True, "project_id": 6328}
-        self.assertEqual(server.dv.resolve_folder(fmap, ev, {"test_folder": "Consulting/Internal/Drip Agenda test"}),
-                         str(root / "Consulting/Internal/Drip Agenda test"))
+        self.assertEqual(server.dv.resolve_folder(fmap, ev, {"test_folder": "Drip/Drip Agenda test"}),
+                         str(root / "Drip/Drip Agenda test"))
         self.assertIsNone(server.dv.resolve_folder(fmap, ev, {"test_folder": "Consulting/Internal/missing"}))
 
     def test_guard_refuses_every_http_write_form(self):

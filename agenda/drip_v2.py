@@ -62,7 +62,7 @@ MAREK_ID = 28668
 # for him from someone else; nothing real starts with it.
 TEST_TASK_PREFIX = "TEST Drip Agenda – smazat:"
 # Made-up test tasks run in their own test project (R54), never in a real client's folder; relative to Work/.
-TEST_FOLDER = "Consulting/Internal/Drip Agenda test"
+TEST_FOLDER = "Drip/Drip Agenda test"
 MAREK_NAME = "Marek Mikesz"
 MAREK_LOGIN = "marek.mikesz"
 LOCK_STALE_MIN = 20
