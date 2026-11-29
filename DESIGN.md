@@ -120,6 +120,7 @@ Look at the current screens (regenerate any time, safe while Drip runs, no Elect
 | Overview (List and Board) | `src/components/Agenda/desk/OverviewView.tsx`, `OverviewBoard.tsx` | `e2e/screenshots/design-ref/overview-list-1200x800-dark.png`, `overview-board-1200x800-dark.png` |
 | History (one week) | `src/components/Agenda/desk/HistoryView.tsx` | `e2e/screenshots/design-ref/history-1200x800-dark.png` |
 | Agenda desk (cards: list, detail, panels) | `src/components/Agenda/desk/AgendaDesk.tsx`, `CardList.tsx`, `CardDetail.tsx` | `e2e/screenshots/design-ref/waiting-1200x800-dark.png`; card steps in `../Drip v2 - přehled PRD/img/step-07-ceka-na-tebe.png` |
+| Shadow draft in a card (one `.ad-doc` block, shown only when a draft exists: meta line, draft, `Use` primary · `Edit` · `Ignore` ghost; a flagged card gets one `.ad-note` line with the reason, nothing else) | `src/components/Agenda/desk/ShadowParts.tsx` | `node e2e/screens.mjs --only shadow` |
 | Now (ready / running / paused / break) | `src/components/Timer/Timer.tsx`, `ActiveFocus.tsx` | `e2e/screenshots/design-ref/now-running-1200x800-dark.png`, `now-ready-1200x800-light.png` |
 | Review (log time) | `src/components/DailyLog/DailyLog.tsx` | `e2e/screenshots/design-ref/review-1200x800-dark.png` |
 | Kickoff (full-window takeover) | `src/components/Kickoff/KickoffTakeover.tsx` | `Prompts & Docs/Redesign/mockups/Kickoff.dc.html` |
