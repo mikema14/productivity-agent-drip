@@ -116,7 +116,8 @@ export function describeRow(row: TodayRow, lists: TaskList[], todayDate: string,
     return {
       taskId: effectiveTaskId(it, list),
       where: `${COLUMN_WORD[it.column]}${row.card ? ' · from card' : ''}`,
-      lastMove: dayText(it.today_since ?? it.created_at, todayDate),
+      // an item only knows when it entered Today or when it was added: say which
+      lastMove: it.today_since ? dayText(it.today_since, todayDate) : `added ${dayText(it.created_at, todayDate)}`,
     };
   }
   if (row.kind === 'card') {
@@ -141,4 +142,25 @@ export const timeText = (minutes: number | undefined): string => (minutes && min
 export function groupMinutes(rows: TodayRow[], lists: TaskList[], todayDate: string, week: Record<string, number>): number {
   const tasks = new Set(rows.map(r => describeRow(r, lists, todayDate).taskId).filter((t): t is string => !!t));
   return [...tasks].reduce((n, t) => n + (week[t] ?? 0), 0);
+}
+
+/** The moment of a row's last move, for the flat list (0 when unknown). */
+function lastMoveMs(row: TodayRow): number {
+  const stamp = row.kind === 'plan' ? row.item.today_since ?? row.item.created_at : row.kind === 'card' ? row.card.state_since ?? row.card.created_at : null;
+  const s = (stamp ?? '').trim();
+  if (!s) return 0;
+  const t = /^\d{4}-\d\d-\d\d$/.test(s) ? new Date(`${s}T00:00:00`).getTime() : new Date(s.includes('T') || s.includes('Z') ? s : s.replace(' ', 'T') + 'Z').getTime();
+  return Number.isNaN(t) ? 0 : t;
+}
+
+export const FLAT_KEY = 'flat';
+
+/** The toolbar of the Overview applied to the groups: Only with task id keeps the rows with a task number; Group by list off makes one flat list, the latest move first. */
+export function arrangeOverview(groups: OverviewGroup[], lists: TaskList[], todayDate: string, opts: { groupByList: boolean; onlyWithTask: boolean }): OverviewGroup[] {
+  const kept = opts.onlyWithTask
+    ? groups.map(g => ({ ...g, rows: g.rows.filter(r => !!describeRow(r, lists, todayDate).taskId) })).filter(g => g.rows.length > 0)
+    : groups;
+  if (opts.groupByList) return kept;
+  const rows = kept.flatMap(g => g.rows).map((r, n) => ({ r, n, t: lastMoveMs(r) })).sort((a, b) => b.t - a.t || a.n - b.n).map(x => x.r);
+  return rows.length ? [{ key: FLAT_KEY, label: 'All open', rows }] : [];
 }

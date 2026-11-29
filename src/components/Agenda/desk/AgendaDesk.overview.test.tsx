@@ -50,7 +50,7 @@ const rowOf = (text: string) => rows().find(r => r.textContent?.includes(text)) 
 
 beforeEach(() => {
   useAgendaStore.getState().stopPolling();
-  useAgendaStore.setState({ now: null, rules: null, error: null, selectedId: null, todayKey: null, open: false, view: 'overview', search: '', overviewMode: 'list', overviewCollapsed: [] });
+  useAgendaStore.setState({ now: null, rules: null, error: null, selectedId: null, todayKey: null, open: false, view: 'overview', search: '', overviewMode: 'list', overviewCollapsed: [], overviewGroupByList: true, overviewOnlyWithTask: false });
   useListsStore.setState({ items: [], lists: [] });
   useDayStore.setState({ date: '', proposals: [], focusMinutes: 0, planLoaded: false });
   resetTimer();
@@ -193,5 +193,53 @@ describe('AgendaDesk: Overview (C10)', () => {
     await waitFor(() => expect(lists().updateListItem).toHaveBeenCalledTimes(1));
     expect(lists().updateListItem.mock.calls[0]).toEqual(fromLater);
     expect(fromLater).toEqual(['i3', { column: 'today', order: 1 }]);
+  });
+
+  it('the stats row has Logged this week (the week\'s minutes of all tasks) and the column says This week; an item known only by its creation date says added', async () => {
+    await open();
+    expect(screen.getByTestId('overview-logged')).toHaveTextContent('1 h 45 m');
+    expect(screen.getByTestId('overview-stats')).toHaveTextContent('logged this week');
+    expect(screen.getByRole('listbox', { name: 'Overview rows' })).toHaveTextContent('This week');
+    expect(screen.queryByText('Time so far')).toBeNull();
+    expect(rowOf('Pricing update')).toHaveTextContent('added 20 Nov');
+    expect(rowOf('Client export question')).not.toHaveTextContent('added');
+  });
+
+  it('Only with task id keeps the rows with a task number, the numbers stay, and it survives switching views', async () => {
+    const { user } = await open();
+    const btn = () => screen.getByRole('button', { name: 'Only with task id' });
+    expect(btn()).toHaveAttribute('aria-pressed', 'false');
+    await user.click(btn());
+    expect(btn()).toHaveAttribute('aria-pressed', 'true');
+    expect(rows().every(r => !r.querySelector('[aria-label="No task"]'))).toBe(true);
+    expect(rows()).toHaveLength(3); // Pricing update, the joined export card, the invoice export card
+    expect(screen.getByTestId('overview-count')).toHaveTextContent('5');
+    await user.click(nav().getByRole('button', { name: /^Later/ }));
+    await screen.findByRole('listbox', { name: 'Later rows' });
+    await user.click(nav().getByRole('button', { name: /^Overview/ }));
+    await screen.findByRole('listbox', { name: 'Overview rows' });
+    expect(btn()).toHaveAttribute('aria-pressed', 'true');
+    expect(rows()).toHaveLength(3);
+    await user.click(btn());
+    expect(rows()).toHaveLength(5);
+  });
+
+  it('Group by list is on by default; off gives one flat list with no group headers, latest move first, and it survives switching views', async () => {
+    const { user } = await open();
+    const btn = () => screen.getByRole('button', { name: 'Group by list' });
+    expect(btn()).toHaveAttribute('aria-pressed', 'true');
+    await user.click(btn());
+    expect(btn()).toHaveAttribute('aria-pressed', 'false');
+    expect(document.querySelectorAll('.ad-ovgh')).toHaveLength(0);
+    expect(rows()).toHaveLength(5);
+    // the cards moved today or an hour ago come before the items added on 20 Nov
+    const order = rows().map(r => r.querySelector('.t')?.textContent);
+    expect(order.indexOf('Pricing update')).toBeGreaterThan(order.indexOf('Question from Petr'));
+    await user.click(nav().getByRole('button', { name: /^Later/ }));
+    await screen.findByRole('listbox', { name: 'Later rows' });
+    await user.click(nav().getByRole('button', { name: /^Overview/ }));
+    await screen.findByRole('listbox', { name: 'Overview rows' });
+    expect(btn()).toHaveAttribute('aria-pressed', 'false');
+    expect(rows()).toHaveLength(5);
   });
 });

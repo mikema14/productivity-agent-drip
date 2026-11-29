@@ -1922,8 +1922,11 @@ def act(conn, item_id, action, session_id=None, text=None, check=False, to=None,
         if action == "restore":  # same rule as waking a snoozed card: a card with a draft waits on Marek again
             to_state = "waiting" if item["draft_text"] is not None else "new"
             # Undo of "Seen, nothing": take back the score of that latest Seen click only (it sits right before its state event)
-            last = conn.execute("SELECT id, detail FROM agenda_events WHERE item_id = ? AND kind = 'state' AND to_state = 'dismissed' "
+            last = conn.execute("SELECT id, detail, from_state FROM agenda_events WHERE item_id = ? AND kind = 'state' AND to_state = 'dismissed' "
                                 "ORDER BY id DESC LIMIT 1", (item["id"],)).fetchone()
+            if last and last["from_state"] == "snoozed":  # C10: Undo of Drop puts a sleeping card back to sleep, with the same date (none = it sleeps in the plan)
+                to_state = "snoozed"
+                fields["snooze_until"] = json.loads(last["detail"] or "{}").get("snooze_until") or None
             if last and json.loads(last["detail"] or "{}").get("seen"):
                 sc = conn.execute("SELECT id FROM agenda_events WHERE item_id = ? AND kind = 'score' AND id < ? AND "
                                   "detail LIKE '%\"how\": \"seen\"%' ORDER BY id DESC LIMIT 1", (item["id"], last["id"])).fetchone()
@@ -1947,7 +1950,8 @@ def act(conn, item_id, action, session_id=None, text=None, check=False, to=None,
             add_event(conn, item["id"], item["state"], "done", {"action": action}, kind="notime")
         else:
             set_state(conn, item, to_state, {"action": action, "session_id": session_id, "text": text,
-                                             **({"seen": True} if action == "seen" else {})}, **fields)
+                                             **({"seen": True} if action == "seen" else {}),
+                                             **({"snooze_until": item["snooze_until"]} if item["state"] == "snoozed" else {})}, **fields)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")

@@ -58,6 +58,11 @@ interface AgendaStoreState {
   setOverviewMode: (mode: OverviewMode) => void;
   overviewCollapsed: string[];
   toggleOverviewGroup: (key: string) => void;
+  /** Overview's toolbar: Group by list (on by default; off = one flat list, latest move first) and Only with task id. */
+  overviewGroupByList: boolean;
+  overviewOnlyWithTask: boolean;
+  toggleOverviewGroupByList: () => void;
+  toggleOverviewOnlyWithTask: () => void;
   setSearch: (search: string) => void;
   command: AgendaCommand | null;
   sendCommand: (kind: AgendaCommandKind) => void;
@@ -100,6 +105,10 @@ export const useAgendaStore = create<AgendaStoreState>((set, get) => {
     selectToday: key => set({ todayKey: key, selectedId: key && key.startsWith('card:') ? Number(key.slice(5)) : null }),
     overviewMode: 'list',
     setOverviewMode: overviewMode => set({ overviewMode }),
+    overviewGroupByList: true,
+    overviewOnlyWithTask: false,
+    toggleOverviewGroupByList: () => set(s => ({ overviewGroupByList: !s.overviewGroupByList })),
+    toggleOverviewOnlyWithTask: () => set(s => ({ overviewOnlyWithTask: !s.overviewOnlyWithTask })),
     overviewCollapsed: [],
     toggleOverviewGroup: key => set(s => ({ overviewCollapsed: s.overviewCollapsed.includes(key) ? s.overviewCollapsed.filter(k => k !== key) : [...s.overviewCollapsed, key] })),
     setSearch: search => set({ search }),

@@ -216,6 +216,29 @@ class Later(LaterBase):
         self.assertIsNone(later[b]["plan"]); self.assertTrue(later[b]["snooze_until"])
         self.assertEqual({c["id"] for c in n["cards"]} & set(later), set(), "a sleeping card is never also a card")
 
+    def test_c10_undo_after_drop_puts_the_sleeping_card_back_as_it_was(self):
+        """Drop = dismiss the card and archive its item; Undo = reopen the item, then restore the card."""
+        a, b = self.two_cards()
+        self.later(a, "this_week")                                   # deferred: sleeps with no date, joined to an item
+        self.cli("act", "--item", str(b), "--action", "snooze")      # dated: sleeps until tomorrow
+        until = self.card(b)["snooze_until"]
+        self.assertTrue(until)
+        item = self.items()[0]
+        for card in (a, b):
+            self.cli("act", "--item", str(card), "--action", "dismiss")
+            self.assertEqual(self.card(card)["state"], "dismissed")
+        self.sql('UPDATE list_items SET archived = 1 WHERE id = ?', item["id"])   # what the screen does on Drop
+        self.sql('UPDATE list_items SET archived = 0 WHERE id = ?', item["id"])   # Undo: the item first ...
+        for card in (a, b):
+            self.cli("act", "--item", str(card), "--action", "restore")  # ... then the card
+        self.cli("now")                                              # the plan comparison runs: the deferred card must stay asleep
+        ra, rb = self.card(a), self.card(b)
+        self.assertEqual((ra["state"], bool(ra["snooze_until"])), ("snoozed", False))
+        self.assertEqual((rb["state"], rb["snooze_until"]), ("snoozed", until))
+        after = self.items()[0]
+        self.assertEqual((after["col"], after["archived"]), ("this_week", 0))
+        self.assertEqual(self.links(), [{"item_id": a, "kind": "plan_item", "ref": item["id"]}])
+
     def test_the_list_item_columns_are_untouched(self):
         a, _ = self.two_cards()
         self.later(a, "today")

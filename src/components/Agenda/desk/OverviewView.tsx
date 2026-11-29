@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useScrollTo } from './TodayView';
 import { cardStatus } from './deskLogic';
-import { describeRow, groupMinutes, overviewCount, timeText, type OverviewGroup } from './overviewLogic';
+import { FLAT_KEY, describeRow, groupMinutes, overviewCount, timeText, type OverviewGroup } from './overviewLogic';
 import { hoursText, type TodayRow } from './todayLogic';
 import type { OverviewMode } from './agendaStore';
 import type { TaskList } from '../../../types';
@@ -16,15 +16,36 @@ export function ModeSwitch({ mode, onMode }: { mode: OverviewMode; onMode: (m: O
   );
 }
 
-interface HeaderProps { count: number; waiting: number; lists: number; mode: OverviewMode; onMode: (m: OverviewMode) => void }
+/** The toolbar of the list: both buttons are toggles whose state is kept in the store. */
+export interface OverviewToolbar { groupByList: boolean; onlyWithTask: boolean; onGroupByList: () => void; onOnlyWithTask: () => void }
 
-export function OverviewHeader({ count, waiting, lists, mode, onMode }: HeaderProps) {
+interface HeaderProps {
+  count: number;
+  waiting: number;
+  lists: number;
+  /** Minutes tracked this week (the sum of the week's per-task minutes). */
+  loggedMinutes: number;
+  mode: OverviewMode;
+  onMode: (m: OverviewMode) => void;
+  /** Only in List mode. */
+  toolbar?: OverviewToolbar;
+}
+
+export function OverviewHeader({ count, waiting, lists, loggedMinutes, mode, onMode, toolbar }: HeaderProps) {
   return (
     <div className="ad-lhead">
       <h2>Overview</h2>
       <span className="c" data-testid="overview-count">{count}</span>
-      <span className="c" data-testid="overview-stats">{waiting} waiting on you · {lists} {lists === 1 ? 'list' : 'lists'}</span>
-      <span style={{ marginLeft: 'auto' }}><ModeSwitch mode={mode} onMode={onMode} /></span>
+      <span className="c" data-testid="overview-stats">{waiting} waiting on you · {lists} {lists === 1 ? 'list' : 'lists'} · <span data-testid="overview-logged">{hoursText(loggedMinutes)}</span> logged this week</span>
+      <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        {toolbar ? (
+          <>
+            <button type="button" className="ad-btn ghost" aria-pressed={toolbar.groupByList} onClick={toolbar.onGroupByList}>Group by list</button>
+            <button type="button" className="ad-btn ghost" aria-pressed={toolbar.onlyWithTask} onClick={toolbar.onOnlyWithTask}>Only with task id</button>
+          </>
+        ) : null}
+        <ModeSwitch mode={mode} onMode={onMode} />
+      </span>
     </div>
   );
 }
@@ -71,25 +92,27 @@ export default function OverviewView({ groups, collapsed, selectedKey, lists, to
       {header}
       <div className="ad-scroll" role="listbox" aria-label="Overview rows">
         <div className="ad-ovcols" aria-hidden="true">
-          <span>What</span><span>Task</span><span>Where it is</span><span className="r">Time so far</span><span className="r">Last move</span>
+          <span>What</span><span>Task</span><span>Where it is</span><span className="r">This week</span><span className="r">Last move</span>
         </div>
         {groups.map(g => {
           const folded = collapsed.includes(g.key);
           const minutes = groupMinutes(g.rows, lists, today, week);
           return (
             <div key={g.key} role="group" aria-label={g.label}>
-              <button type="button" className="ad-gh ad-ovgh" aria-expanded={!folded} onClick={() => onToggle(g.key)}>
-                <span className="ad-chev" aria-hidden="true" />
-                <b>{g.label}</b>
-                <span className="c">{g.rows.length} open{minutes > 0 ? ` · ${hoursText(minutes)} this week` : ''}</span>
-              </button>
-              {folded ? null : g.rows.map(r => <Row key={r.key} row={r} selected={r.key === selectedKey} lists={lists} today={today} week={week} onSelect={onSelect} />)}
+              {g.key === FLAT_KEY ? null : (
+                <button type="button" className="ad-gh ad-ovgh" aria-expanded={!folded} onClick={() => onToggle(g.key)}>
+                  <span className="ad-chev" aria-hidden="true" />
+                  <b>{g.label}</b>
+                  <span className="c">{g.rows.length} open{minutes > 0 ? ` · ${hoursText(minutes)} this week` : ''}</span>
+                </button>
+              )}
+              {folded && g.key !== FLAT_KEY ? null : g.rows.map(r => <Row key={r.key} row={r} selected={r.key === selectedKey} lists={lists} today={today} week={week} onSelect={onSelect} />)}
             </div>
           );
         })}
         {total === 0 && (
           <div className="ad-empty">
-            {!loaded ? <b>Loading…</b> : <><b>Nothing open</b>Plan items, cards waiting or running and cards put off show up here, by list.</>}
+            {!loaded ? <b>Loading…</b> : <><b>Nothing open</b>Plan items, cards waiting or running and cards put off show up here (with Only with task id on: those with a task number).</>}
           </div>
         )}
       </div>

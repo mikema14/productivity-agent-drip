@@ -107,20 +107,27 @@ export function useDeskActions(onUndone: (id: number) => void) {
     await reload();
   }), [once, say]);
 
-  /** Drop (Later, Overview): card id -> the plan item that left the plan with it, for Undo. */
-  const dropped = useRef(new Map<number, string>());
+  /** Drop (Later, Overview): card id -> the plan item that left the plan with it (null: none), for Undo. */
+  const dropped = useRef(new Map<number, string | null>());
 
   /** Undo in the toast: a hidden card (Not for me, Seen, nothing) comes back with `restore`; a card Later put in the plan with `unlater`. */
   const undo = useCallback((id: number, action: 'restore' | 'unlater' = 'restore') => once(`undo${id}`, id, async () => {
     await logClick(id, LABEL.undo);
+    // Undo of Drop: the plan item comes back first (the server wakes a sleeping card whose item is gone), then the card goes back to sleep as it was
+    const wasDropped = dropped.current.has(id);
+    const droppedItem = dropped.current.get(id) ?? null;
+    if (droppedItem) await useListsStore.getState().updateItem(droppedItem, { archived: 0 });
     const err = problem(await agendaPost<Reply>('/api/act', { id, action }), 'The card could not be brought back.');
-    if (err) { say(err, { error: true }); return; }
-    // Undo of Drop: the plan item the drop archived is open again
-    const droppedItem = dropped.current.get(id);
-    if (droppedItem) { dropped.current.delete(id); await useListsStore.getState().updateItem(droppedItem, { archived: 0 }); }
+    if (err) {
+      if (droppedItem) await useListsStore.getState().updateItem(droppedItem, { archived: 1 });
+      say(err, { error: true });
+      return;
+    }
+    dropped.current.delete(id);
     say('The card is back.');
     await reload();
-    onUndone(id);
+    if (!wasDropped) onUndone(id); // a dropped card is asleep again: it is in Later, where it was
+
   }), [once, say, onUndone]);
 
   /** Run step / Other step: ask the server for the launch preview and open the panel. */
@@ -189,10 +196,8 @@ export function useDeskActions(onUndone: (id: number) => void) {
     await logClick(card.id, LABEL.drop);
     const err = problem(await agendaPost<Reply>('/api/act', { id: card.id, action: 'dismiss' }), 'That did not work.');
     if (err) { say(err, { error: true }); return; }
-    if (itemId) {
-      await useListsStore.getState().updateItem(itemId, { archived: 1 });
-      dropped.current.set(card.id, itemId);
-    }
+    dropped.current.set(card.id, itemId);
+    if (itemId) await useListsStore.getState().updateItem(itemId, { archived: 1 });
     say(itemId ? 'Dropped. The card and its plan item are gone.' : 'Dropped. The card is gone.', { undoId: card.id });
     await reload();
   }), [once, say]);

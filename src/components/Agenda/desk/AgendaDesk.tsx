@@ -68,10 +68,14 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
   const collapsed = useAgendaStore(s => s.overviewCollapsed);
   const lists = useListsStore(s => s.lists);
   const week = useWeekMinutes();
+  const loggedMinutes = Object.values(week).reduce((n, m) => n + m, 0);
+  const groupByList = useAgendaStore(s => s.overviewGroupByList);
+  const onlyWithTask = useAgendaStore(s => s.overviewOnlyWithTask);
   const inBoard = view === 'overview' && overviewMode === 'board';
   const rows = view === 'later' ? later.rows : view === 'overview' ? overview.rows : today.rows;
   const planLoaded = useDayStore(s => s.planLoaded);
-  const rowsLoaded = view === 'today' ? today.loaded : now !== null && planLoaded;
+  // the Overview shows the plan with the Agenda server off too (its cards come when it answers)
+  const rowsLoaded = view === 'today' ? today.loaded : planLoaded && (view === 'overview' || now !== null);
   const todayRowsRef = useRef(rows);
   const prevRows = useRef(rows);
   todayRowsRef.current = rows;
@@ -231,6 +235,7 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
           count={overview.count}
           waiting={overview.waiting}
           lists={lists.length}
+          loggedMinutes={loggedMinutes}
           onMode={m => useAgendaStore.getState().setOverviewMode(m)}
           onNavigate={v => onNavigate?.(v)}
           onCreateList={() => onCreateList?.()}
@@ -256,7 +261,7 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
             today={todayDate()}
             week={week}
             loaded={now !== null}
-            header={<OverviewHeader count={overview.count} waiting={overview.waiting} lists={lists.length} mode={overviewMode} onMode={m => useAgendaStore.getState().setOverviewMode(m)} />}
+            header={<OverviewHeader count={overview.count} waiting={overview.waiting} lists={lists.length} loggedMinutes={loggedMinutes} mode={overviewMode} onMode={m => useAgendaStore.getState().setOverviewMode(m)} toolbar={{ groupByList, onlyWithTask, onGroupByList: () => useAgendaStore.getState().toggleOverviewGroupByList(), onOnlyWithTask: () => useAgendaStore.getState().toggleOverviewOnlyWithTask() }} />}
             onSelect={key => { useAgendaStore.getState().selectToday(key); setPane('detail'); }}
             onToggle={key => useAgendaStore.getState().toggleOverviewGroup(key)}
           />

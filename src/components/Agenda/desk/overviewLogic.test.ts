@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildOverview, dayText, describeRow, groupMinutes, overviewCount, overviewRows, waitingRows } from './overviewLogic';
+import { arrangeOverview, buildOverview, dayText, describeRow, groupMinutes, overviewCount, overviewRows, waitingRows } from './overviewLogic';
 import { buildLater, laterCount } from './laterLogic';
 import { card, nowOf } from './testData';
 import type { ListItem, TaskList } from '../../../types';
@@ -71,8 +71,8 @@ describe('overviewLogic', () => {
   it('describes a row: task number, where it is, last move; the list task wins over the item task', () => {
     const lists = LISTS;
     const nowMs = Date.parse('2026-11-27T12:00:00Z');
-    const p = buildOverview({ now: nowOf([]), items: [item('a', 'this_week', 0, { task_id: '704221', created_at: '2026-11-10T07:00:00Z' })], lists })[0].rows[0];
-    expect(describeRow(p, lists, '2026-11-27', nowMs)).toEqual({ taskId: '704221', where: 'This week', lastMove: '10 Nov' });
+    const p = buildOverview({ now: nowOf([]), items: [item('a', 'this_week', 0, { task_id: '704221', created_at: '2026-11-10T12:00:00Z' })], lists })[0].rows[0];
+    expect(describeRow(p, lists, '2026-11-27', nowMs)).toEqual({ taskId: '704221', where: 'This week', lastMove: 'added 10 Nov' });
     const bound = buildOverview({ now: nowOf([]), items: [item('b', 'today', 0, { list_id: 'l3', task_id: '1', today_since: '2026-11-27' })], lists })[0].rows[0];
     expect(describeRow(bound, lists, '2026-11-27', nowMs)).toMatchObject({ taskId: '555', where: 'Today', lastMove: 'today' });
     const c = buildOverview({ now: nowOf([card(1, { task_id: 704230, draft: { text: 'x', hash: 'h', assignee_id: null, assignee_name: null, status_id: null, status_name: null }, state: 'waiting', created_at: '2026-11-27T10:00:00Z', state_since: '2026-11-27T11:00:00Z' })]), items: [], lists })[0].rows[0];
@@ -100,5 +100,23 @@ describe('overviewLogic', () => {
     const all = new Set(buildOverview({ now, items, lists: LISTS }).flatMap(g => g.rows.map(r => r.key)));
     expect(laterCount(buildLater({ now, items, lists: LISTS }))).toBe(3);
     later.forEach(k => expect(all.has(k)).toBe(true));
+  });
+
+  it('Only with task id keeps the rows with a task number; Group by list off is one flat list, the latest move first', () => {
+    const now = nowOf([card(1, { task_id: 704230, state_since: '2026-11-25T10:00:00Z' }), card(2, { state_since: '2026-11-27T23:00:00Z' })]);
+    const items = [
+      item('a', 'today', 0, { task_id: '1', today_since: '2026-11-27' }), item('b', 'backlog', 0, { list_id: 'l2', task_id: '2', created_at: '2026-11-01T07:00:00Z' }),
+      item('c', 'backlog', 1, { list_id: 'l2', created_at: '2026-11-20T07:00:00Z' }),
+    ];
+    const all = buildOverview({ now, items, lists: LISTS });
+    const keys = (g: ReturnType<typeof arrangeOverview>) => g.flatMap(x => x.rows.map(r => r.key));
+    expect(arrangeOverview(all, LISTS, '2026-11-27', { groupByList: true, onlyWithTask: false })).toEqual(all);
+    const withTask = arrangeOverview(all, LISTS, '2026-11-27', { groupByList: true, onlyWithTask: true });
+    expect(keys(withTask).sort()).toEqual(['card:1', 'plan:a', 'plan:b']);
+    expect(withTask.map(g => g.label)).toEqual(['Acme Corp', 'Internal', 'Not in the plan'].filter(l => withTask.some(g => g.label === l)));
+    const flat = arrangeOverview(all, LISTS, '2026-11-27', { groupByList: false, onlyWithTask: false });
+    expect(flat).toHaveLength(1);
+    expect(keys(flat)).toEqual(['card:2', 'plan:a', 'card:1', 'plan:c', 'plan:b']); // 27 Nov late, 27 Nov (local day), 25 Nov, 20 Nov, 1 Nov
+    expect(arrangeOverview([], LISTS, '2026-11-27', { groupByList: false, onlyWithTask: true })).toEqual([]);
   });
 });
