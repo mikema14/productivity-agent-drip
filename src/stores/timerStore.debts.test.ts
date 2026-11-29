@@ -51,8 +51,13 @@ describe('D1: Finish early under one minute', () => {
   });
 
   it('a session of a minute or more is saved with the elapsed minutes', async () => {
-    setTimer({ status: 'focus', sessionStartTime: new Date(Date.now() - 4 * 60_000), currentTaskId: '990001', intention: '' });
-    await useTimerStore.getState().finishEarly();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const now = new Date(2026, 10, 29, 10, 0, 0);
+      vi.setSystemTime(now);
+      setTimer({ status: 'focus', sessionStartTime: new Date(now.getTime() - 4 * 60_000), currentTaskId: '990001', intention: '' });
+      await useTimerStore.getState().finishEarly();
+    } finally { vi.useRealTimers(); }
     expect(window.timerAPI.saveSession).toHaveBeenCalledTimes(1);
     expect(vi.mocked(window.timerAPI.saveSession).mock.calls[0][0]).toMatchObject({ duration_minutes: 4, source: 'pomodoro', comment: 'Finished early (4m)' });
   });

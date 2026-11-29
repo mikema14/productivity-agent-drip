@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useEscapeClose } from '../../hooks/useEscapeClose';
 import { LIST_COLORS, DEFAULT_LIST_COLOR, textOnListColor } from '../../utils/listColors';
 import { useListsStore } from '../../stores/listsStore';
 import TaskIdInput from '../shared/TaskIdInput';
@@ -16,6 +17,7 @@ export default function CreateListModal({ onClose }: CreateListModalProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const createList = useListsStore(s => s.createList);
   const lists = useListsStore(s => s.lists);
+  useEscapeClose(true, onClose);
 
   const handleTaskSelect = (selectedTaskId: string, title: string) => {
     setTaskId(selectedTaskId);
