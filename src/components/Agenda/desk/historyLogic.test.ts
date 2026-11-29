@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { AgendaHistory, HistoryDay } from './agendaApi';
-import { barScale, cardTimeText, closedDay, daySegments, dayText, isEmptyWeek, stepsText, timeText, visibleDays, weekLabel, weekdayOf } from './historyLogic';
+import { barScale, hasWeekend, cardTimeText, closedDay, daySegments, dayText, isEmptyWeek, stepsText, timeText, visibleDays, weekLabel, weekdayOf } from './historyLogic';
 
 const day = (date: string, minutes: number, split?: Partial<Record<'focus' | 'manual' | 'meetings', number>>): HistoryDay => ({ date, minutes, ...split });
 const week = (minutes: number[]): HistoryDay[] => minutes.map((m, i) => day(`2026-11-${23 + i}`, m));
 
 describe('history logic', () => {
   it('labels a week by its Monday, also across a month', () => {
-    expect(weekLabel('2026-11-23')).toBe('23–29 Nov');
-    expect(weekLabel('2026-11-30')).toBe('30 Nov – 6 Dec');
-    expect(weekLabel('2026-12-28')).toBe('28 Dec – 3 Jan');
+    expect(weekLabel('2026-11-23')).toBe('23–27 Nov');
+    expect(weekLabel('2026-11-23', true)).toBe('23–29 Nov');
+    expect(weekLabel('2026-11-30')).toBe('30 Nov – 4 Dec');
+    expect(weekLabel('2026-11-30', true)).toBe('30 Nov – 6 Dec');
+    expect(weekLabel('2026-12-28', true)).toBe('28 Dec – 3 Jan');
+    expect(hasWeekend(week([60, 0, 0, 0, 0, 0, 0]))).toBe(false);
+    expect(hasWeekend(week([60, 0, 0, 0, 0, 0, 90]))).toBe(true);
     expect(weekdayOf('2026-11-23')).toBe('Mon');
     expect(weekdayOf('2026-11-29')).toBe('Sun');
   });

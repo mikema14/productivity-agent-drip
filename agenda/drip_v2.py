@@ -1382,7 +1382,8 @@ def connect_ro(db: Path) -> sqlite3.Connection:
 
 def history_time(conn, monday: date) -> tuple[list[dict], dict]:
     """Minutes per day (Mon..Sun, each split by source) and per source for the week, from the three places time lives: focus and manual sessions
-    (breaks are not time), Review's own entries (not to-dos), and accepted calendar meetings. Same total as Review."""
+    (breaks are not time), Review's own entries (not to-dos), and calendar meetings that are not dismissed, accepted or not: the rule of Review's tracked
+    figure (src/stores/logStore.ts loadDay keeps every proposal with dismissed = 0; reviewLogic.logSummary sums them all)."""
     days = [{"focus": 0, "manual": 0, "meetings": 0} for _ in range(7)]
     src = {"focus": 0, "manual": 0, "meetings": 0}
     have = existing_tables(conn)
@@ -1404,8 +1405,8 @@ def history_time(conn, monday: date) -> tuple[list[dict], dict]:
                               "AND date BETWEEN ? AND ?", (first, last)):
             add(r["d"], r["m"], "manual")
     if "calendar_proposals" in have:
-        for r in conn.execute("SELECT date AS d, duration_minutes AS m FROM calendar_proposals WHERE COALESCE(accepted, 0) = 1 "
-                              "AND COALESCE(dismissed, 0) = 0 AND date BETWEEN ? AND ?", (first, last)):
+        for r in conn.execute("SELECT date AS d, duration_minutes AS m FROM calendar_proposals "
+                              "WHERE COALESCE(dismissed, 0) = 0 AND date BETWEEN ? AND ?", (first, last)):
             add(r["d"], r["m"], "meetings")
     return days, src
 

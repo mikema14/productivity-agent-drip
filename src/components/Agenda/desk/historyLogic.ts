@@ -16,10 +16,10 @@ function localDay(date: string): Date {
   return new Date(y, m - 1, d);
 }
 
-/** `23–29 Nov`, or `30 Nov – 6 Dec` when the week crosses a month. */
-export function weekLabel(monday: string): string {
+/** `23–27 Nov` (Monday to Friday, the days the bars always show), or `23–29 Nov` when `weekend` (a Saturday or Sunday has time); `30 Nov – 4 Dec` when the span crosses a month. */
+export function weekLabel(monday: string, weekend = false): string {
   const a = localDay(monday);
-  const b = new Date(a.getFullYear(), a.getMonth(), a.getDate() + 6);
+  const b = new Date(a.getFullYear(), a.getMonth(), a.getDate() + (weekend ? 6 : 4));
   return a.getMonth() === b.getMonth()
     ? `${a.getDate()}–${b.getDate()} ${MONTHS[b.getMonth()]}`
     : `${a.getDate()} ${MONTHS[a.getMonth()]} – ${b.getDate()} ${MONTHS[b.getMonth()]}`;
@@ -46,6 +46,9 @@ export const stepsText = (s: { good: number; total: number }): string => `${s.go
 export function visibleDays(days: HistoryDay[]): HistoryDay[] {
   return days.filter((d, i) => i < 5 || d.minutes > 0);
 }
+
+/** A Saturday or Sunday has time: the label then names the whole week, as the bars show it. */
+export const hasWeekend = (days: HistoryDay[]): boolean => days.some((d, i) => i >= 5 && d.minutes > 0);
 
 export interface Segment { source: HistorySource; minutes: number; percent: number }
 

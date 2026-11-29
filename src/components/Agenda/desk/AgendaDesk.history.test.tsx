@@ -29,8 +29,10 @@ function weekData(monday: string, filled: boolean): AgendaHistory {
 }
 
 const asked: string[] = [];
+const compute = vi.fn(async () => undefined);
 function server(opts: { fail?: boolean } = {}) {
   asked.length = 0;
+  compute.mockClear();
   const request = vi.fn(async (method: string, path: string) => {
     asked.push(`${method} ${path}`);
     if (method !== 'GET') return { status: 200, data: { ok: true } };
@@ -52,6 +54,7 @@ beforeEach(() => {
   useAgendaStore.getState().stopPolling();
   useAgendaStore.setState({ now: null, rules: null, error: null, selectedId: null, todayKey: null, open: false, view: 'history', search: '', historyWeek: null, history: null, historyError: null });
   useListsStore.setState({ items: [], lists: [] });
+  window.dashboardAPI = { ...window.dashboardAPI, computeWeeklySummary: compute } as unknown as Window['dashboardAPI'];
 });
 afterEach(() => { useAgendaStore.getState().stopPolling(); });
 
@@ -67,7 +70,7 @@ async function open(opts: { fail?: boolean } = {}) {
 describe('History (C11)', () => {
   it('shows the week: four numbers, a bar per working day, and the closed cards with how each ended', async () => {
     await open();
-    expect(screen.getByTestId('history-week')).toHaveTextContent('Week 23–29 Nov');
+    expect(screen.getByTestId('history-week')).toHaveTextContent('Week 23–27 Nov');
     expect(screen.getByTestId('history-tracked')).toHaveTextContent('9 h 25 m');
     expect(screen.getByText('Tracked')).toBeInTheDocument();
     expect(screen.queryByText('Logged')).toBeNull();
@@ -100,12 +103,12 @@ describe('History (C11)', () => {
     expect(next).toHaveAttribute('title', 'This is the latest week');
     await user.click(prev);
     await settle();
-    expect(screen.getByTestId('history-week')).toHaveTextContent('Week 16–22 Nov');
+    expect(screen.getByTestId('history-week')).toHaveTextContent('Week 16–20 Nov');
     expect(asked).toContain('GET /api/history?week=2026-11-16');
     expect(screen.getByRole('button', { name: 'Next week' })).toBeEnabled();
     await user.click(screen.getByRole('button', { name: 'Next week' }));
     await settle();
-    expect(screen.getByTestId('history-week')).toHaveTextContent('Week 23–29 Nov');
+    expect(screen.getByTestId('history-week')).toHaveTextContent('Week 23–27 Nov');
     expect(screen.getByRole('button', { name: 'Next week' })).toBeDisabled();
   });
 
@@ -139,5 +142,29 @@ describe('History (C11)', () => {
     expect(nav().getByRole('button', { name: 'History' })).toHaveAttribute('aria-current', 'page');
     expect(nav().queryByRole('button', { name: /Insights/ })).toBeNull();
     expect(asked.filter(a => a.startsWith('GET /api/history'))).toEqual(['GET /api/history']);
+  });
+
+  it('the label names Monday to Friday, like the bars, and the whole week once a weekend day has time', async () => {
+    const user = await open();
+    expect(screen.getByTestId('history-week')).toHaveTextContent('Week 23–27 Nov');
+    await user.click(screen.getByRole('button', { name: 'Previous week' }));
+    await settle();
+    const weekend = weekData('2026-11-16', true);
+    weekend.days[6] = { ...weekend.days[6], minutes: 90, meetings: 90 };
+    useAgendaStore.setState({ history: weekend });
+    await settle();
+    expect(screen.getByTestId('history-week')).toHaveTextContent('Week 16–22 Nov');
+  });
+
+  it('opening History refreshes the weekly summary Raycast reads, once for each week shown (the same call Insights made)', async () => {
+    const user = await open();
+    expect(compute.mock.calls).toEqual([[THIS_WEEK]]);
+    await user.click(screen.getByRole('button', { name: 'Previous week' }));
+    await settle();
+    await user.click(screen.getByRole('button', { name: 'Next week' }));
+    await settle();
+    await user.click(screen.getByRole('button', { name: 'Previous week' }));
+    await settle();
+    expect(compute.mock.calls).toEqual([[THIS_WEEK], ['2026-11-16']]);
   });
 });

@@ -1,8 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useAgendaStore } from './agendaStore';
 import type { AgendaHistory } from './agendaApi';
 import {
-  SOURCES, SOURCE_NAME, barScale, cardTimeText, closedDay, closedTitle, dayText, daySegments, isEmptyWeek, stepsText, timeText, visibleDays, weekLabel,
+  SOURCES, SOURCE_NAME, barScale, cardTimeText, closedDay, closedTitle, dayText, daySegments, hasWeekend, isEmptyWeek, stepsText, timeText, visibleDays, weekLabel,
 } from './historyLogic';
 
 /** How often the open week is read again (the numbers move while you track time). */
@@ -88,6 +88,15 @@ export default function HistoryView() {
     return () => clearInterval(id);
   }, []);
 
+  // Insights was the only thing that refreshed `weekly_summaries` (Raycast's weekly-stats reads it): the same call, once per week shown
+  const summarised = useRef(new Set<string>());
+  const shownWeek = history && (week === null || history.week === week) ? history.week : null;
+  useEffect(() => {
+    if (!shownWeek || summarised.current.has(shownWeek)) return;
+    summarised.current.add(shownWeek);
+    void Promise.resolve(window.dashboardAPI?.computeWeeklySummary?.(shownWeek)).catch(() => { /* no data yet */ });
+  }, [shownWeek]);
+
   const go = (to: string | null) => useAgendaStore.getState().setHistoryWeek(to);
   // the arrows work on the data that is on screen; before the first answer there is no week to step from
   const shown = history && (week === null || history.week === week) ? history : null;
@@ -98,7 +107,7 @@ export default function HistoryView() {
         <h2>History</h2>
         <span className="ad-wk" role="group" aria-label="Week">
           <button type="button" className="ad-btn ghost" aria-label="Previous week" disabled={!shown} title={shown ? undefined : 'Loading the week'} onClick={() => shown && go(shown.prev)}>{'‹'}</button>
-          <b data-testid="history-week">{shown ? `Week ${weekLabel(shown.week)}` : 'Week'}</b>
+          <b data-testid="history-week">{shown ? `Week ${weekLabel(shown.week, hasWeekend(shown.days))}` : 'Week'}</b>
           <button type="button" className="ad-btn ghost" aria-label="Next week" disabled={!shown?.next} title={shown?.next ? undefined : shown ? 'This is the latest week' : 'Loading the week'} onClick={() => shown?.next && go(shown.next)}>{'›'}</button>
         </span>
         <span className="ad-hkey" aria-label="Colours">

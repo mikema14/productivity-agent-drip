@@ -1,5 +1,5 @@
 """Whole Drip C11: History, one week of time from every source and of closed cards. Time = focus sessions (not breaks) + Review's
-own entries + accepted meetings, per day and per source, the same total; closed cards = went into done / approved / answered /
+own entries + meetings that are not dismissed (accepted or not, as Review counts them), per day and per source, the same total; closed cards = went into done / approved / answered /
 dismissed in the week, each once, outcome in words; Steps run unchanged = the sidebar's weekly score; the route and the command
 only read. Made-up data on a temp DB, never the real one.
 
@@ -60,8 +60,8 @@ class History(Base):
     def test_1_logged_is_the_three_sources_and_the_days_give_the_same_total(self):
         self.put_time()
         h = self.hist()
-        # sessions 25+45+50+30, entries 60+20, accepted meetings 30+90 (Sunday), no breaks, no to-do, nothing from other weeks
-        expected = (25 + 45 + 50 + 30) + (60 + 20) + (30 + 90)
+        # sessions 25+45+50+30, entries 60+20, meetings 30+60+90 (the unaccepted one counts as in Review; the dismissed one not), no breaks, no to-do, nothing from other weeks
+        expected = (25 + 45 + 50 + 30) + (60 + 20) + (30 + 60 + 90)
         self.assertEqual(h["totals"]["logged_minutes"], expected)
         self.assertEqual(sum(d["minutes"] for d in h["days"]), expected)
         self.assertEqual(sum(h["sources"].values()), expected)
@@ -69,14 +69,14 @@ class History(Base):
             self.assertEqual(d["minutes"], d["focus"] + d["manual"] + d["meetings"])
         self.assertEqual({k: sum(d[k] for d in h["days"]) for k in ("focus", "manual", "meetings")}, h["sources"])
         self.assertEqual([d["date"] for d in h["days"]], [f"2026-11-{n}" for n in range(23, 30)])
-        # Mon 25+45, Tue 60, Wed 50+30, Thu 30+0, Fri 20, Sat 0, Sun 90
-        self.assertEqual([d["minutes"] for d in h["days"]], [70, 60, 80, 30, 20, 0, 90])
-        self.assertEqual(h["sources"], {"focus": 70, "manual": 50 + 60 + 20, "meetings": 30 + 30 + 90})
+        # Mon 25+45, Tue 60, Wed 50+30+60 (unaccepted meeting), Thu 30, Fri 20, Sat 0, Sun 90
+        self.assertEqual([d["minutes"] for d in h["days"]], [70, 60, 140, 30, 20, 0, 90])
+        self.assertEqual(h["sources"], {"focus": 70, "manual": 50 + 60 + 20, "meetings": 30 + 30 + 60 + 90})
         # the same number from the raw tables, as the check says
         raw = self.sql("""SELECT (SELECT COALESCE(SUM(duration_minutes), 0) FROM pomodoro_sessions WHERE source != 'break'
                             AND date(start_at, 'localtime') BETWEEN '2026-11-23' AND '2026-11-29')
                          + (SELECT COALESCE(SUM(duration_minutes), 0) FROM adhoc_entries WHERE is_todo = 0 AND date BETWEEN '2026-11-23' AND '2026-11-29')
-                         + (SELECT COALESCE(SUM(duration_minutes), 0) FROM calendar_proposals WHERE accepted = 1 AND dismissed = 0
+                         + (SELECT COALESCE(SUM(duration_minutes), 0) FROM calendar_proposals WHERE dismissed = 0
                             AND date BETWEEN '2026-11-23' AND '2026-11-29') AS m""")[0]["m"]
         self.assertEqual(h["totals"]["logged_minutes"] - raw, 0)
 
