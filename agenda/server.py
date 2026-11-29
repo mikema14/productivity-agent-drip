@@ -808,7 +808,8 @@ def rel(folder: str) -> str:
 
 def find_card(item_id: int) -> dict | None:
     now = drip(["now"])
-    for c in now.get("cards", []) + now.get("info", []) + now.get("to_log", []):
+    # "later" = cards set aside to the plan (state snoozed): Later's detail offers Run a step on them, so they are found too
+    for c in now.get("cards", []) + now.get("info", []) + now.get("to_log", []) + now.get("later", []):
         if c["id"] == item_id:
             return c
     return None

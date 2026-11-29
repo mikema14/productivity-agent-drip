@@ -60,13 +60,17 @@ async function preflight() {
   if (working.length) fail(`Agenda session(s) still working on card(s) ${working.join(', ')}; wait until they finish, then rerun`);
 }
 
+// immutable=1: a plain read-only open of a WAL database fails ("unable to open database file") once Drip is quit and
+// -wal/-shm are gone, because SQLite wants to create them. Drip is not running here (checked above), so nothing is lost.
+const RO_URI = `file:${DB_PATH}?immutable=1`;
+
 /** Card ids in agenda_items whose background session is still working ([] when the table does not exist). */
 function agendaSessionsWorking() {
   const q = "SELECT id FROM agenda_items WHERE state IN ('running', 'approving') AND session_id LIKE 'bg:%'";
   try {
-    const has = execFileSync('/usr/bin/sqlite3', ['-readonly', DB_PATH, "SELECT 1 FROM sqlite_master WHERE name = 'agenda_items'"], { encoding: 'utf8' }).trim();
+    const has = execFileSync('/usr/bin/sqlite3', ['-readonly', RO_URI, "SELECT 1 FROM sqlite_master WHERE name = 'agenda_items'"], { encoding: 'utf8' }).trim();
     if (!has) return [];
-    return execFileSync('/usr/bin/sqlite3', ['-readonly', DB_PATH, q], { encoding: 'utf8' }).split('\n').filter(Boolean);
+    return execFileSync('/usr/bin/sqlite3', ['-readonly', RO_URI, q], { encoding: 'utf8' }).split('\n').filter(Boolean);
   } catch (e) {
     fail(`cannot read Agenda sessions from ${DB_PATH}: ${e.message}`);
   }
