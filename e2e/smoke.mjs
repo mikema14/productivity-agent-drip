@@ -606,9 +606,9 @@ async function main() {
       await go('Review');
       await reviewWalk(page, shot);
       await shot('review');
-      // C11: History replaces Insights; it reads the Agenda server, which is off in this run, so the screen shows its plain "could not be read" note (no write either way)
+      // C11: History replaces Insights; it reads the Agenda server, which is off in this run (DRIP_TEST_MODE), so the Agenda area shows its plain "runs in the installed Drip" note instead, as Waiting on you does (no write either way)
       await go('History');
-      await page.getByRole('region', { name: 'History' }).waitFor();
+      await page.getByRole('region', { name: 'History' }).or(page.getByText(/The Agenda runs in the installed Drip|Starting the Agenda/)).or(page.getByRole('button', { name: 'Restart Agenda' })).first().waitFor({ timeout: 20_000 });
       await page.waitForTimeout(800);
       await shot('history');
       await go('Settings');
