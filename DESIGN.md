@@ -35,11 +35,14 @@ CSS reads the `--b-*` names. Components never carry a colour: use the Tailwind c
 | Scrim | `bg-scrim` | the dimmed layer behind a modal |
 
 - Agenda desk variables (`--b-fg`, `--b-2`, `--b-3`, `--b-line`, `--b-sel`, `--b-acc`, `--b-or`, `--b-red`, `--b-gr`, `--b-src-*`)
-  are used only inside `src/theme/agendaTokens.css` and the `.ad-*` classes; source badges (Easy8, Teams, mail, idea) use `--b-src-*`.
+  belong to `src/theme/agendaTokens.css` and the `.ad-*` classes; a few Agenda / Sidebar components also read them in inline
+  styles (`style={{ color: 'var(--b-red)' }}`), which is allowed. Elsewhere use the Tailwind classes. Source badges (Easy8,
+  Teams, mail, idea) use `--b-src-*`.
 - List colours are data, not tokens: `src/utils/listColors.ts` draws them per set so a dot stays readable on every surface.
 - Translucency (`bg-accent/10`, `border-accent/40`) is allowed on role colours; a raw palette colour is not.
-- Forbidden in a component (the guard test fails on them): `#rrggbb`, `rgb(…)` / `hsl(…)` literals, `text-white`, `bg-white`,
-  `*-black`, `gray|slate|zinc|neutral|blue|red|green|amber|orange|emerald-*` classes. `rgb(var(--x))` is fine.
+- Forbidden in a component (the guard test fails on them): `#rrggbb`, `rgb(…)` / `hsl(…)` literals (also in `src/index.css`), named colours in inline
+  styles (`color: 'white'`), `text-white`, `bg-white`, `*-black`, and any Tailwind palette class (`gray`, `slate`, `purple`, `blue`, `amber`, …`-500`).
+  `rgb(var(--x))` is fine.
 
 ## 3. Type
 
@@ -63,13 +66,13 @@ Loaded in `index.html`; mapped in `tailwind.config.js`.
 | Task input | `src/components/shared/TaskIdInput.tsx`, `src/components/Timer/TaskPicker.tsx` | picker: `/` search, arrows, Enter |
 | Numbered section label | `SectionHeader` in `src/components/Timer/FocusBlock.tsx` | `01 Focus`, `02 Tasks` |
 | Countdown | `src/components/Timer/CountdownDigits.tsx`, `TickRuler.tsx` | amber only while running |
-| Duration switch | `src/components/Timer/DurationSegments.tsx` | joined segmented control: active = `bg-accent text-on` |
+| Segmented switch | `src/components/Timer/DurationSegments.tsx` (example) | joined buttons, each with `aria-pressed`; the active one is `bg-accent text-on`. The guard allows a solid fill on a button that has `aria-pressed`, so a new switch needs no exception |
 | Key hint | `src/components/Agenda/desk/Kbd.tsx` (desk), `kbd` prop (KeyButton) | shown only while the window has focus: `src/hooks/useWindowFocus.ts` |
 | Hover actions | `.plan-card-actions`, `.row-actions` in `src/index.css` | hidden = `pointer-events-none` until hover or focus-within |
 | Quiet scroller | `.scroll-x-quiet` in `src/index.css` | toolbars below `wide:` |
 | Agenda desk | `.ad-*` classes in `src/theme/agendaTokens.css` | layout only; colours come from `appTokens.css` |
 | Escape closes | `src/hooks/useEscapeClose.ts` | topmost window only |
-| LED | `bg-focus shadow-led` (4 px) | running only |
+| LED | `bg-focus shadow-led` (6 px, `w-1.5 h-1.5`) | running only |
 
 A switch that is on keeps its pressed look under the pointer. If a primitive cannot do what you need, extend it; do not write a
 second button with its own solid fill (the guard test counts those).
@@ -106,6 +109,7 @@ second button with its own solid fill (the guard test counts those).
 
 ## 8. Screen patterns
 
+The pictures are generated, not in git (`e2e/screenshots/` is gitignored). They need Playwright (`devDependencies` in `package.json`) and axe (`e2e/axe/`, already installed with the repo).
 Look at the current screens (regenerate any time, safe while Drip runs, no Electron and no database):
 `node e2e/screens.mjs --out design-ref --schemes dark,light --sizes 1200x800` → `e2e/screenshots/design-ref/<screen>-1200x800-<dark|light>.png`.
 

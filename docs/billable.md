@@ -70,7 +70,7 @@ Types updated in [src/types/index.ts](../src/types/index.ts): `TaskList.billable
 
 A single reusable pill — **`BillableToggle`**
 ([src/components/shared/BillableToggle.tsx](../src/components/shared/BillableToggle.tsx))
-— is used everywhere for visual consistency (see `UI_DESIGN_SYSTEM.md` → "Billable toggle").
+— is used everywhere for visual consistency (see `Prompts & Docs/archive/UI_DESIGN_SYSTEM.md` → "Billable toggle", pre-v2; current rules in `DESIGN.md`).
 
 - **Timer task picker** — toggle next to the selected task, pre-filled from the task default.
 - **CreateListModal** — "Billable by default" row under the Task ID field.

@@ -1,6 +1,6 @@
 # Archive
 
-Historical prompts, status snapshots and superseded specs moved here on 2026-09-26. Nothing in the repo references these files; they are kept for provenance, not for use. Current docs: the agent guide `Drip/CLAUDE.md` (outside the repo), `Redesign/` one level up and `DESIGN.md` in the repo root (`UI_DESIGN_SYSTEM.md` moved here, kept for provenance), and technical notes in the repo's `docs/`.
+Historical prompts, status snapshots and superseded specs moved here on 2026-09-26. Only history notes reference these files; they are kept for provenance, not for use. Current docs: the agent guide `Drip/CLAUDE.md` (outside the repo), `Redesign/` one level up and `DESIGN.md` in the repo root (the pre-v2 design system file sits in this folder, kept for provenance), and technical notes in the repo's `docs/`.
 
 | File | What it was | Why archived |
 |------|-------------|--------------|

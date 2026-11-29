@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 const SRC = resolve(__dirname, '..');
 
 interface Finding { file: string; line: number; rule: Rule; text: string }
-type Rule = 'hex' | 'rgb-literal' | 'tailwind-palette' | 'hash-before-id' | 'own-fill-button';
+type Rule = 'hex' | 'rgb-literal' | 'named-colour' | 'tailwind-palette' | 'hash-before-id' | 'own-fill-button';
 
 const SKIP_DIRS = ['theme', 'overlay', 'test'];
 const SKIP_FILES = ['utils/listColors.ts'];
@@ -34,8 +34,9 @@ function files(dir: string, out: string[] = []): string[] {
 
 const HEX = /(?<![&\w#])#[0-9a-fA-F]{3,8}\b/;
 const RGB = /\b(?:rgba?|hsla?)\((?!var\()/;
-const PALETTE = /(?<![\w-])(?:[a-z-]+:)*(?:text|bg|border(?:-[trblxy])?|ring|fill|stroke|from|to|via|divide|outline|decoration|placeholder|shadow|caret)-(?:white|black|(?:gray|slate|zinc|neutral|blue|red|green|amber|orange|emerald)(?:-\d{2,3})?)(?:\/\d+)?(?![\w-])/;
+const PALETTE = /(?<![\w-])(?:[a-z-]+:)*(?:text|bg|border(?:-[trblxy])?|ring|fill|stroke|from|to|via|divide|outline|decoration|placeholder|shadow|caret)-(?:white|black|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)(?:-\d{2,3})?)(?:\/\d+)?(?![\w-])/;
 // `#` straight before an id in screen text: JSX text `#{id}` or a template that starts with it. Error-message prose ("Task #12 not found") is fine.
+const NAMED = /(?:color|background|backgroundColor|borderColor|fill|stroke)\s*:\s*['"](?:white|black|red|green|blue|gray|grey|orange|yellow|purple|pink|cyan|magenta|teal|navy|brown|silver|gold)['"]/i;
 const HASH_ID = /(?:^|>)\s*#\{[A-Za-z_]|`#\$\{/;
 const SOLID_FILL = /(?<![\w-])(?:[a-z-]+:)*bg-(?:accent|focus)(?![\w/-])/;
 
@@ -60,20 +61,25 @@ function buttonTags(src: string): { line: number; text: string }[] {
 
 export function scan(): Finding[] {
   const found: Finding[] = [];
-  for (const full of files(SRC)) {
+  for (const full of [...files(SRC), join(SRC, 'index.css')]) {
     const file = relative(SRC, full).split(sep).join('/');
     const src = readFileSync(full, 'utf8');
     src.split('\n').forEach((text, i) => {
       if (isComment(text)) return;
       const add = (rule: Rule) => found.push({ file, line: i + 1, rule, text: text.trim().slice(0, 120) });
+      const css = file.endsWith('.css');
       if (HEX.test(text)) add('hex');
       if (RGB.test(text)) add('rgb-literal');
+      if (css) return;
       if (PALETTE.test(text)) add('tailwind-palette');
+      if (NAMED.test(text)) add('named-colour');
       if (HASH_ID.test(text)) add('hash-before-id');
     });
+    if (file.endsWith('.css')) continue;
     if (!BUTTON_PRIMITIVES.includes(file)) {
       for (const tag of buttonTags(src)) {
-        if (SOLID_FILL.test(tag.text)) found.push({ file, line: tag.line, rule: 'own-fill-button', text: tag.text.replace(/\s+/g, ' ').slice(0, 120) });
+        // A pressed state (`aria-pressed`) = a segmented switch / toggle: its active segment may carry `bg-accent text-on` (DESIGN.md section 4).
+        if (SOLID_FILL.test(tag.text) && !/aria-pressed/.test(tag.text)) found.push({ file, line: tag.line, rule: 'own-fill-button', text: tag.text.replace(/\s+/g, ' ').slice(0, 120) });
       }
     }
   }
@@ -87,21 +93,16 @@ export function scan(): Finding[] {
  */
 const EXCEPTIONS: Record<string, Partial<Record<Rule, { count: number; why: string }>>> = {
   'services/db.ts': { hex: { count: 1, why: 'SQL default of lists.color (stored data, main process), not a screen colour' } },
+  'index.css': { hex: { count: 2, why: 'the `#000` in the mask-composite trick is a luminance mask, never painted' } },
   'components/shared/TaskIdInput.tsx': { 'hash-before-id': { count: 1, why: 'suggestion row shows #id since v1; removing it would change the look (Marek decides)' } },
   'components/shared/TaskIdBadge.tsx': { 'hash-before-id': { count: 1, why: 'non-plain badge variant prints #id; plain is the v2 look (Marek decides whether to drop the variant)' } },
   // Solid-fill buttons written by hand before the guard existed. Each is a candidate to move to KeyButton / Pill.
   'components/Settings/Settings.tsx': { 'own-fill-button': { count: 1, why: 'Save settings key, legacy' } },
-  'components/DailyLog/TodaysThree.tsx': { 'own-fill-button': { count: 1, why: 'joined segmented switch (active Carry), legacy' } },
-  'components/DailyLog/EntriesFilterRow.tsx': { 'own-fill-button': { count: 1, why: 'joined segmented switch List | Timeline' } },
   'components/DailyLog/AddEntryModal.tsx': { 'own-fill-button': { count: 1, why: 'modal submit key, legacy' } },
   'components/DailyLog/TemplateManagerModal.tsx': { 'own-fill-button': { count: 2, why: 'modal submit keys, legacy' } },
   'components/Lists/LogTimeModal.tsx': { 'own-fill-button': { count: 1, why: 'modal submit key, legacy' } },
-  'components/Lists/TimerTaskList.tsx': { 'own-fill-button': { count: 1, why: 'joined segmented switch, legacy' } },
-  'components/Timer/TaskResultList.tsx': { 'own-fill-button': { count: 1, why: 'joined segmented switch Recent | Planned' } },
   'components/Timer/BoundaryConfirmDialog.tsx': { 'own-fill-button': { count: 1, why: 'dialog confirm key, legacy' } },
   'components/Timer/CancelConfirmModal.tsx': { 'own-fill-button': { count: 1, why: 'dialog confirm key, legacy' } },
-  'components/Timer/DurationSegments.tsx': { 'own-fill-button': { count: 1, why: 'joined segmented switch 15/25/50/90' } },
-  'components/Timer/NowAside.tsx': { 'own-fill-button': { count: 1, why: 'joined segmented switch Timeline | Tasks' } },
 };
 
 describe('design guard: no colour, #id or hand-made solid button outside the system', () => {
