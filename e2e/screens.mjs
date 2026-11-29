@@ -42,6 +42,7 @@ const ONLY_REVIEW = arg('only', '') === 'review'; // C7: Review list, timeline, 
 const ONLY_C8 = arg('only', '') === 'c8'; // C8: Settings, Plan board (all, one list), new-list window
 const ONLY_C9 = arg('only', '') === 'c9'; // C9: Today (a meeting, then a plan item selected)
 const ONLY_C10 = arg('only', '') === 'c10'; // C10: Later, Overview (list, one group folded, board)
+const ONLY_C11 = arg('only', '') === 'c11'; // C11: History (the made-up populated week, then this week: zeros)
 const SIZES = arg('sizes', '1200x800,800x600').split(',').map(s => s.split('x').map(Number));
 
 function fail(msg) {
@@ -291,7 +292,7 @@ async function main() {
           await nav.getByRole('button', { name: label }).click();
         };
 
-        if (!ONLY_NOW && !ONLY_REVIEW && !ONLY_C8 && !ONLY_C9 && !ONLY_C10) {
+        if (!ONLY_NOW && !ONLY_REVIEW && !ONLY_C8 && !ONLY_C9 && !ONLY_C10 && !ONLY_C11) {
           await go('Waiting on you');
           await page.getByText('Fixture: Acme export fails on large files').first().waitFor({ timeout: 20_000 });
           await measure('agenda');
@@ -304,6 +305,17 @@ async function main() {
           await page.getByTestId('plan-subheader').waitFor();
         };
 
+        if (ONLY_C11) {
+          // C11: History reads only. The fixture answers the populated week first (the one before this week); one step forward is this week, empty (zeros, a plain note). Nothing is clicked but the arrow.
+          await go('History');
+          await page.getByTestId('history-row').first().waitFor({ timeout: 20_000 });
+          await measure('c11-history');
+          await page.getByRole('button', { name: 'Next week' }).click();
+          await page.getByText('Nothing this week').waitFor({ timeout: 20_000 });
+          await measure('c11-history-empty');
+          await ctx.close();
+          continue;
+        }
         if (ONLY_C10) {
           // C10: Later, then the Overview as a list, with one group folded, then as a board; only rows are selected, groups folded and the switch pressed (nothing is moved, dropped or started).
           await go('Later');
@@ -406,6 +418,10 @@ async function main() {
         await go('Review');
         await page.getByTestId('review-date').waitFor();
         await measure('review');
+
+        await go('History');
+        await page.getByTestId('history-row').first().waitFor({ timeout: 20_000 });
+        await measure('history');
 
         await go('Settings');
         await measure('settings');

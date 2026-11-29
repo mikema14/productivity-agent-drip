@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { agendaGet, logClick, type AgendaNow, type StepRules } from './agendaApi';
+import { agendaGet, agendaHistory, logClick, type AgendaHistory, type AgendaNow, type StepRules } from './agendaApi';
 
 /** Refresh rhythm (plan: data flow): quick while something works, calm otherwise, rare when Agenda is closed. */
 export const POLL_BUSY_MS = 2500;
@@ -30,11 +30,11 @@ export function keepSelection(prev: AgendaNow | null, next: AgendaNow, id: numbe
   return after?.id ?? next.cards[next.cards.length - 1].id;
 }
 
-export type DeskView = 'waiting' | 'running' | 'today' | 'later' | 'overview' | 'log' | 'info';
+export type DeskView = 'waiting' | 'running' | 'today' | 'later' | 'overview' | 'history' | 'log' | 'info';
 /** The views built of rows that may be plan items as well as cards (C9, C10); their selection is `todayKey`. */
 export type RowView = 'today' | 'later' | 'overview';
-/** The views that list only Agenda cards. */
-export type CardView = Exclude<DeskView, RowView>;
+/** The views that list only Agenda cards (History is a screen of its own: a week of time and closed cards). */
+export type CardView = Exclude<DeskView, RowView | 'history'>;
 export const isRowView = (v: DeskView): v is RowView => v === 'today' || v === 'later' || v === 'overview';
 
 /** Overview shows a list (default) or today's Plan board with its lists. */
@@ -63,6 +63,13 @@ interface AgendaStoreState {
   overviewOnlyWithTask: boolean;
   toggleOverviewGroupByList: () => void;
   toggleOverviewOnlyWithTask: () => void;
+  /** History (C11): the week on screen (its Monday; null = this week), its data, the last problem and whether a read is out. */
+  historyWeek: string | null;
+  history: AgendaHistory | null;
+  historyError: string | null;
+  setHistoryWeek: (week: string | null) => void;
+  /** One read of /api/history for the week on screen. Never writes anything. */
+  loadHistory: () => Promise<void>;
   setSearch: (search: string) => void;
   command: AgendaCommand | null;
   sendCommand: (kind: AgendaCommandKind) => void;
@@ -112,6 +119,17 @@ export const useAgendaStore = create<AgendaStoreState>((set, get) => {
     overviewCollapsed: [],
     toggleOverviewGroup: key => set(s => ({ overviewCollapsed: s.overviewCollapsed.includes(key) ? s.overviewCollapsed.filter(k => k !== key) : [...s.overviewCollapsed, key] })),
     setSearch: search => set({ search }),
+    historyWeek: null,
+    history: null,
+    historyError: null,
+    setHistoryWeek: historyWeek => { set({ historyWeek }); void get().loadHistory(); },
+    loadHistory: async () => {
+      const asked = get().historyWeek;
+      const res = await agendaHistory(asked);
+      if (get().historyWeek !== asked) return; // the arrows moved on while this read was out
+      if (res.ok && res.data && Array.isArray(res.data.days) && Array.isArray(res.data.closed)) set({ history: res.data, historyError: null });
+      else set({ historyError: res.ok ? 'The Agenda server answered with something unexpected.' : res.error });
+    },
     command: null,
     sendCommand: kind => set(s => ({ command: { kind, n: (s.command?.n ?? 0) + 1 } })),
     clearCommand: () => set({ command: null }),

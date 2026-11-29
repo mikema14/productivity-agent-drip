@@ -21,6 +21,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -1044,6 +1045,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(now_payload())
         if self.path == "/api/rules":
             return self._json(step_rules())
+        if self.path.split("?")[0] == "/api/history":  # Whole Drip C11: one week, read only (a read-only connection)
+            raw = (parse_qs(urlparse(self.path).query).get("week") or [None])[0]
+            if raw is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+                return self._json({"ok": False, "error": "week must be a date YYYY-MM-DD"}, 400)
+            out = drip(["history", *(["--week", raw] if raw else [])])
+            return self._json(out, 200 if out.get("ok") else 400 if "week must" in str(out.get("error")) else 500)
         self._json({"error": "not found"}, 404)
 
     def do_POST(self):

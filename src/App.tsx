@@ -5,7 +5,6 @@ import MainContent from './components/Layout/MainContent';
 import Timer from './components/Timer/Timer';
 import DailyLog from './components/DailyLog/DailyLog';
 import Settings from './components/Settings/Settings';
-import ProgressPage from './components/Progress/ProgressPage';
 import AgendaView from './components/Agenda/AgendaView';
 import CreateListModal from './components/Lists/CreateListModal';
 import KickoffTakeover from './components/Kickoff/KickoffTakeover';
@@ -82,8 +81,6 @@ function App() {
         return <Timer onNavigate={setCurrentView} />;
       case 'daily-log':
         return <DailyLog onNavigate={setCurrentView} />;
-      case 'progress':
-        return <ProgressPage />;
       case 'settings':
         return <Settings />;
       default:

@@ -16,7 +16,7 @@ export interface DeskGroup {
 /** States that ask for Marek's own act (same list as the classic page). */
 const WAITING_STATES = ['new', 'waiting', 'stuck', 'approve_failed'];
 
-export const VIEW_LABEL: Record<DeskView, string> = { waiting: 'Waiting on you', running: 'Running', today: 'Today', later: 'Later', overview: 'Overview', log: 'Log time', info: 'For info' };
+export const VIEW_LABEL: Record<DeskView, string> = { waiting: 'Waiting on you', running: 'Running', today: 'Today', later: 'Later', overview: 'Overview', history: 'History', log: 'Log time', info: 'For info' };
 
 const PLAN_WORD: Record<string, string> = { today: 'Today', this_week: 'This week', backlog: 'Backlog' };
 
@@ -74,7 +74,7 @@ function matches(item: DeskItem, query: string): boolean {
 
 /** Groups of a view in the order /api/now returns the cards: Client, Other, Running (Waiting on you), one group (the rest). */
 export function buildGroups(now: AgendaNow | null, view: DeskView, query = ''): DeskGroup[] {
-  if (!now || isRowView(view)) return []; // Today, Later and Overview are built of rows (`todayLogic`, `laterLogic`, `overviewLogic`)
+  if (!now || isRowView(view) || view === 'history') return []; // Today, Later and Overview are built of rows (`todayLogic`, `laterLogic`, `overviewLogic`); History has its own data
   const cards = now.cards;
   const group = (key: DeskGroup['key'], label: string, items: DeskItem[]): DeskGroup => ({ key, label, items: items.filter(i => matches(i, query)) });
   let groups: DeskGroup[];

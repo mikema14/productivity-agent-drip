@@ -1335,10 +1335,183 @@ def week_start_utc() -> str:
     return iso(datetime.combine(monday, datetime.min.time()).astimezone().astimezone(timezone.utc))
 
 
-def week_scores(conn) -> dict:
-    rows = [json.loads(r["detail"]) for r in conn.execute(
-        "SELECT detail FROM agenda_events WHERE kind = 'score' AND at >= ?", (week_start_utc(),))]
+def week_scores(conn, monday: date | None = None) -> dict:
+    """Steps the agent suggested that Marek ran unchanged (good) of all he decided on, for the week of `monday` (default: this week,
+    open-ended as before, so the sidebar line and History's number are one function)."""
+    if monday is None:
+        sql, args = "SELECT detail FROM agenda_events WHERE kind = 'score' AND at >= ?", (week_start_utc(),)
+    else:
+        sql, args = ("SELECT detail FROM agenda_events WHERE kind = 'score' AND at >= ? AND at < ?",
+                     (local_day_utc(monday), local_day_utc(monday + timedelta(days=7))))
+    rows = [json.loads(r["detail"]) for r in conn.execute(sql, args)]
     return {"good": sum(1 for d in rows if d.get("score", 0) > 0), "total": len(rows)}
+
+
+def local_day_utc(d: date) -> str:
+    """UTC instant of local midnight at the start of `d`, as the iso strings in agenda_events."""
+    return iso(datetime.combine(d, datetime.min.time()).astimezone().astimezone(timezone.utc))
+
+
+# ---------- history (Whole Drip C11) ----------
+
+CLOSED_STATES = ("done", "approved", "answered", "dismissed")
+SOURCE_OF = {"pomodoro": "focus", "manual": "manual", "calendar": "meetings"}
+
+
+def history_monday(week: str | None) -> date:
+    if not week:
+        t = local_today()
+        return t - timedelta(days=t.weekday())
+    try:
+        d = date.fromisoformat(week)
+    except ValueError:
+        raise Fail("week must be a date YYYY-MM-DD", 1)
+    if d.weekday() != 0:
+        raise Fail("week must be a Monday", 1)
+    return d
+
+
+def connect_ro(db: Path) -> sqlite3.Connection:
+    """A connection that cannot write (History reads only)."""
+    if not Path(db).exists():
+        raise Fail(f"database not found: {db}")
+    conn = sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True, timeout=5.0)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def history_time(conn, monday: date) -> tuple[list[dict], dict]:
+    """Minutes per day (Mon..Sun, each split by source) and per source for the week, from the three places time lives: focus and manual sessions
+    (breaks are not time), Review's own entries (not to-dos), and accepted calendar meetings. Same total as Review."""
+    days = [{"focus": 0, "manual": 0, "meetings": 0} for _ in range(7)]
+    src = {"focus": 0, "manual": 0, "meetings": 0}
+    have = existing_tables(conn)
+    first, last = monday.isoformat(), (monday + timedelta(days=6)).isoformat()
+
+    def add(day, minutes, source):
+        i = (date.fromisoformat(day) - monday).days
+        if 0 <= i < 7 and minutes:
+            days[i][source] += int(minutes)
+            src[source] += int(minutes)
+
+    if "pomodoro_sessions" in have:
+        for r in conn.execute("""SELECT date(start_at, 'localtime') AS d, duration_minutes AS m, COALESCE(source, 'pomodoro') AS s
+                                 FROM pomodoro_sessions WHERE COALESCE(source, 'pomodoro') != 'break'
+                                 AND date(start_at, 'localtime') BETWEEN ? AND ?""", (first, last)):
+            add(r["d"], r["m"], SOURCE_OF.get(r["s"], "focus"))
+    if "adhoc_entries" in have:
+        for r in conn.execute("SELECT date AS d, duration_minutes AS m FROM adhoc_entries WHERE COALESCE(is_todo, 0) = 0 "
+                              "AND date BETWEEN ? AND ?", (first, last)):
+            add(r["d"], r["m"], "manual")
+    if "calendar_proposals" in have:
+        for r in conn.execute("SELECT date AS d, duration_minutes AS m FROM calendar_proposals WHERE COALESCE(accepted, 0) = 1 "
+                              "AND COALESCE(dismissed, 0) = 0 AND date BETWEEN ? AND ?", (first, last)):
+            add(r["d"], r["m"], "meetings")
+    return days, src
+
+
+def workday_seconds(a: datetime, b: datetime) -> float:
+    """Seconds between two instants that fall on a Monday to Friday (local time): a card that came on Friday evening has not
+    waited over the weekend."""
+    a, b = a.astimezone(), b.astimezone()
+    total, day = 0.0, a.date()
+    while day <= b.date():
+        if day.weekday() < 5:
+            lo = max(a, datetime.combine(day, datetime.min.time()).astimezone())
+            hi = min(b, datetime.combine(day + timedelta(days=1), datetime.min.time()).astimezone())
+            if hi > lo:
+                total += (hi - lo).total_seconds()
+        day += timedelta(days=1)
+    return total
+
+
+def closure_of(events: list) -> tuple[str | None, str | None]:
+    """(when, from_state) the card last went into done / approved / answered / dismissed and stayed there. A card that came back
+    (Undo, a new message) has no closure until it closes again; an info item that was answered was never a card."""
+    at, frm = None, None
+    for e in events:
+        if e["to_state"] in CLOSED_STATES:
+            if e["from_state"] not in CLOSED_STATES:
+                at, frm = (None, None) if e["from_state"] == "info" else (e["at"], e["from_state"])
+        else:
+            at, frm = None, None
+    return at, frm
+
+
+def card_time(conn, item_id) -> tuple[int, int]:
+    """(minutes, focus sessions) of the card: focus sessions joined by agenda_links plus the time Marek logged on it (its 'time'
+    events; a time_entry link counts only when no such event says it already)."""
+    have = existing_tables(conn)
+    focus_m = sessions = 0
+    if "agenda_links" not in have:  # a database before C2: no links yet, only the time events count
+        have = have - {"pomodoro_sessions", "adhoc_entries"}
+    if "pomodoro_sessions" in have:
+        r = conn.execute("""SELECT COALESCE(SUM(s.duration_minutes), 0) AS m, COUNT(s.id) AS n FROM agenda_links l
+                            JOIN pomodoro_sessions s ON s.id = l.ref WHERE l.item_id = ? AND l.kind = 'focus_session'
+                            AND COALESCE(s.source, 'pomodoro') != 'break'""", (item_id,)).fetchone()
+        focus_m, sessions = int(r["m"]), int(r["n"])
+    logged, have_event = 0, False
+    for r in conn.execute("SELECT detail FROM agenda_events WHERE item_id = ? AND kind = 'time'", (item_id,)):
+        have_event = True
+        logged += int(((json.loads(r["detail"] or "{}") or {}).get("time") or {}).get("minutes") or 0)
+    if not have_event and "adhoc_entries" in have:
+        r = conn.execute("""SELECT COALESCE(SUM(a.duration_minutes), 0) AS m FROM agenda_links l JOIN adhoc_entries a ON a.id = l.ref
+                            WHERE l.item_id = ? AND l.kind = 'time_entry'""", (item_id,)).fetchone()
+        logged = int(r["m"])
+    return focus_m + logged, sessions
+
+
+def outcome_words(item, final: str, frm: str | None, had_approved: bool, sessions: int, minutes: int) -> str:
+    src = item["source"]
+    if had_approved or final == "approved":
+        return {"easy8": "Approved, posted to Easy8", "mail": "Approved, Outlook draft made"}.get(src, "Approved")
+    if sessions:
+        return f"Focus, {sessions} session{'s' if sessions != 1 else ''}"
+    if final == "answered":
+        if item["session_id"]:
+            return "Answered in the session"
+        return {"teams": "Answered in Teams", "mail": "Answered by mail", "easy8": "Answered in Easy8"}.get(src, "Answered")
+    if final == "dismissed":
+        return "Dropped from Later" if frm == "snoozed" else "Not for me"
+    return f"Done, {fmt_minutes(minutes)} logged" if minutes else "Done, no time logged"
+
+
+def history_closed(conn, monday: date) -> list[dict]:
+    """The cards that closed in the week, newest first, each once, with the outcome in words."""
+    lo, hi = local_day_utc(monday), local_day_utc(monday + timedelta(days=7))
+    out = []
+    q = ",".join("?" * len(CLOSED_STATES))
+    for item in conn.execute(f"SELECT * FROM agenda_items WHERE state IN ({q})", CLOSED_STATES).fetchall():
+        events = conn.execute("SELECT from_state, to_state, at FROM agenda_events WHERE item_id = ? AND kind = 'state' "
+                              "AND to_state IS NOT NULL ORDER BY id", (item["id"],)).fetchall()
+        at, frm = closure_of(events)
+        if not at or not (lo <= at < hi):
+            continue
+        minutes, sessions = card_time(conn, item["id"])
+        first = next((e["at"] for e in events if e["from_state"] in ("new", "waiting") and e["to_state"] != e["from_state"]), at)
+        start, acted = parse_time(item["created_at"]), parse_time(first)
+        out.append({"id": item["id"], "title": item["title"], "source": item["source"], "task_id": item["issue_id"],
+                    "state": item["state"], "outcome": outcome_words(item, item["state"], frm, any(e["to_state"] == "approved" for e in events), sessions, minutes),
+                    "minutes": minutes, "closed_at": at,
+                    "waited": bool(start and acted and workday_seconds(start, acted) > 86400)})
+    out.sort(key=lambda c: (c["closed_at"], c["id"]), reverse=True)
+    return out
+
+
+def history_view(conn, week: str | None = None) -> dict:
+    """GET /api/history: one week, read only. Logged = tracked time from every source (the same rows Review lists); closed =
+    cards that went into done, approved, answered or dismissed in the week."""
+    monday = history_monday(week)
+    this_monday = local_today() - timedelta(days=local_today().weekday())
+    days, sources = history_time(conn, monday)
+    closed = history_closed(conn, monday) if "agenda_items" in existing_tables(conn) and "agenda_events" in existing_tables(conn) else []
+    scores = week_scores(conn, monday) if "agenda_events" in existing_tables(conn) else {"good": 0, "total": 0}
+    return {"ok": True, "week": monday.isoformat(), "prev": (monday - timedelta(days=7)).isoformat(),
+            "next": (monday + timedelta(days=7)).isoformat() if monday < this_monday else None,
+            "totals": {"logged_minutes": sum(sum(d.values()) for d in days), "cards_closed": len(closed), "steps_run_unchanged": scores,
+                       "waited_over_day": sum(c["waited"] for c in closed)},
+            "days": [{"date": (monday + timedelta(days=i)).isoformat(), "minutes": sum(d.values()), **d} for i, d in enumerate(days)],
+            "sources": sources, "closed": closed}
 
 
 KEYWORD = re.compile(r"[a-z0-9]{4,}")
@@ -2476,6 +2649,8 @@ def main(argv=None) -> int:
     s.add_argument("--rescan-folders", action="store_true")
     s.add_argument("--input", type=Path, help="read the payload from a file instead of stdin")
     sub.add_parser("now", parents=[common])
+    s = sub.add_parser("history", parents=[common])
+    s.add_argument("--week", help="a Monday, YYYY-MM-DD (default: this week)")
     s = sub.add_parser("act", parents=[common])
     s.add_argument("--item", type=int)
     s.add_argument("--action", required=True, choices=list(ACT_TO) + ["feedback"])
@@ -2539,6 +2714,9 @@ def main(argv=None) -> int:
             given = os.environ.get("DRIP_V2_SERVER_KEY", "")
             if not given or not key_file.exists() or given != key_file.read_text().strip():
                 raise Fail(f"{a.cmd} runs only from the Drip v2 page (Marek's click)", 1)
+        if a.cmd == "history":  # reads only: a connection that cannot write, no schema repair
+            print(json.dumps(history_view(connect_ro(a.db), a.week), ensure_ascii=False))
+            return 0
         conn = connect(a.db)
         if a.cmd == "init":
             have = existing_tables(conn)

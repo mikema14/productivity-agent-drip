@@ -10,7 +10,6 @@ vi.mock('./components/Timer/Timer', () => ({
   default: ({ onNavigate }: { onNavigate: (v: 'all-lists') => void }) => <div>TimerView<button type="button" onClick={() => onNavigate('all-lists')}>All today</button></div>,
 }));
 vi.mock('./components/DailyLog/DailyLog', () => ({ default: () => <div>DailyLogView</div> }));
-vi.mock('./components/Progress/ProgressPage', () => ({ default: () => <div>ProgressView</div> }));
 vi.mock('./components/Settings/Settings', () => ({ default: () => <div>SettingsView</div> }));
 vi.mock('./components/Lists/CreateListModal', () => ({ default: () => <div>CreateListModal</div> }));
 vi.mock('./components/Agenda/AgendaView', () => ({ default: () => <div>AgendaView</div> }));
@@ -35,8 +34,9 @@ describe('App', () => {
     await user.click(sidebar().getByRole('button', { name: 'Review' }));
     expect(screen.getByText('DailyLogView')).toBeInTheDocument();
 
-    await user.click(sidebar().getByRole('button', { name: 'Insights' }));
-    expect(screen.getByText('ProgressView')).toBeInTheDocument();
+    await user.click(sidebar().getByRole('button', { name: 'History' }));
+    expect(screen.getByText('AgendaView')).toBeInTheDocument();
+    expect(sidebar().queryByRole('button', { name: /Insights/ })).toBeNull();
 
     await user.click(sidebar().getByRole('button', { name: 'Settings' }));
     expect(screen.getByText('SettingsView')).toBeInTheDocument();
@@ -66,7 +66,7 @@ describe('App', () => {
   it('from every screen one click reaches every place, and exactly one place is current', async () => {
     const user = userEvent.setup();
     render(<App />);
-    const places = [/Waiting on you/, /Running/, /^Later/, /^Overview/, /Log time/, /For info/, /^Now/, /^Review/, /^Insights/, /^Settings/];
+    const places = [/Waiting on you/, /Running/, /^Later/, /^Overview/, /^History/, /Log time/, /For info/, /^Now/, /^Review/, /^Settings/];
     const current = () => sidebar().getAllByRole('button').filter(b => b.getAttribute('aria-current') === 'page');
     for (const from of places) {
       await user.click(sidebar().getByRole('button', { name: from }));

@@ -290,44 +290,6 @@ export default function Settings() {
             </div>
           </section>
 
-          {/* AI Insights */}
-          <section>
-            <h2 className="text-lg font-display font-semibold text-txt-primary mb-4">AI Insights</h2>
-            <div className="space-y-4 bg-transparent border border-drip-border rounded-md p-6">
-              <div>
-                <label className="block uppercase tracking-wider text-xs text-txt-muted mb-2">
-                  OpenRouter API Key
-                </label>
-                <input
-                  type="password"
-                  value={settings.openRouterApiKey}
-                  onChange={(e) => setSettings({ ...settings, openRouterApiKey: e.target.value })}
-                  className="w-full px-4 py-2.5 bg-transparent border border-drip-border rounded-md text-txt-primary placeholder-txt-dim focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/50"
-                  placeholder="sk-or-..."
-                />
-                <p className="mt-1 text-xs text-txt-dim">
-                  Get your API key at openrouter.ai/keys — enables AI-powered work pattern analysis
-                </p>
-              </div>
-
-              <div>
-                <label className="block uppercase tracking-wider text-xs text-txt-muted mb-2">
-                  Model
-                </label>
-                <input
-                  type="text"
-                  value={settings.openRouterModel}
-                  onChange={(e) => setSettings({ ...settings, openRouterModel: e.target.value })}
-                  className="w-full px-4 py-2.5 bg-transparent border border-drip-border rounded-md text-txt-primary placeholder-txt-dim focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/50"
-                  placeholder="anthropic/claude-4.5-sonnet-20250929"
-                />
-                <p className="mt-1 text-xs text-txt-dim">
-                  OpenRouter model identifier (e.g., anthropic/claude-4.5-sonnet-20250929)
-                </p>
-              </div>
-            </div>
-          </section>
-
           {/* Menu Bar */}
           <section>
             <h2 className="text-lg font-display font-semibold text-txt-primary mb-4">Menu Bar</h2>

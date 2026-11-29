@@ -23,6 +23,7 @@ import { isRowView, type CardView } from './agendaStore';
 import LaterView from './LaterView';
 import OverviewView, { OverviewHeader } from './OverviewView';
 import OverviewBoard from './OverviewBoard';
+import HistoryView from './HistoryView';
 import { SleepingDetail, type DetailHome } from './PlanItemDetail';
 import { todayDate, useLater, useOverview, useWeekMinutes } from './useRowViews';
 import { useListsStore } from '../../../stores/listsStore';
@@ -72,6 +73,7 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
   const groupByList = useAgendaStore(s => s.overviewGroupByList);
   const onlyWithTask = useAgendaStore(s => s.overviewOnlyWithTask);
   const inBoard = view === 'overview' && overviewMode === 'board';
+  const inHistory = view === 'history';
   const rows = view === 'later' ? later.rows : view === 'overview' ? overview.rows : today.rows;
   const planLoaded = useDayStore(s => s.planLoaded);
   // the Overview shows the plan with the Agenda server off too (its cards come when it answers)
@@ -105,6 +107,7 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
 
   const move = useCallback((dir: 1 | -1) => {
     const st = useAgendaStore.getState();
+    if (st.view === 'history') return; // History is read, not stepped through
     if (isRowView(st.view)) {
       if (st.view === 'overview' && st.overviewMode === 'board') return;
       const key = stepToday(todayRowsRef.current, st.todayKey, dir);
@@ -230,7 +233,9 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
       // a mouse click leaves no focus on a button (keys would stop); a keyboard press keeps it
       onClick={e => { const b = (e.target as HTMLElement).closest('button'); if (b && e.detail > 0) b.blur(); }}
     >
-      {inBoard ? (
+      {inHistory ? (
+        <HistoryView />
+      ) : inBoard ? (
         <OverviewBoard
           count={overview.count}
           waiting={overview.waiting}

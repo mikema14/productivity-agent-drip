@@ -12,7 +12,7 @@ import { useLogStore } from '../../stores/logStore';
 import { useWindowFocus } from '../../hooks/useWindowFocus';
 import { formatTime } from '../../utils/time';
 import { shiftDate, todayString } from '../DailyLog/reviewLogic';
-import { MORE_ITEMS, SETTINGS_ITEM, TIME_ITEMS, isNavItemActive, type NavItem, type ViewId } from './views';
+import { SETTINGS_ITEM, TIME_ITEMS, isNavItemActive, type NavItem, type ViewId } from './views';
 
 interface SidebarProps {
   view: ViewId;
@@ -35,6 +35,7 @@ const AGENDA_VIEWS: Array<{ id: DeskView; dot: DotKind }> = [
   { id: 'today', dot: 'sq' },
   { id: 'later', dot: 'new' },
   { id: 'overview', dot: 'sq' },
+  { id: 'history', dot: 'done' },
   { id: 'log', dot: 'done' },
   { id: 'info', dot: 'info' },
 ];
@@ -228,16 +229,13 @@ export default function Sidebar({ view, onNavigate }: SidebarProps) {
           <Item key={v.id} active={view === 'agenda' && deskView === v.id} onClick={() => pickView(v.id)}>
             <span className={`ad-st ${v.dot}`} aria-hidden="true" />
             {VIEW_LABEL[v.id]}
-            {counts && <span className="c">{v.id === 'today' ? todayCount : v.id === 'later' ? laterCount : v.id === 'overview' ? overviewCount : counts[v.id]}</span>}
+            {counts && v.id !== 'history' && <span className="c">{v.id === 'today' ? todayCount : v.id === 'later' ? laterCount : v.id === 'overview' ? overviewCount : counts[v.id]}</span>}
           </Item>
         ))}
 
         <Group>Time</Group>
         {navItem(TIME_ITEMS[0], running ? <span data-testid="sidebar-timer" className="c !text-focus font-medium">{formatTime(remaining)}</span> : null)}
         {navItem(TIME_ITEMS[1], unlogged ? <span data-testid="sidebar-unlogged" className="c" title={`${unlogged} to log in the last ${TO_LOG_DAYS} days`}>{unlogged} to log</span> : null)}
-
-        <Group>More</Group>
-        {MORE_ITEMS.map(item => navItem(item))}
 
         <div className="ad-sidefoot mt-auto" style={noDragRegion}>
           {(['easy8', 'teams', 'mail'] as const).map(s => (

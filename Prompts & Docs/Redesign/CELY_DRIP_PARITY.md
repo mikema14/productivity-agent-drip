@@ -74,13 +74,13 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 
 | # | Funkce | Stav | Hlídá test |
 |---|---|---|---|
-| I1 | Týdenní čísla (`MetricsRow`, týdenní souhrny) | stěhuje se do History (C11) | **Dluh D3** (jen snímek `insights` v e2e, bez kontroly) |
-| I2 | Měsíční kalendář | ruší R65 (C11) | — |
-| I3 | AI komentář (OpenRouter) | ruší R65 (C11; klíč a model v Settings zůstanou uložené) | — |
-| I4 | Reflexe v Insights | ruší R65 (C11) | — |
+| I1 | Týdenní čísla (`MetricsRow`, týdenní souhrny) | hotovo C11: pohled History (čas ze všech zdrojů, uzavřené karty, čtyři čísla) | `test_history › logged is the three sources …`, `… steps run unchanged is the sidebar's score …`; `AgendaDesk.history.test` (5) |
+| I2 | Měsíční kalendář | zrušeno C11 (R65; `MonthlyCalendar.tsx` smazán) | — |
+| I3 | AI komentář (OpenRouter) | zrušeno C11 (R65; `AIInsightsPanel.tsx`, `services/ai.ts` smazány; klíč a model zůstaly uložené v `settings`) | `Settings.test › has no OpenRouter fields …` |
+| I4 | Reflexe v Insights | zrušeno C11 (R65; `ReflectionsSection.tsx` smazán) | — |
 | I5 | Cíle a milníky (`GoalProgressSection`, `GoalsManagement`) | hotovo C1 (R65; tabulky `goals` 1 řádek, `milestones` 3 řádky zůstaly; obrazovky i obě úložiště `goalsStore`, `milestonesStore` smazány) | — (bez testu) |
-| I6 | Položka `Insights` v navigaci | ruší R65 (C11) | `Sidebar.test` (viz P11) |
-| I7 | Tabulky `weekly_summaries`, `daily_summaries` a čtení Raycastem (`weekly-stats`) | zůstává | **Dluh D4** (ověří se jen `.schema`) |
+| I6 | Položka `Insights` v navigaci | zrušeno C11 (R65; nahradila ji `History` ve skupině Agenda) | `Sidebar.test › History is one of the Agenda views …`; `App.test › each sidebar item renders its view` |
+| I7 | Tabulky `weekly_summaries`, `daily_summaries` a čtení Raycastem (`weekly-stats`) | zůstává (C11: `db.ts` a `drip-raycast/` beze změny, `.schema` kopie ostré databáze má obě tabulky) | ověřeno `.schema` na kopii databáze + `git diff` bez změny souborů |
 
 ### Settings
 
@@ -90,7 +90,7 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 | S2 | Kalendář (adresa ICS) | zůstává (C8) | Dluh D5 |
 | S3 | Pomodoro: `pomodoroFocus` se používá (čtyři ostatní pole zrušena C1, viz S9) | zůstává | Dluh D5 |
 | S4 | Time Logging: výchozí billable, hranice pracovního dne | zůstává (C8) | `Timer.test › Boundary dialog …` (čtení hranice); uložení Dluh D5 |
-| S5 | AI Insights (klíč a model OpenRouter) | zůstává uložené, po C11 bez účinku | Dluh D5 |
+| S5 | AI Insights (klíč a model OpenRouter) | C11: pole z obrazovky Settings skryta, klíče `openRouterApiKey` a `openRouterModel` zůstaly v `settings` (Uložit je zapíše zpět beze změny) | `Settings.test › has no OpenRouter fields … and writes the stored values back unchanged` |
 | S6 | Menu Bar (ikona v liště) | zůstává | `trayMenu.test` (menu); přepínač Dluh D5 |
 | S7 | Session End (překryvné okno), Idle Nudge, Raycast Focus (přepínače) | zůstává | `idleNudge.test › DRIP_TEST_MODE …`; `raycastFocus.test › is disabled when the setting is false`; přepínače Dluh D5 |
 | S8 | Sledování úkolů (`TaskTrackingPreferences`) | hotovo C1 (R65; `task_preferences` 2 řádky zůstaly) | — |
@@ -161,7 +161,7 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 | W2 | Ikona v liště (volitelná) a její menu | zůstává | `trayMenu.test` (6) |
 | W3 | Navigace: lišta ikon `Rail` s počtem u Agendy | stěhuje se do jednoho panelu (hotovo v C5) | `Sidebar.test` (16, z toho 8 z `Rail.test`); `App.test › each sidebar item renders its view`, `from every screen one click reaches every place…` |
 | W4 | Databáze se jen rozšiřuje (`agenda_links` přibude), `drip_v2_*` se nedotýká nikdo | zůstává | `.schema` skutečné DB před a po (viz „Výchozí čísla“); test **Dluh D11** |
-| G1 | Agenda: jediné IPC `agenda:request` s povolenými cestami (dnes GET 2, POST 11; po C2 POST 12 s `/api/link`) | zůstává (C2 přidal `/api/link`, C11 přidá `/api/history`) | `agendaServer.test › agenda:request (allow-list and target)` (6); `refuses a method that does not belong to the path` hlídá i `/api/link` |
+| G1 | Agenda: jediné IPC `agenda:request` s povolenými cestami (dnes GET 2, POST 11; po C2 POST 12 s `/api/link`) | zůstává (C2 přidal `/api/link`, C11 přidal `GET /api/history` a jen s `?week=YYYY-MM-DD`) | `agendaServer.test › agenda:request (allow-list and target)` (6); `refuses a method that does not belong to the path` hlídá i `/api/link` |
 | G2 | Agenda: režim fixture (`DRIP_AGENDA_FIXTURE=1`, port 8799), nikdy skutečný server pod testy | zůstává | `agendaServer.test › fixture mode` (3); `shouldStartAgenda › never starts under tests or the e2e smoke` |
 | G3 | Agenda: rytmus obnovy 2,5 s / 10 s / 60 s, jen čtení | zůstává | `agendaStore.test › agendaStore refresh rhythm` (5) |
 | G4 | Agenda: klávesy nic nespouštějí v poli, na tlačítku, v dialogu, při Kickoff; držená klávesa jednou | zůstává | `AgendaDesk.actions.test › E, H, ⌫, S, F, J, K, N, Enter trigger nothing with the focus in a field…`; `a held key (auto-repeat) acts once` |
@@ -190,7 +190,7 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 | A12 | Pojistka: koncept s `[?]` se nevloží, důvod u tlačítka | zůstává | `AgendaDesk.draft.test › a refused Approve ({ok: false, reason}) shows the reason in full at the button` |
 | A13 | Čas 30 / 45 / 60 / vlastní, `No time` | zůstává | `AgendaDesk.time.test › opens with no length chosen …`; `the No time button is one click`; `0 is No time but needs a second press` |
 | A14 | Pole na číslo úkolu u karty bez úkolu, nabídka z paměti úkolů | zůstává | `AgendaDesk.time.test › a card without a task: Log stays disabled until the field holds digits`; `the suggestions are Drip task memory (logAPI)` |
-| A15 | Řádek `Logged → Review`, `G R` | zůstává do C11, pak History | `AgendaDesk.time.test › G R on a Logged row opens Review …`; `AgendaView: Open Review switches Drip to Review with today's date` |
+| A15 | Řádek `Logged → Review`, `G R` | zůstává (C11: History řádek nenahradila, zapsané karty jsou navíc v History) | `AgendaDesk.time.test › G R on a Logged row opens Review …`; `AgendaView: Open Review switches Drip to Review with today's date` |
 | A16 | Pohled `For info` | zůstává | `AgendaDesk.test › other views: Log time, For info and Running show their own rows` |
 | A17 | Zpětná vazba (celý Drip v2 a ke kartě) | stěhuje se do patičky panelu (C5) | `AgendaDesk.actions.test › F opens a feedback line for the card; Enter saves it with the card id` |
 | A18 | Now, Plan, Review (a Insights) dostupné z Agendy | stěhuje se do jednoho panelu (C5) | `App.test › Agenda is one click away, and Plan and Review are one click from Agenda`; `Sidebar.test` (8) |
@@ -224,8 +224,8 @@ Dluh nic neblokuje; staví se do milníku, který na funkci sahá, a kontrolní 
 |---|---|---|
 | D1 | Finish early odmítne session kratší než 1 min (`timerStore`) | C6 (sahá na Now) nebo C2: jeden test v `timerStore.test` |
 | D2 | Pojistka `post-time-entry` v `electron/main.ts` (ve vývoji vrací `Blocked: posting time entries is disabled in dev builds`) | C7 bod 4 má „test pojistky zelený“: napsat ho tam, nebo odkázat na `logStore.test` + hlídač databáze v `e2e:smoke` |
-| D3 | Týdenní čísla Insights (základ pro History) | C11: test shody s History |
-| D4 | Tabulky `weekly_summaries`, `daily_summaries`, příkaz Raycast `weekly-stats` | C11 bod 5 (`.schema`) |
+| D3 | Týdenní čísla Insights (základ pro History) | splněno C11: `test_history › … steps run unchanged is the sidebar's score …` |
+| D4 | Tabulky `weekly_summaries`, `daily_summaries`, příkaz Raycast `weekly-stats` | splněno C11 bod 5 (`.schema`, soubory beze změny) |
 | D5 | Settings: žádný test (ukládání klíčů, přepínače) | C8 bod 5: test porovná seznam klíčů |
 | D6 | `electron/overlayWindow.ts` (poloha, vždy nahoře, propouští klik) | mimo fázi; hlídá ho e2e ukázky a oko |
 | D7 | Rozšíření Raycast (8 příkazů, `timer_state`) bez testů | mimo fázi; schéma tabulek se jen rozšiřuje (kontrola `.schema`) |
@@ -342,3 +342,15 @@ Položka `Plan` z panelu zmizela; tabule plánu je druhé zobrazení pohledu `Ov
 - **Board** = dnešní `PlanView` (seznamy, sloupce, `Add a task`, `Start on <id>`, archiv) beze změny logiky; hlavička `Plan` je nahrazena hlavičkou Overview (`PlanView embedded`). Přepínač seznam / jeden seznam je stav tabule. Tabule se otevře i při vypnutém serveru Agendy (Plan na něm nikdy nezávisel; `AgendaView`). Staré id `all-lists` / `lists` (Now: `All today →`) vedou do Overview → Board (`App`).
 - Server: `/api/now` nese navíc `later` (karty ve stavu `snoozed`, i `snooze_until`); fixture má jednu kartu uspanou na den. Today bere kartu spojenou s položkou i z `later` (značka `from card` platí i na ostrých datech).
 - Snímky: `node e2e/screens.mjs --out cely-c10 --schemes dark,light --only c10` (Later, Overview, Overview se sbalenou skupinou, Board; 1 200 × 800 a 800 × 600; kontrast 0 u všech 16). `npm run e2e:smoke`: cesta `Overview → Board` místo `Plan`; odloženo: běží Drip (`node --check e2e/smoke.mjs` prošlo).
+
+## C11 · History místo Insights (hotovo)
+
+Obrazovka Insights a její položka v panelu zmizely (`src/components/Progress/*` a `src/services/ai.ts` smazány, `grep -r ProgressPage src` = 0). Skupina Agenda má pohled `History` (bez čísla, pod Overview).
+
+- **Server:** `GET /api/history?week=YYYY-MM-DD` (pondělí; bez parametru tento týden; jiný den nebo nesmysl = 400). Jen čte: příkaz `drip_v2.py history` otevírá databázi jen pro čtení (`mode=ro`), nic nezakládá ani neopravuje. Odpověď: `totals` (`logged_minutes`, `cards_closed`, `steps_run_unchanged {good,total}`, `waited_over_day`), `days` (po dnech, každý rozdělený na `focus`, `manual`, `meetings`), `sources`, `closed`, `prev`, `next` (u tohoto týdne `null`).
+- **Čas (na obrazovce `Tracked`, ne `Logged`: nemusí být v Easy8):** minuty ze `pomodoro_sessions` (bez přestávek; `pomodoro` = focus timer, `manual` a `adhoc_entries` kromě úkolů `is_todo` = sessions and entries, `calendar` a přijaté `calendar_proposals` = meetings) po místních dnech týdne. Součet dnů = součet zdrojů = `Tracked`; kopie ostré databáze: 2 395 min za týden 23.–29. 11., shodně se samostatným SQL součtem.
+- **Uzavřené karty:** karta, která v týdnu naposledy přešla do `done`, `approved`, `answered` nebo `dismissed` a v tom stavu zůstala (vrácená Undo nebo novou zprávou se nepočítá; info položka zodpovězená z `info` nikdy nebyla karta), v seznamu jednou, nejnovější nahoře. Výsledek slovy (`Approved, posted to Easy8`, `Focus, 3 sessions`, `Answered in Teams`, `Not for me`, `Dropped from Later`, `Done, no time logged`), čas = session spojené přes `agenda_links` + minuty z událostí `time`. `Waited over a day` = karta čekala na první krok víc než 24 hodin pracovních dnů (víkend se nepočítá), značka `waited` na řádku. `Steps run unchanged` = `week_scores` (stejná funkce jako řádek `Suggestions this week` v patičce panelu).
+- **Obrazovka:** čtyři čísla, sloupce po dnech (po–pá vždy, so a ne jen s časem; barvy = tři zdroje, legenda), tabulka Closed · Task · How it ended · Time · Day. Šipky `‹ Week 23–29 Nov ›` krokují po týdnu a nepustí do budoucnosti (`Next week` vypnuté, `title` říká proč; R65 bod 5 má přednost před „no week arrows“). Prázdný týden = nuly a věta `Nothing this week`; server vypnutý = `History could not be read` + `Try again`. Čte znovu každých 30 s.
+- **Settings:** sekce `AI Insights` (OpenRouter klíč a model) není na obrazovce; klíče zůstaly v tabulce `settings`. IPC `call-openrouter` (`electron/main.ts`), `aiAPI.callOpenRouter` (`electron/preload.ts`) a typ `AIAPI` (`src/types/index.ts`) zůstaly nepoužité.
+- **Testy:** `npm test` 813 (bylo 798, Insights žádný test neměl, nic nezaniklo; +15: `historyLogic.test` 7, `AgendaDesk.history.test` 5, `agendaServer.test` +1, `Sidebar.test` +1, `Settings.test` +1; zelené i s `TZ=UTC`), Python `test_history.py` 8 (celkem 148, známá chyba cesty worktree `test_launch` zůstává), typecheck 32 (bylo 33: smazané Progress mělo chybu), `npx vite build` OK.
+- **Snímky:** `node e2e/screens.mjs --out cely-c11 --schemes dark,light --only c11` (nové `--only c11`: populovaný týden z fixture a tento týden s nulami; 1 200 × 800 a 800 × 600; kontrast 0 u všech 8). `e2e/smoke.mjs`: krok `History` místo `Insights`; `npm run e2e:smoke` odloženo (běží Drip), jen `node --check`.

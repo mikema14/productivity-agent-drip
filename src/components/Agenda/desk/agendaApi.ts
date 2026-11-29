@@ -158,7 +158,34 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: Record<strin
   }
 }
 
+/** Answer of /api/history (C11): one week, read only. `next` is null for this week and later ones; a week with nothing in it is zeros and an empty list. */
+export interface HistoryDay { date: string; minutes: number; focus?: number; manual?: number; meetings?: number }
+export interface HistoryClosed {
+  id: number;
+  title: string | null;
+  source: AgendaCard['source'];
+  task_id: number | null;
+  state: 'done' | 'approved' | 'answered' | 'dismissed';
+  /** The way it ended, in words (`Approved, posted to Easy8`, `Focus, 3 sessions`, `Not for me`). */
+  outcome: string;
+  minutes: number;
+  closed_at: string;
+  waited?: boolean;
+}
+export interface AgendaHistory {
+  ok: boolean;
+  week: string;
+  prev: string;
+  next: string | null;
+  totals: { logged_minutes: number; cards_closed: number; steps_run_unchanged: { good: number; total: number }; waited_over_day: number };
+  days: HistoryDay[];
+  sources: { focus: number; manual: number; meetings: number };
+  closed: HistoryClosed[];
+}
+
 export const agendaGet = <T>(path: '/api/now' | '/api/rules') => call<T>('GET', path);
+/** One read of a week of History (`week` = its Monday, YYYY-MM-DD; none = this week). */
+export const agendaHistory = (week?: string | null) => call<AgendaHistory>('GET', week ? `/api/history?week=${week}` : '/api/history');
 export const agendaPost = <T = unknown>(path: string, body: Record<string, unknown> = {}) => call<T>('POST', path, body);
 
 /** The same click line the classic page writes: what was clicked and on which card (null = the page itself). */

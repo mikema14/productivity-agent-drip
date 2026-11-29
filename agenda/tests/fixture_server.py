@@ -90,13 +90,14 @@ LATER_CARDS = [
 # C10: one card that sleeps until a day (Snooze), no plan item; `snooze_until` is set when the payload is made (two days on).
 SLEEPING_CARD = _extra(id=9052, title="Fixture: Check the Acme invoice export next week", task_id=990005, created_ago_min=1440, state="snoozed", snooze_until="")
 # C0: one populated week for GET /api/history; closed cards (state done / approved / answered / dismissed) with outcome and minutes.
-HISTORY_DAY_MINUTES = (95, 120, 150, 60, 140, 0, 0)              # Mon..Sun
+HISTORY_DAY_SPLIT = ((60, 35, 0), (70, 30, 20), (80, 60, 10), (40, 20, 0), (80, 30, 30), (0, 0, 0), (0, 0, 0))  # Mon..Sun: focus, manual, meetings
+HISTORY_DAY_MINUTES = tuple(sum(d) for d in HISTORY_DAY_SPLIT)  # 95 120 150 60 140 0 0
 HISTORY_SOURCE_MINUTES = {"focus": 330, "manual": 175, "meetings": 60}  # same total as the days
 HISTORY_CLOSED = (
     {"id": 9101, "title": "Fixture: Acme export fails on large files", "source": "easy8", "task_id": 990001, "state": "approved",
-     "outcome": "Approved, posted to Easy8", "minutes": 32, "day": 1},
+     "outcome": "Approved, posted to Easy8", "minutes": 32, "day": 1, "waited": True},
     {"id": 9102, "title": "Fixture: Check the Acme webhook retries", "source": "easy8", "task_id": 990002, "state": "done",
-     "outcome": "Focus, 3 sessions", "minutes": 75, "day": 2},
+     "outcome": "Focus, 3 sessions", "minutes": 75, "day": 2, "waited": True},
     {"id": 9103, "title": "Fixture: Which environment should the fix go to?", "source": "easy8", "task_id": 990004, "state": "answered",
      "outcome": "Answered in the session", "minutes": 0, "day": 2},
     {"id": 9104, "title": "Fixture: Message from Tomas", "source": "teams", "task_id": None, "state": "dismissed",
@@ -143,21 +144,21 @@ def history_payload(week):
     full = this_monday - timedelta(days=7)
     monday = full if week is None else week
     start = datetime(monday.year, monday.month, monday.day, tzinfo=timezone.utc)
-    days = [{"date": (monday + timedelta(days=i)).isoformat(), "minutes": 0} for i in range(7)]
+    days = [{"date": (monday + timedelta(days=i)).isoformat(), "minutes": 0, "focus": 0, "manual": 0, "meetings": 0} for i in range(7)]
     out = {"ok": True, "week": monday.isoformat(), "prev": (monday - timedelta(days=7)).isoformat(),
            "next": (monday + timedelta(days=7)).isoformat() if monday < this_monday else None,
            "totals": {"logged_minutes": 0, "cards_closed": 0, "steps_run_unchanged": {"good": 0, "total": 0}, "waited_over_day": 0},
            "days": days, "sources": {"focus": 0, "manual": 0, "meetings": 0}, "closed": []}
     if monday != full:
         return out
-    for d, m in zip(days, HISTORY_DAY_MINUTES):
-        d["minutes"] = m
+    for d, (f, a, m) in zip(days, HISTORY_DAY_SPLIT):
+        d.update(minutes=f + a + m, focus=f, manual=a, meetings=m)
     out["sources"] = dict(HISTORY_SOURCE_MINUTES)
     out["closed"] = [{"id": c["id"], "title": c["title"], "source": c["source"], "task_id": c["task_id"], "state": c["state"],
-                      "outcome": c["outcome"], "minutes": c["minutes"],
+                      "outcome": c["outcome"], "minutes": c["minutes"], "waited": c.get("waited", False),
                       "closed_at": iso(start + timedelta(days=c["day"], hours=14))} for c in HISTORY_CLOSED]
     out["totals"] = {"logged_minutes": sum(HISTORY_DAY_MINUTES), "cards_closed": len(HISTORY_CLOSED),
-                     "steps_run_unchanged": {"good": 6, "total": 8}, "waited_over_day": 2}
+                     "steps_run_unchanged": {"good": 6, "total": 8}, "waited_over_day": sum(1 for c in HISTORY_CLOSED if c.get("waited"))}
     return out
 
 

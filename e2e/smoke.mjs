@@ -568,9 +568,11 @@ async function main() {
       await go('Review');
       await reviewWalk(page, shot);
       await shot('review');
-      await go('Insights');
+      // C11: History replaces Insights; it reads the Agenda server, which is off in this run, so the screen shows its plain "could not be read" note (no write either way)
+      await go('History');
+      await page.getByRole('region', { name: 'History' }).waitFor();
       await page.waitForTimeout(800);
-      await shot('insights');
+      await shot('history');
       await go('Settings');
       await page.waitForTimeout(400);
       await shot('settings');

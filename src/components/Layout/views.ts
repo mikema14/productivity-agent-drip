@@ -3,10 +3,10 @@
  * View ids are unchanged from the sidebar era so nothing persisted or
  * deep-linked breaks; the sidebar only relabels and regroups them.
  */
-export type ViewId = 'agenda' | 'timer' | 'daily-log' | 'progress' | 'settings' | 'lists' | 'all-lists';
+export type ViewId = 'agenda' | 'timer' | 'daily-log' | 'settings' | 'lists' | 'all-lists';
 
 export interface NavItem {
-  id: 'timer' | 'review' | 'insights' | 'settings';
+  id: 'timer' | 'review' | 'settings';
   label: string;
   /** The view a click navigates to. */
   target: ViewId;
@@ -18,11 +18,6 @@ export interface NavItem {
 export const TIME_ITEMS: NavItem[] = [
   { id: 'timer', label: 'Now', target: 'timer' },
   { id: 'review', label: 'Review', target: 'daily-log' },
-];
-
-/** Items that stay until their view moves into the Agenda (Insights in C11). Plan went in C10: its board is the Overview's second view. */
-export const MORE_ITEMS: NavItem[] = [
-  { id: 'insights', label: 'Insights', target: 'progress' },
 ];
 
 export const SETTINGS_ITEM: NavItem = { id: 'settings', label: 'Settings', target: 'settings' };
