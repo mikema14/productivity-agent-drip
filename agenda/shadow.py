@@ -159,10 +159,9 @@ def kind_of(card: dict) -> str | None:
 
 
 def is_outside(card: dict) -> bool:
-    """Text that came from outside Marek's own hands: mail, Teams, or an Easy8 comment from a person. Only Marek's own
-    ideas and bots' notices are not."""
-    facts = card.get("facts") or {}
-    return card.get("source") in ("mail", "teams") or (card.get("source") == "easy8" and facts.get("sender_is_person") is not False)
+    """Text that may hold words of other people: every Easy8, mail and Teams card (a bot notice often carries issue text
+    a client wrote). Only Marek's own ideas are inside."""
+    return card.get("source") in ("easy8", "mail", "teams")
 
 
 def tools_for(card: dict) -> list[str]:
@@ -210,6 +209,8 @@ def command_line(claude: str, prompt: str, tools: list[str], settings: str | Non
     args = [claude, "-p", prompt, "--model", MODEL, "--system-prompt", SYSTEM, "--tools", ",".join(tools),
             "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "",
             "--output-format", "json", "--no-session-persistence"]
+    if tools:
+        args.append("--restricted")  # tools stay inside the working directories
     if tools and settings:  # the guard hook of the Agenda's own sessions also watches a read-only run (secret files)
         args += ["--settings", settings]
     return args

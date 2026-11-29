@@ -51,10 +51,19 @@ class Allowlist(unittest.TestCase):
             self.assertTrue(sh.is_outside(c), (src, person))
             self.assertEqual(sh.tools_for(c), [], (src, person))
         own = card(4, "research", source="idea")
-        bot = card(5, "research", source="easy8", person=False)
-        for c in (own, bot):
-            self.assertFalse(sh.is_outside(c))
-            self.assertEqual(sh.tools_for(c), list(sh.READ_ONLY))
+        self.assertFalse(sh.is_outside(own))
+        self.assertEqual(sh.tools_for(own), list(sh.READ_ONLY))
+        bot = card(5, "research", source="easy8", person=False)       # a bot notice may carry text a client wrote
+        self.assertTrue(sh.is_outside(bot))
+        args = sh.command_line("claude", sh.build_prompt(bot, "research"), sh.tools_for(bot))
+        self.assertEqual(args[args.index("--tools") + 1], "")
+        self.assertIn("<<<EXTERNAL_UNTRUSTED_CONTENT id=", args[2])
+        self.assertNotIn("--restricted", args)
+
+    def test_a_run_with_tools_is_restricted(self):
+        args = sh.command_line("claude", "p", ["Read", "Grep", "Glob"], "{}")
+        self.assertIn("--restricted", args)
+        self.assertEqual(args[args.index("--tools") + 1], "Read,Grep,Glob")
 
     def test_a_card_before_the_switch_or_while_the_step_is_pending_is_left_alone(self):
         self.assertEqual(decide(card(6, created_at=at(-300)))[0], "skip")
