@@ -50,6 +50,7 @@ const ONLY_C9 = arg('only', '') === 'c9'; // C9: Today (a meeting, then a plan i
 const ONLY_C10 = arg('only', '') === 'c10'; // C10: Later, Overview (list, one group folded, board)
 const ONLY_OFFLINE = arg('only', '') === 'offline'; // C12: the Agenda server is off (as in the smoke): Waiting on you note, Today / Later / Overview with the plan only
 const ONLY_C11 = arg('only', '') === 'c11'; // C11: History (the made-up populated week, then this week: zeros)
+const ONLY_SHADOW = arg('only', '') === 'shadow'; // the shadow's prepared draft inside a card, and a card it left alone (a row is selected, nothing is pressed)
 const SIZES = arg('sizes', '1200x800,800x600').split(',').map(s => s.split('x').map(Number));
 
 function fail(msg) {
@@ -324,7 +325,22 @@ async function main() {
           if (!ok) problems.push('the colour set did not follow the system switch without a reload');
         }
 
-        const ONLY_ANY = ONLY_OFFLINE || ONLY_NOW || ONLY_REVIEW || ONLY_C8 || ONLY_C9 || ONLY_C10 || ONLY_C11;
+        const ONLY_ANY = ONLY_OFFLINE || ONLY_NOW || ONLY_REVIEW || ONLY_C8 || ONLY_C9 || ONLY_C10 || ONLY_C11 || ONLY_SHADOW;
+        // Shadow: select (never press) the fixture card that has a prepared draft, then the one the shadow left alone.
+        const shadowWalk = async () => {
+          await go('Waiting on you');
+          await page.locator('[data-card-id="9001"]').first().click();
+          await page.getByTestId('shadow-draft').waitFor({ timeout: 20_000 });
+          await measure('shadow-draft');
+          await page.locator('[data-card-id="9002"]').first().click();
+          await page.getByTestId('shadow-flag').waitFor({ timeout: 20_000 });
+          await measure('shadow-flag');
+        };
+        if (ONLY_SHADOW) {
+          await shadowWalk();
+          await ctx.close();
+          continue;
+        }
         if (ONLY_OFFLINE) {
           // The same read-only walk as the smoke's `agendaViewWalk`, on the stubbed bridges with the Agenda server off.
           await go('Waiting on you');
@@ -352,6 +368,7 @@ async function main() {
           await go('Waiting on you');
           await page.getByText('Fixture: Acme export fails on large files').first().waitFor({ timeout: 20_000 });
           await measure('waiting');
+          await shadowWalk();
           await go('Today');
           await page.getByRole('group', { name: 'Meetings' }).waitFor({ timeout: 20_000 });
           await measure('today');
