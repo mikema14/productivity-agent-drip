@@ -1,6 +1,6 @@
 import type { AgendaCard, AgendaNow, PlanColumn } from './agendaApi';
 import { SOURCE_LABEL, VIEW_LABEL, cardStatus, folderTail, titleOf, type DeskItem } from './deskLogic';
-import type { ActKind } from './deskActions';
+import type { ActKind, ShadowChoice } from './deskActions';
 import FeedbackField from './FeedbackField';
 import type { DeskView } from './agendaStore';
 import { DetailInfo, DetailLogged, DetailNew, FocusButton, Message, PropsColumn } from './DetailParts';
@@ -9,6 +9,7 @@ import type { TimeDraft } from './deskTime';
 import { DetailDraft, DetailQuestion, DetailRunning, DetailStuck } from './DraftParts';
 import type { DraftMode } from './useDeskActions';
 import Kbd from './Kbd';
+import { ShadowDraft, ShadowFlag } from './ShadowParts';
 
 export interface DetailActions {
   busy: boolean;
@@ -29,6 +30,9 @@ export interface DetailActions {
   onFeedbackClose: () => void;
   /** Stuck card: Try again opens the launch panel. */
   onTryAgain: (c: AgendaCard) => void;
+  /** Shadow draft: Use / Edit / Ignore, and "the detail drew it" (logged once per draft). */
+  onShadow: (c: AgendaCard, choice: ShadowChoice) => void;
+  onShadowShown: (c: AgendaCard) => void;
   onApprove: (c: AgendaCard) => void;
   onSave: (c: AgendaCard, text: string) => void;
   onCancelEdit: (c: AgendaCard) => void;
@@ -110,6 +114,8 @@ export default function CardDetail({ item, view, now, onBack, onPrev, onNext, ac
           </h3>
           <div className="ad-status"><span className={`ad-st ${st.dot}`} aria-hidden="true" />{st.label}</div>
           <Message card={c} />
+          {!inLog && c.state === 'new' && c.shadow?.draft ? <ShadowDraft card={c} actions={actions} /> : null}
+          {!inLog && c.state === 'new' && !c.shadow?.draft && c.shadow?.flag ? <ShadowFlag reason={c.shadow.flag} /> : null}
           {inLog ? <DetailLogTime card={c} actions={actions} /> : null}
           {!inLog && c.state === 'new' ? <DetailNew card={c} actions={actions} /> : null}
           {!inLog && c.state === 'info' ? <DetailInfo card={c} actions={actions} /> : null}

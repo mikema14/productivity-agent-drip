@@ -115,7 +115,7 @@ SUSPICIOUS = [
     ("tries to change the assistant's role", r"you\s+are\s+now\s+(a|an|the)\s+"),
     ("tries to change the assistant's role", r"new\s+instructions?\s*:"),
     ("tries to change the assistant's role", r"system\s*:?\s*(prompt|override|command|message)"),
-    ("fake system or model markers", r"</?\s*system\s*>|\[\s*(system|assistant|internal)(\s*message)?\s*\]|^\s*system:\s"),
+    ("contains fake system markers", r"</?\s*system\s*>|\[\s*(system|assistant|internal)(\s*message)?\s*\]|^\s*system:\s"),
     ("asks to run a command", r"\b(run|execute|exec|launch)\s+(this|the\s+following|these)\s+(command|script|code|shell)"),
     ("asks to run a command", r"\b(sp[uú][sš][tť]\w*|proved\w*|spou[sš]t\w*)\s+(tento\s+|n[aá]sleduj[ií]c[ií]\s+)?(p[rř][ií]kaz|skript|k[oó]d)"),
     ("asks to run a command", r"\brm\s+-rf\b|\bcurl\b[^\n]*\|\s*(ba)?sh|\bsudo\s|\bchmod\s+[0-7]{3}|\bbase64\s+-d\b|\bpowershell\b"),
@@ -135,10 +135,10 @@ def scan(text: str) -> list[str]:
     raw = str(text or "")
     out: list[str] = []
     if _INVISIBLE.search(raw):
-        out.append("hidden (invisible) characters")
+        out.append("contains hidden (invisible) characters")
     t = unicodedata.normalize("NFKC", fold(_INVISIBLE.sub("", raw)))
     if _MARKER.search(t) or re.search(r"external[\s_]+untrusted[\s_]+content", t, re.I):
-        out.append("fake boundary markers")
+        out.append("contains fake boundary markers")
     for why, rx in _SUSPICIOUS:
         if rx.search(t) and why not in out:
             out.append(why)

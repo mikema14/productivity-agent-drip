@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { agendaPost, logClick, type AgendaCard, type LaunchPreview, type PlanColumn } from './agendaApi';
 import { useAgendaStore } from './agendaStore';
-import { ACT, LABEL, LATER_CHOICES, type ActKind } from './deskActions';
+import { ACT, LABEL, LATER_CHOICES, SHADOW_CLICK, type ActKind, type ShadowChoice } from './deskActions';
 import { replyPrompt } from './deskLogic';
 import type { ToastState } from './Toast';
 import { useDeskTime } from './useDeskTime';
@@ -310,6 +310,25 @@ export function useDeskActions(onUndone: (id: number) => void) {
     setText(`edit-${card.id}`, undefined);
   }, [setMode, setText]);
 
+  /** Use / Edit / Ignore on the shadow's draft: one `/api/click`, one `/api/shadow {id, choice}` (the server counts it once). Use and Edit put the draft on the card, where Approve still needs your click; Edit then opens the edit field. */
+  const shadow = useCallback((card: AgendaCard, choice: ShadowChoice) => once(`shadow${card.id}`, card.id, async () => {
+    await logClick(card.id, SHADOW_CLICK[choice]);
+    const err = problem(await agendaPost<Reply>('/api/shadow', { id: card.id, choice }), 'The draft is gone.');
+    if (err) { say(err, { error: true }); await reload(); return; }
+    if (choice === 'edit') setMode(card.id, 'edit');
+    say(choice === 'ignore' ? 'Ignored.' : choice === 'use' ? 'The draft is on the card. Nothing is sent until you approve it.' : 'The draft is on the card, edit it.');
+    await reload();
+  }), [once, say, setMode]);
+
+  /** The card detail drew a shadow draft: tell the server once per draft (it keeps the first only); no click line. */
+  const shown = useRef(new Set<string>());
+  const shadowShown = useCallback((card: AgendaCard) => {
+    const key = `${card.id}:${card.shadow?.draft?.at ?? ''}`;
+    if (shown.current.has(key)) return;
+    shown.current.add(key);
+    void agendaPost('/api/shadow', { id: card.id, choice: 'shown' });
+  }, []);
+
   /** Redo / Answer: `/api/start {id, reply: true, prompt}` with the prompt composed like today's page. */
   const reply = useCallback((card: AgendaCard, instruction: string, question: boolean) => {
     const text = instruction.trim();
@@ -355,6 +374,6 @@ export function useDeskActions(onUndone: (id: number) => void) {
     toast, launch, feedback, busyIds, mode, texts, notices, setMode, setText,
     laterFor, toggleLater, closeLater, later,
     act, undo, focus, focusItem, moveItem, doneItem, dropCard, openLaunch, startRun, closeLaunch, addIdea, collect, openFeedback, closeFeedback, sendFeedback,
-    approve, saveDraft, cancelEdit, reply, openChat, copy, timeOf, setTime, logTime,
+    approve, saveDraft, cancelEdit, shadow, shadowShown, reply, openChat, copy, timeOf, setTime, logTime,
   };
 }

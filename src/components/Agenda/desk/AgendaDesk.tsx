@@ -332,6 +332,8 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
             onFeedbackSave: (c, text) => actions.sendFeedback(c.id, text),
             onFeedbackClose: actions.closeFeedback,
             onTryAgain: c => void actions.openLaunch(c, false, LABEL.tryAgain),
+            onShadow: (c, choice) => void actions.shadow(c, choice),
+            onShadowShown: c => actions.shadowShown(c),
             onApprove: c => void actions.approve(c),
             onSave: (c, t) => void actions.saveDraft(c, t),
             onCancelEdit: actions.cancelEdit,

@@ -2289,7 +2289,7 @@ def shadow_of(conn, r) -> dict | None:
         e, d = draft
         return {"draft": {"text": d.get("text") or "", "kind": d.get("kind"), "at": e["at"], "outside": bool(d.get("outside"))}}
     if flag and not draft:
-        return {"flag": "; ".join(flag.get("reasons") or []) or "suspicious text"}
+        return {"flag": " and ".join(flag.get("reasons") or []) or "looks suspicious"}
     return None
 
 

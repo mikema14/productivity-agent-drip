@@ -3,11 +3,11 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Settings from './Settings';
 
-// The restyle (C8) must not change what Save writes: the same 13 keys as after C1, in the same order. C11: the two OpenRouter keys stay stored (their
+// The restyle (C8) must not change what Save writes: the same 13 keys as after C1, then the shadow switch (14), in the same order. C11: the two OpenRouter keys stay stored (their
 // loaded values are written back as they were) but their fields are no longer on the screen.
 const SAVED_KEYS = [
   'apiBaseUrl', 'apiKey', 'calendarUrl', 'pomodoroFocus', 'defaultBillable', 'workdayEndTime', 'enableBoundaryCheck',
-  'openRouterApiKey', 'openRouterModel', 'show_tray_icon', 'sessionEndOverlay', 'raycastFocusEnabled', 'idleNudgeEnabled',
+  'openRouterApiKey', 'openRouterModel', 'show_tray_icon', 'sessionEndOverlay', 'raycastFocusEnabled', 'idleNudgeEnabled', 'shadowEnabled',
 ];
 
 describe('Settings', () => {
@@ -21,6 +21,23 @@ describe('Settings', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Save Settings' }));
     await screen.findByText('Settings saved successfully!');
     expect(save.mock.calls.map(c => (c as unknown as string[])[0])).toEqual(SAVED_KEYS);
+  });
+
+  it('the shadow switch is off by default and is written as typed', async () => {
+    const save = vi.fn(async () => undefined);
+    window.timerAPI.saveSettings = save as unknown as typeof window.timerAPI.saveSettings;
+    window.timerAPI.getSettings = vi.fn(async () => null) as unknown as typeof window.timerAPI.getSettings;
+    window.timerAPI.toggleTray = vi.fn(async () => undefined) as unknown as typeof window.timerAPI.toggleTray;
+    window.timerAPI.setOverlayEnabled = vi.fn(async () => undefined) as unknown as typeof window.timerAPI.setOverlayEnabled;
+    render(<Settings />);
+    await screen.findByText('Save Settings');
+    const box = screen.getByRole('checkbox', { name: /first draft for new cards/i }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    await userEvent.setup().click(box);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Save Settings' }));
+    await screen.findByText('Settings saved successfully!');
+    const written = Object.fromEntries(save.mock.calls.map(c => c as unknown as [string, string]));
+    expect(written.shadowEnabled).toBe('true');
   });
 
   it('has no OpenRouter fields or AI Insights section any more (C11), and writes the stored values back unchanged', async () => {

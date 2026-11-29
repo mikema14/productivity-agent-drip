@@ -40,6 +40,10 @@ export const LABEL = {
   drop: 'Drop',
 } as const;
 
+/** The click lines of the three shadow keys: what the usage log keeps next to the counted `shadow` event. */
+export const SHADOW_CLICK = { use: 'Shadow: Use', edit: 'Shadow: Edit', ignore: 'Shadow: Ignore' } as const;
+export type ShadowChoice = keyof typeof SHADOW_CLICK;
+
 export type ActKind = 'seen' | 'dismiss' | 'ignore' | 'done' | 'sent' | 'notime' | 'promote';
 
 /** The `/api/act` action, the toast words of today's page, and whether the server can take it back (`restore` only takes a dismissed card, and "seen" is stored as dismissed). */
