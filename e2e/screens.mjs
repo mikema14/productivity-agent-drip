@@ -1,8 +1,14 @@
 #!/usr/bin/env node
 /**
- * Screenshots + colour-contrast counts of the six main screens WITHOUT Electron (phase "Whole Drip", C0).
+ * Screenshots + colour-contrast counts of every main screen WITHOUT Electron (phase "Whole Drip", C0; the full walk is C12).
  *
  *   node e2e/screens.mjs [--out cely-c0-before] [--schemes dark] [--sizes 1200x800,800x600]
+ *
+ * With no `--only` it walks every screen: Waiting on you, Today, Later, Overview (List and Board), History, Now (ready, running,
+ * paused, break), Review (list; timeline with the running block), Settings. Besides the contrast count each measurement says
+ * whether the PAGE scrolls sideways (`hScroll`: documentElement scrollWidth > clientWidth; boards and tables that scroll inside
+ * their own frame at 800 px are by design and are not counted), and each browser context checks once that the colour set follows
+ * the operating system's light / dark switch WITHOUT a reload (`modeSwitch` in contrast.json).
  *
  * Safe to run while the installed Drip is open: it starts no Electron and opens no database. It serves the
  * renderer with `DRIP_E2E=1 vite` on port 5199, starts the Agenda FIXTURE server (agenda/tests/fixture_server.py,
@@ -42,6 +48,7 @@ const ONLY_REVIEW = arg('only', '') === 'review'; // C7: Review list, timeline, 
 const ONLY_C8 = arg('only', '') === 'c8'; // C8: Settings, Plan board (all, one list), new-list window
 const ONLY_C9 = arg('only', '') === 'c9'; // C9: Today (a meeting, then a plan item selected)
 const ONLY_C10 = arg('only', '') === 'c10'; // C10: Later, Overview (list, one group folded, board)
+const ONLY_OFFLINE = arg('only', '') === 'offline'; // C12: the Agenda server is off (as in the smoke): Waiting on you note, Today / Later / Overview with the plan only
 const ONLY_C11 = arg('only', '') === 'c11'; // C11: History (the made-up populated week, then this week: zeros)
 const SIZES = arg('sizes', '1200x800,800x600').split(',').map(s => s.split('x').map(Number));
 
@@ -69,7 +76,7 @@ async function waitUrl(url, ms, what) {
 }
 
 /** Bridge stubs, installed before any page script. Unknown methods answer null; `on*` subscriptions are no-ops. */
-function bridgeInit() {
+function bridgeInit(agendaOff) {
   const pad = n => String(n).padStart(2, '0');
   const now = new Date();
   const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
@@ -181,7 +188,12 @@ function bridgeInit() {
     getAllTaskPreferences: async () => [],
   });
   window.aiAPI = bridge({});
-  window.agendaAPI = {
+  // agendaOff (`--only offline`): the Agenda server is not running, as in the smoke test (DRIP_TEST_MODE): status off, every request refused
+  window.agendaAPI = agendaOff ? {
+    status: async () => ({ state: 'off', url: '' }),
+    restart: async () => ({ state: 'off', url: '' }),
+    request: async () => ({ status: 503, data: { ok: false, error: 'The Agenda server is not running.' } }),
+  } : {
     status: async () => ({ state: 'ready', url: 'http://127.0.0.1:8799/?from=drip' }),
     restart: async () => ({ state: 'ready', url: 'http://127.0.0.1:8799/?from=drip' }),
     request: (method, path, body) => window.__agendaRequest(method, path, body ?? null),
@@ -241,7 +253,7 @@ async function main() {
           let data; try { data = JSON.parse(text); } catch { data = { ok: false, error: text.slice(0, 200) }; }
           return { status: res.status, data };
         });
-        await ctx.addInitScript(bridgeInit);
+        await ctx.addInitScript(bridgeInit, ONLY_OFFLINE);
         const page = await ctx.newPage();
         const problems = [];
         page.on('pageerror', e => problems.push(`pageerror: ${e.message} @ ${String(e.stack).split('\n').slice(1, 3).join(' < ').replaceAll(`http://localhost:${VITE_PORT}/`, '')}`));
@@ -253,19 +265,23 @@ async function main() {
 
         const measure = async name => {
           await page.waitForTimeout(500); // view fade-in + data
+          // a click may have scrolled a frame (a countdown cut off at the top at 800 x 600): look from the top
+          if (name.startsWith('now-')) await page.evaluate(() => { window.scrollTo(0, 0); document.querySelectorAll('*').forEach(e => { if (e.scrollTop) e.scrollTop = 0; }); });
           await page.screenshot({ path: join(outDir, `${name}-${w}x${h}-${scheme}.png`) });
           // axe cannot read a text background that sits under a gradient ("needs review", not counted), and the shell has
           // decorative ones (a 2% radial glow, tick rulers). For the measurement only, flatten them; screenshots are taken before.
           const r = await page.evaluate(async () => {
             const flat = document.createElement('style');
-            flat.textContent = '*, *::before, *::after { background-image: none !important; }';
+            flat.textContent = '*, *::before, *::after { background-image: none !important; animation: none !important; }';
             document.head.appendChild(flat);
             try { return await window.axe.run(document, { runOnly: { type: 'rule', values: ['color-contrast'] } }); } finally { flat.remove(); }
           });
           const bad = r.violations.flatMap(v => v.nodes);
           if (process.env.SCREENS_DEBUG) console.log(JSON.stringify(r.incomplete.map(v => ({ id: v.id, n: v.nodes.length, why: v.nodes.slice(0, 3).map(n => `${n.target.join(' ')} :: ${n.any[0]?.message}`) })), null, 1));
+          const sideways = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth, bodyScrollWidth: document.body.scrollWidth, bodyClientWidth: document.body.clientWidth }));
           const row = {
             screen: name, size: `${w}x${h}`, scheme, violations: bad.length, needsReview: r.incomplete.flatMap(v => v.nodes).length,
+            hScroll: sideways.scrollWidth > sideways.clientWidth || sideways.bodyScrollWidth > sideways.bodyClientWidth, scrollWidth: sideways.scrollWidth, clientWidth: sideways.clientWidth,
             sample: bad.slice(0, 4).map(n => `${n.target.join(' ')} :: ${(n.any[0]?.message || '').slice(0, 110)}`),
           };
           if (name.startsWith('now-')) {
@@ -283,7 +299,7 @@ async function main() {
             console.log(`[screens]   digits ${JSON.stringify(d)}`);
           }
           results.push(row);
-          console.log(`[screens] ${name.padEnd(12)} ${w}x${h} ${scheme.padEnd(5)} contrast violations: ${row.violations} (needs review: ${row.needsReview})`);
+          console.log(`[screens] ${name.padEnd(22)} ${w}x${h} ${scheme.padEnd(5)} contrast violations: ${row.violations} (needs review: ${row.needsReview})${row.hScroll ? `  SIDEWAYS SCROLL ${row.scrollWidth} > ${row.clientWidth}` : ''}`);
         };
         // C5: one sidebar; below 1000 px it is hidden and opens over the content, so open it first when it is not there.
         // Substring on purpose: a place reads "Now 12:40", "Review 12 to log", "Waiting on you 4".
@@ -292,10 +308,77 @@ async function main() {
           await nav.getByRole('button', { name: label }).click();
         };
 
-        if (!ONLY_NOW && !ONLY_REVIEW && !ONLY_C8 && !ONLY_C9 && !ONLY_C10 && !ONLY_C11) {
+        // The colour set follows the system switch without a reload (C4 left this as a manual check): flip the emulated scheme and back on this very page.
+        {
+          const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+          const start = await bg();
+          await page.emulateMedia({ colorScheme: scheme === 'dark' ? 'light' : 'dark' });
+          await page.waitForTimeout(200);
+          const flipped = await bg();
+          await page.emulateMedia({ colorScheme: scheme });
+          await page.waitForTimeout(200);
+          const back = await bg();
+          const ok = flipped !== start && back === start;
+          results.push({ screen: 'mode-switch', size: `${w}x${h}`, scheme, modeSwitch: { start, flipped, back, ok } });
+          console.log(`[screens] mode switch without reload ${w}x${h} ${scheme}: ${ok ? 'OK' : 'FAILED'} (${start} -> ${flipped} -> ${back})`);
+          if (!ok) problems.push('the colour set did not follow the system switch without a reload');
+        }
+
+        const ONLY_ANY = ONLY_OFFLINE || ONLY_NOW || ONLY_REVIEW || ONLY_C8 || ONLY_C9 || ONLY_C10 || ONLY_C11;
+        if (ONLY_OFFLINE) {
+          // The same read-only walk as the smoke's `agendaViewWalk`, on the stubbed bridges with the Agenda server off.
+          await go('Waiting on you');
+          await page.getByText(/The Agenda runs in the installed Drip|Starting the Agenda/).first().waitFor({ timeout: 20_000 });
+          await measure('off-waiting');
+          await go('Today');
+          await page.locator('section[aria-label="Today"]').waitFor({ timeout: 20_000 });
+          await page.getByText(/not answering/).first().waitFor({ timeout: 20_000 });
+          await measure('off-today');
+          await go('Later');
+          await page.locator('section[aria-label="Later"]').waitFor({ timeout: 20_000 });
+          await page.getByText(/not answering/).first().waitFor({ timeout: 20_000 });
+          await measure('off-later');
+          await go('Overview');
+          await page.getByRole('button', { name: 'List', exact: true }).click();
+          await page.locator('section[aria-label="Overview"]').waitFor({ timeout: 20_000 });
+          await measure('off-overview-list');
+          await page.getByRole('button', { name: 'Board', exact: true }).click();
+          await page.getByTestId('plan-subheader').waitFor({ timeout: 20_000 });
+          await measure('off-overview-board');
+          await ctx.close();
+          continue;
+        }
+        if (!ONLY_ANY) {
           await go('Waiting on you');
           await page.getByText('Fixture: Acme export fails on large files').first().waitFor({ timeout: 20_000 });
-          await measure('agenda');
+          await measure('waiting');
+          await go('Today');
+          await page.getByRole('group', { name: 'Meetings' }).waitFor({ timeout: 20_000 });
+          await measure('today');
+          await go('Later');
+          await page.getByRole('group', { name: 'Sleeping' }).waitFor({ timeout: 20_000 });
+          await measure('later');
+          await go('Overview');
+          await page.getByRole('group', { name: 'Acme Corp' }).waitFor({ timeout: 20_000 });
+          await measure('overview-list');
+          // C10: a switch that is on keeps its pressed look under the pointer (the pressed List button vs the plain Board button)
+          const bgOf = async name => page.getByRole('button', { name, exact: true }).evaluate(el => getComputedStyle(el).backgroundColor);
+          await page.getByRole('button', { name: 'List', exact: true }).hover();
+          const pressedHover = await bgOf('List');
+          await page.getByRole('button', { name: 'Board', exact: true }).hover();
+          const plainHover = await bgOf('Board');
+          await page.mouse.move(0, 0);
+          const pressedRest = await bgOf('List');
+          const toggleOk = pressedHover !== plainHover && pressedRest !== plainHover;
+          results.push({ screen: 'overview-toggle-hover', size: `${w}x${h}`, scheme, toggleHover: { pressedHover, plainHover, pressedRest, ok: toggleOk } });
+          console.log(`[screens] overview switch hover ${w}x${h} ${scheme}: ${toggleOk ? 'OK' : 'FAILED'} (pressed ${pressedHover}, plain ${plainHover})`);
+          if (!toggleOk) problems.push('a pressed Overview switch shows the plain hover colour');
+          await page.getByRole('button', { name: 'Board', exact: true }).click();
+          await page.getByTestId('plan-subheader').waitFor();
+          await measure('overview-board');
+          await go('History');
+          await page.getByTestId('history-row').first().waitFor({ timeout: 20_000 });
+          await measure('history');
         }
 
         // C10: Plan is the Overview's Board now
@@ -394,7 +477,19 @@ async function main() {
         await page.getByTestId('now-pill').filter({ hasText: 'Focusing' }).waitFor({ timeout: 15_000 });
         await page.evaluate(() => window.__tick && window.__tick(1127));
         await measure('now-running');
-        if (ONLY_NOW) {
+        if (!ONLY_NOW) {
+          // C7: the running block on Review's timeline (the timer runs on the stubbed main timer; only a view is opened)
+          await go('Review');
+          await page.getByTestId('review-date').waitFor();
+          await page.getByRole('button', { name: 'Timeline', exact: true }).click();
+          await page.getByText('In progress...').waitFor({ timeout: 10_000 });
+          await page.getByText('In progress...').evaluate(el => el.scrollIntoView({ block: 'center' })).catch(() => {});
+          await measure('review-timeline-running');
+          await page.getByRole('button', { name: 'List', exact: true }).click();
+          await go('Now');
+          await page.getByTestId('now-pill').filter({ hasText: 'Focusing' }).waitFor({ timeout: 15_000 });
+        }
+        {
           // Paused, then Finish (a break is due), then start that break: all with the stubbed main timer, nothing saved.
           await page.getByRole('button', { name: /^pause$/i }).click();
           await page.getByTestId('now-pill').filter({ hasText: 'Paused' }).waitFor({ timeout: 15_000 });
@@ -404,24 +499,16 @@ async function main() {
           await page.getByRole('button', { name: /start break/i }).click();
           await page.getByTestId('now-pill').filter({ hasText: 'Break' }).waitFor({ timeout: 15_000 });
           await measure('now-break');
-          await ctx.close();
-          continue;
+          if (ONLY_NOW) { await ctx.close(); continue; }
         }
         // Leave the running state by reloading (the stubbed main timer keeps no state; Cancel after 5 min asks first).
         await page.reload({ waitUntil: 'domcontentloaded' });
         await nav.or(showNav).waitFor({ timeout: 30_000 });
         await page.addScriptTag({ path: AXE_JS });
 
-        await openBoard();
-        await measure('plan');
-
         await go('Review');
         await page.getByTestId('review-date').waitFor();
         await measure('review');
-
-        await go('History');
-        await page.getByTestId('history-row').first().waitFor({ timeout: 20_000 });
-        await measure('history');
 
         await go('Settings');
         await measure('settings');

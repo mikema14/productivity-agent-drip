@@ -46,9 +46,6 @@ export default {
           glow: 'rgb(var(--drip-break) / 0.15)',
           muted: 'rgb(var(--drip-break) / 0.1)',
         },
-        idle: {
-          DEFAULT: '#64748b',
-        },
         // Semantic error red; KeyButton danger / TaskCard Delete / Review row errors
         alert: {
           DEFAULT: 'rgb(var(--drip-alert) / <alpha-value>)',
@@ -70,17 +67,6 @@ export default {
         },
       },
       boxShadow: {
-        'glow-focus': '0 0 40px rgba(245, 158, 11, 0.15), 0 0 80px rgba(245, 158, 11, 0.05)',
-        'glow-break': '0 0 40px rgba(52, 211, 153, 0.15), 0 0 80px rgba(52, 211, 153, 0.05)',
-        'glow-idle': '0 0 40px rgba(100, 116, 139, 0.1)',
-        'glass': '0 8px 32px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.03)',
-        'glass-sm': '0 4px 16px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.03)',
-        // Physical keycap buttons and the 4px LED squares of the Now screen
-        'key-amber': '0 3px 0 rgb(var(--drip-focus-shadow)), inset 0 1px 0 rgba(255,255,255,0.35)',
-        'key-dark': '0 3px 0 #000',
-        // Solid light keycap (PAUSE / RESUME in the calm running state)
-        'key-light': '0 3px 0 rgb(var(--txt-dim))',
-        'key-sm': '0 2px 0 #000',
         'led': '0 0 5px rgb(var(--drip-focus) / 0.8)',
       },
       animation: {

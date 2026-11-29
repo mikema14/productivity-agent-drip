@@ -12,7 +12,7 @@ import { carriedDays } from '../../DailyLog/reviewLogic';
 
 export interface MeetingRow { kind: 'meeting'; key: string; proposal: CalendarProposal }
 export interface CardRow { kind: 'card'; key: string; id: number; card: AgendaCard; /** The timer is focusing on this card's task. */ focusing: boolean }
-/** The running focus when no other row carries its task (a task outside today's plan, or no task at all). */
+/** The running focus when no other row carries its task (a task outside today's plan, or no task at all). `title` is the session note, '' when there is none (the row then shows the task's name). */
 export interface FocusRow { kind: 'focus'; key: string; taskId: string | null; title: string }
 export interface PlanRow {
   kind: 'plan';
@@ -89,7 +89,7 @@ export function buildToday({ now, items, lists, proposals, today, focus = null }
     const cardRow = tid ? waiting.find(r => String(r.card.task_id ?? '') === tid || String(r.card.plan?.task_id ?? '') === tid) : undefined;
     const planHit = tid ? plan.some(r => r.kind === 'plan' && r.item.task_id === tid) : false;
     if (cardRow) cardRow.focusing = true;
-    else if (!planHit) plan.unshift({ kind: 'focus', key: 'focus:running', taskId: tid, title: focus.note.trim() || 'Focus session' });
+    else if (!planHit) plan.unshift({ kind: 'focus', key: 'focus:running', taskId: tid, title: focus.note.trim() });
   }
 
   const groups: TodayGroup[] = [
@@ -127,10 +127,35 @@ export interface Capacity {
 /** An event this long is an all-day event; like the idle nudge, capacity ignores it. */
 export const ALL_DAY_MINUTES = 1440;
 
-/** What is left of the day's focus target after today's meetings and the focus already done (never below 0). */
-export function capacityOf(proposals: CalendarProposal[], focusMinutes: number): Capacity {
-  const meetingMinutes = proposals.filter(p => p.dismissed === 0 && p.duration_minutes < ALL_DAY_MINUTES).reduce((n, p) => n + p.duration_minutes, 0);
-  return { meetingMinutes, focusMinutes, freeMinutes: Math.max(0, DAY_TARGET_MINUTES - meetingMinutes - focusMinutes) };
+/** Minutes the meetings take together: two that overlap in time count once (a start that cannot be read counts its own length). */
+export function meetingMinutesOf(proposals: CalendarProposal[]): number {
+  const live = proposals.filter(p => p.dismissed === 0 && p.duration_minutes < ALL_DAY_MINUTES);
+  const spans: Array<[number, number]> = [];
+  let unplaced = 0;
+  for (const p of live) {
+    const start = new Date(p.start_at).getTime();
+    if (Number.isNaN(start)) unplaced += p.duration_minutes;
+    else spans.push([start, start + p.duration_minutes * 60_000]);
+  }
+  spans.sort((a, b) => a[0] - b[0]);
+  let ms = 0;
+  let edge = -Infinity;
+  for (const [from, to] of spans) {
+    const begin = Math.max(from, edge);
+    if (to > begin) ms += to - begin;
+    edge = Math.max(edge, to);
+  }
+  return Math.round(ms / 60_000) + unplaced;
+}
+
+/**
+ * What is left of the day's focus target after today's meetings (overlapping ones once) and the focus already done, the
+ * running session's minutes so far included (never below 0).
+ */
+export function capacityOf(proposals: CalendarProposal[], focusMinutes: number, runningMinutes = 0): Capacity {
+  const meetingMinutes = meetingMinutesOf(proposals);
+  const done = focusMinutes + Math.max(0, runningMinutes);
+  return { meetingMinutes, focusMinutes: done, freeMinutes: Math.max(0, DAY_TARGET_MINUTES - meetingMinutes - done) };
 }
 
 /** `3 h 10 m`, `45 m`, `2 h`. */

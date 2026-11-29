@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useEscapeClose } from '../../hooks/useEscapeClose';
 import TaskIdInput from '../shared/TaskIdInput';
 import BillableToggle from '../shared/BillableToggle';
 import type { LogTemplate } from '../../types';
@@ -31,6 +32,7 @@ export default function AddEntryModal({ onClose, onAdd }: AddEntryModalProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [templates, setTemplates] = useState<LogTemplate[]>([]);
+  useEscapeClose(true, onClose);
 
   // Fetch templates on mount
   useEffect(() => {

@@ -6,6 +6,8 @@ import type { AgendaStatus } from '../../types';
 import { useLogStore } from '../../stores/logStore';
 import { useAgendaStore } from './desk/agendaStore';
 import { todayString } from '../DailyLog/reviewLogic';
+import { useListsStore } from '../../stores/listsStore';
+import { useDayStore } from './desk/useTodayData';
 
 const URL = 'http://127.0.0.1:8766/?from=drip';
 
@@ -71,5 +73,24 @@ describe('AgendaView', () => {
     expect(await screen.findByTestId('plan-subheader')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Restart Agenda' })).toBeNull();
     useAgendaStore.setState({ view: 'waiting', overviewMode: 'list' });
+  });
+
+  it('Later and Today open with the server off too: the plan items are listed, with one line saying the cards are missing', async () => {
+    localStorage.removeItem('drip.agenda.look');
+    window.agendaAPI = { status: vi.fn(async (): Promise<AgendaStatus> => ({ state: 'failed', url: URL, error: 'Agenda server stopped (exit 1)' })), restart: vi.fn() };
+    const item = (id: string, title: string, column: 'today' | 'this_week') => ({ id, list_id: 'l1', title, task_id: null, column, order: 0, completed: 0, archived: 0, completed_at: null, description: null, subtasks: '[]', billable: 1, created_at: '2026-11-27T07:00:00.000Z', today_since: null });
+    useListsStore.setState({ lists: [{ id: 'l1', name: 'Acme', color: '#3b82f6', icon_path: null, task_id: null, order: 0, archived: 0, billable: 1, created_at: '' }] as never, items: [item('i1', 'Weekly summary', 'this_week'), item('i2', 'Pricing update', 'today')] as never });
+    useDayStore.setState({ planLoaded: true, date: '2026-11-27' });
+    useAgendaStore.setState({ view: 'later', now: null, error: 'Agenda server stopped (exit 1)' });
+    const view = render(<AgendaView onNavigate={vi.fn()} />);
+    expect((await screen.findAllByText('Weekly summary')).length).toBeGreaterThan(0);
+    expect(screen.getByRole('status')).toHaveTextContent('not answering');
+    expect(screen.queryByRole('button', { name: 'Restart Agenda' })).toBeNull();
+    view.unmount();
+    useAgendaStore.setState({ view: 'today' });
+    render(<AgendaView onNavigate={vi.fn()} />);
+    expect((await screen.findAllByText('Pricing update')).length).toBeGreaterThan(0);
+    useAgendaStore.setState({ view: 'waiting', now: null, error: null });
+    useListsStore.setState({ lists: [], items: [] });
   });
 });

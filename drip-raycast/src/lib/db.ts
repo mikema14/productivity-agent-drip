@@ -7,7 +7,6 @@ import type {
   PomodoroSession,
   AdhocEntry,
   CalendarProposal,
-  DailyIntention,
   WeeklySummary,
   UnifiedEntry,
   DripList,
@@ -156,32 +155,6 @@ export async function getTodayCalendarProposals(
 ): Promise<CalendarProposal[]> {
   return query<CalendarProposal>(
     `SELECT * FROM calendar_proposals WHERE date = '${escapeSql(date)}' AND accepted = 1 AND dismissed = 0 ORDER BY start_at ASC`
-  );
-}
-
-// --- Daily Intentions ---
-
-export async function getDailyIntentions(
-  date: string
-): Promise<DailyIntention[] | null> {
-  const rows = await query<{ intentions: string }>(
-    `SELECT * FROM daily_intentions WHERE date = '${escapeSql(date)}'`
-  );
-  if (!rows[0]) return null;
-  try {
-    return JSON.parse(rows[0].intentions) as DailyIntention[];
-  } catch {
-    return null;
-  }
-}
-
-export function saveDailyIntentionsSync(
-  date: string,
-  intentions: DailyIntention[]
-): void {
-  const json = escapeSql(JSON.stringify(intentions));
-  exec(
-    `INSERT INTO daily_intentions (date, intentions) VALUES ('${escapeSql(date)}', '${json}') ON CONFLICT(date) DO UPDATE SET intentions = excluded.intentions, updated_at = CURRENT_TIMESTAMP`
   );
 }
 

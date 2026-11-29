@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useEscapeClose } from '../../hooks/useEscapeClose';
 import type { LogTemplate } from '../../types';
 
 interface TemplateManagerModalProps {
@@ -11,6 +12,7 @@ export default function TemplateManagerModal({ isOpen, onClose, onTemplatesChang
   const [templates, setTemplates] = useState<LogTemplate[]>([]);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<LogTemplate | null>(null);
+  useEscapeClose(isOpen, onClose);
 
   useEffect(() => {
     if (isOpen) {
@@ -193,6 +195,7 @@ function EditTemplateModal({ isOpen, onClose, onSave, template }: EditTemplateMo
   const [billable, setBillable] = useState(true);
   const [comment, setComment] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  useEscapeClose(isOpen, onClose);
 
   // Update form when template changes
   useEffect(() => {

@@ -1950,11 +1950,13 @@ def plan_put(conn, item, to, list_id) -> dict:
     else:
         out = plan_run(conn, ["add-idea", "--title", title, "--list-id", lst["id"], "--column", to])
     m = re.search(r"ADDED (\S+) ", out)
-    made = conn.execute("SELECT id FROM list_items WHERE list_id = ? AND id LIKE ? ORDER BY created_at DESC",
-                        (lst["id"], (m.group(1) if m else "") + "%")).fetchone()
+    # Two active lists can share a name (Drip lets you make them) and drip_plan.py picks the first, so look for the new item
+    # by its id in every list, not only in the one this function chose.
+    made = conn.execute("SELECT i.id, l.name AS list_name FROM list_items i JOIN lists l ON l.id = i.list_id "
+                        "WHERE i.id LIKE ? ORDER BY i.created_at DESC", ((m.group(1) if m else "") + "%",)).fetchone() if m else None
     if not m or not made:
         raise Fail("Plan was not changed: the new item was not found after drip_plan.py added it", 1)
-    return {"item": made["id"], "created": True, "moved_from": None, "list": lst["name"]}
+    return {"item": made["id"], "created": True, "moved_from": None, "list": made["list_name"]}
 
 
 def later_act(conn, item_id, action, to=None, list_id=None, check=False) -> dict:
@@ -1981,10 +1983,37 @@ def later_act(conn, item_id, action, to=None, list_id=None, check=False) -> dict
             elif d.get("moved_from"):
                 plan_run(conn, ["move", ref, d["moved_from"]])
         back = ev["from_state"]
-        if back == "snoozed":
+        again = None
+        if back == "snoozed" and d.get("undone") == "second":
+            # Undo of the restored first Later (see below): now the item Later made is taken back too, and the card goes
+            # back to the state it had before the first Later
             back = "waiting" if item["draft_text"] is not None else "new"
+            for older in conn.execute("SELECT * FROM agenda_events WHERE item_id = ? AND kind = 'state' AND to_state = 'snoozed' "
+                                      "AND id < ? ORDER BY id DESC", (item_id, ev["id"])).fetchall():
+                if json.loads(older["detail"] or "{}").get("action") == "later" and older["from_state"] != "snoozed":
+                    back = older["from_state"]
+                    break
+        elif back == "snoozed":
+            # Undo of a second Later: the card was already put off, so it stays in the column it was in (the item is moved
+            # back above). The first Later stays the one an Undo after this takes back, so its created / moved_from carry on.
+            first = None
+            for older in conn.execute("SELECT * FROM agenda_events WHERE item_id = ? AND kind = 'state' AND to_state = 'snoozed' "
+                                      "AND id < ? ORDER BY id DESC", (item_id, ev["id"])).fetchall():
+                od = json.loads(older["detail"] or "{}")
+                if od.get("action") == "later":
+                    first = od
+                    break
+            if first:
+                again = {"action": "later", "to": d.get("moved_from") or first.get("to"), "plan_item": first.get("plan_item"),
+                         "created": first.get("created"), "moved_from": first.get("moved_from"), "undone": "second"}
+            else:
+                back = "waiting" if item["draft_text"] is not None else "new"
         conn.execute("BEGIN IMMEDIATE")
         try:
+            if again:
+                set_state(conn, get_item(conn, item_id), "snoozed", again, snooze_until=None)
+                conn.execute("COMMIT")
+                return {"ok": True, "item": item_id, "state": "snoozed", "from": "snoozed"}
             if d.get("created") and ref:
                 conn.execute("DELETE FROM agenda_links WHERE item_id = ? AND kind = 'plan_item' AND ref = ?", (item_id, ref))
             set_state(conn, get_item(conn, item_id), back, {"action": "unlater", "plan_item": ref}, snooze_until=None)
@@ -2049,7 +2078,8 @@ ACT_FROM = {
     # Undo of "not for me" / "seen, nothing": only a dismissed card comes back
     "restore": {"dismissed"},
     # Whole Drip C3: Later puts the card in the plan; unlater (Undo) only takes back a card that Later put there
-    "later": set(OPEN_STATES),
+    # (only the states the screen offers it in: a new card, or one already put off, whose column it moves; never a running, waiting or stuck one)
+    "later": {"new", "snoozed"},
     "unlater": {"snoozed"},
 }
 ACT_TO = {"dismiss": "dismissed", "snooze": "snoozed", "start": "running", "running": "running",

@@ -86,20 +86,7 @@ All commands are accessible via **Cmd+Space** → type the command name.
 
 ---
 
-### 5. Today's Intentions
-
-**How**: Cmd+Space → "Today's Intentions"
-
-**What**: A simple intention list for the day, stored in Drip's database.
-
-**Actions**:
-- Enter → Toggle complete/incomplete
-- Cmd+Backspace → Remove
-- Cmd+N → Add new intention (text + optional task ID)
-
----
-
-### 6. Log Unlogged Entries
+### 5. Log Unlogged Entries
 
 **How**: Cmd+Space → "Log Unlogged"
 
@@ -113,7 +100,7 @@ All commands are accessible via **Cmd+Space** → type the command name.
 
 ---
 
-### 7. Weekly Stats
+### 6. Weekly Stats
 
 **How**: Cmd+Space → "Weekly Stats"
 

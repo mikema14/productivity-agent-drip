@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import CardRow from './CardRow';
+import { useTaskName } from '../../../hooks/useTaskName';
 import { PlanFocusTag } from './PlanItemDetail';
 import { FocusClock } from './DetailParts';
 import { capacityText, clockOf, todayCount, type Capacity, type MeetingRow, type PlanRow, type FocusRow, type TodayGroup, type TodayRow } from './todayLogic';
@@ -9,6 +10,8 @@ interface Props {
   selectedKey: string | null;
   capacity: Capacity;
   loaded: boolean;
+  /** The Agenda server does not answer: the cards are missing, the plan is shown. */
+  offline?: boolean;
   onSelect: (key: string) => void;
 }
 
@@ -58,10 +61,12 @@ export function PlanListRow({ row, selected, onSelect }: { row: PlanRow; selecte
 
 function Focus({ row, selected, onSelect }: { row: FocusRow; selected: boolean; onSelect: (key: string) => void }) {
   const ref = useScrollTo(selected);
+  const name = useTaskName(row.taskId); // no session note: the task's name, else the plain words
+  const title = row.title || name || 'Focus session';
   return (
     <div ref={ref} role="option" aria-selected={selected} className="ad-row" data-today-key={row.key} onClick={() => onSelect(row.key)}>
       <span className="ad-st run" aria-hidden="true" />
-      <span className="t" title={row.title}>{row.title}</span>
+      <span className="t" title={title}>{title}</span>
       <span className="age" />
       <span className="s">
         {row.taskId ? <span className="ad-id" data-task-id={row.taskId}>{row.taskId}</span> : <span>No task</span>}
@@ -79,7 +84,7 @@ function Row({ row, selected, onSelect }: { row: TodayRow; selected: boolean; on
 }
 
 /** Middle column of Today: one list for the day, in three groups, with the day's room left in the header. */
-export default function TodayView({ groups, selectedKey, capacity, loaded, onSelect }: Props) {
+export default function TodayView({ groups, selectedKey, capacity, loaded, offline, onSelect }: Props) {
   const total = todayCount(groups);
   return (
     <section className="ad-list" aria-label="Today">
@@ -89,6 +94,7 @@ export default function TodayView({ groups, selectedKey, capacity, loaded, onSel
         <span className="c" style={{ marginLeft: 'auto' }}>{new Date().toLocaleDateString('en-GB', DATE_FORMAT)} · <span data-testid="today-capacity">{capacityText(capacity)}</span></span>
       </div>
       <div className="ad-scroll" role="listbox" aria-label="Today rows">
+        {offline && <div className="ad-gh" role="status">The Agenda server is not answering, so its cards are missing. Plan items are shown.</div>}
         {groups.map(g => (
           <div key={g.key} role="group" aria-label={g.label}>
             <div className="ad-gh">{g.label} <span className="c">{g.rows.length}</span></div>

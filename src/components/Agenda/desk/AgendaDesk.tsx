@@ -44,6 +44,7 @@ interface Props {
  */
 export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props) {
   const now = useAgendaStore(s => s.now);
+  const offline = useAgendaStore(s => s.now === null && s.error !== null);
   const rules = useAgendaStore(s => s.rules);
   const [rulesOpen, setRulesOpen] = useState(false);
   // key hints are only honest while the window has keyboard focus (look rule 6)
@@ -77,7 +78,7 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
   const rows = view === 'later' ? later.rows : view === 'overview' ? overview.rows : today.rows;
   const planLoaded = useDayStore(s => s.planLoaded);
   // the Overview shows the plan with the Agenda server off too (its cards come when it answers)
-  const rowsLoaded = view === 'today' ? today.loaded : planLoaded && (view === 'overview' || now !== null);
+  const rowsLoaded = view === 'today' ? today.loaded : planLoaded && (view === 'overview' || now !== null || offline);
   const todayRowsRef = useRef(rows);
   const prevRows = useRef(rows);
   todayRowsRef.current = rows;
@@ -253,10 +254,11 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
             selectedKey={todayKey}
             capacity={today.capacity}
             loaded={today.loaded}
+            offline={offline}
             onSelect={key => { useAgendaStore.getState().selectToday(key); setPane('detail'); }}
           />
         ) : view === 'later' ? (
-          <LaterView groups={later.groups} selectedKey={todayKey} loaded={now !== null} onSelect={key => { useAgendaStore.getState().selectToday(key); setPane('detail'); }} />
+          <LaterView groups={later.groups} selectedKey={todayKey} loaded={now !== null} offline={offline} onSelect={key => { useAgendaStore.getState().selectToday(key); setPane('detail'); }} />
         ) : view === 'overview' ? (
           <OverviewView
             groups={overview.groups}
@@ -266,6 +268,7 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
             today={todayDate()}
             week={week}
             loaded={now !== null}
+            offline={offline}
             header={<OverviewHeader count={overview.count} waiting={overview.waiting} lists={lists.length} loggedMinutes={loggedMinutes} mode={overviewMode} onMode={m => useAgendaStore.getState().setOverviewMode(m)} toolbar={{ groupByList, onlyWithTask, onGroupByList: () => useAgendaStore.getState().toggleOverviewGroupByList(), onOnlyWithTask: () => useAgendaStore.getState().toggleOverviewOnlyWithTask() }} />}
             onSelect={key => { useAgendaStore.getState().selectToday(key); setPane('detail'); }}
             onToggle={key => useAgendaStore.getState().toggleOverviewGroup(key)}

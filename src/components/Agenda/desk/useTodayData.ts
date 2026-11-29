@@ -84,13 +84,16 @@ export function useToday(): TodayData {
   const proposals = useDayStore(s => s.proposals);
   const focusMinutes = useDayStore(s => s.focusMinutes);
   const loaded = useDayStore(s => s.date !== '');
+  const offline = useAgendaStore(s => s.now === null && s.error !== null);
   const status = useTimerStore(s => s.status);
   const taskId = useTimerStore(s => s.currentTaskId);
   const note = useTimerStore(s => s.intention);
   const running = status === 'focus';
+  // the running session's minutes so far (the selector gives whole minutes, so this renders once a minute, not every second)
+  const runningMinutes = useTimerStore(s => (s.status === 'focus' ? Math.max(0, Math.floor((s.totalDuration - s.remainingSeconds) / 60)) : 0));
   const today = getCurrentDate();
   return useMemo(() => {
     const groups = buildToday({ now, items, lists, proposals, today, focus: running ? { taskId: taskId ? String(taskId) : null, note } : null });
-    return { groups, rows: flatRows(groups), count: todayCount(groups), capacity: capacityOf(proposals, focusMinutes), today, loaded: loaded && now !== null };
-  }, [now, items, lists, proposals, focusMinutes, today, loaded, running, taskId, note]);
+    return { groups, rows: flatRows(groups), count: todayCount(groups), capacity: capacityOf(proposals, focusMinutes, runningMinutes), today, loaded: loaded && (now !== null || offline) };
+  }, [now, items, lists, proposals, focusMinutes, runningMinutes, today, loaded, offline, running, taskId, note]);
 }

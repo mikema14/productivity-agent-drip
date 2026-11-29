@@ -111,7 +111,7 @@ export default function TaskCard(props: TaskCardProps) {
                 <svg {...iconProps}><path d="M1 3a1 1 0 011-1h2.5L5.5 3.5H10a1 1 0 011 1v5a1 1 0 01-1 1H2a1 1 0 01-1-1V3z" /></svg>
               </button>
               {pickerOpen && (
-                <div role="menu" className="absolute right-0 top-full mt-1 z-50 min-w-[160px] bg-drip-elevated border border-drip-border rounded-md py-1 animate-fade-in">
+                <div role="menu" className="absolute right-0 top-full mt-1 z-50 min-w-[160px] bg-drip-surface border border-drip-border rounded-md py-1 animate-fade-in">
                   {lists.map(l => (
                     <button
                       key={l.id}

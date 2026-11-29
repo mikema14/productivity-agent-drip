@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { LIST_COLORS, DEFAULT_LIST_COLOR, SURFACES, DOT_MIN_CONTRAST, contrastRatio, listDotColors, textOnListColor } from './listColors';
 
@@ -6,7 +8,27 @@ const ALL = [...new Set([...LIST_COLORS, DEFAULT_LIST_COLOR, '#a855f7'])];
 
 const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
 
+/** The surfaces of the window as appTokens.css writes them (`--drip-bg`, `--drip-surface`, `--drip-elevated`), light set then dark set. */
+function surfacesFromTokens() {
+  const css = readFileSync(resolve(__dirname, '../theme/appTokens.css'), 'utf8');
+  const blocks = [...css.matchAll(/:root\s*\{([^}]*)\}/g)].map(m => m[1]);
+  const read = (block: string) => ['--drip-bg', '--drip-surface', '--drip-elevated'].map(name => {
+    const m = block.match(new RegExp(`${name}:\\s*(\\d+) (\\d+) (\\d+)`));
+    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+  });
+  return { light: read(blocks[0]), dark: read(blocks[1]) };
+}
+
 describe('list colours', () => {
+  it('the surfaces the dots are checked against are the ones in appTokens.css (no second copy that can drift)', () => {
+    const tokens = surfacesFromTokens();
+    for (const scheme of ['light', 'dark'] as const) {
+      expect(tokens[scheme].every(Boolean)).toBe(true);
+      const sorted = (list: readonly (readonly number[] | null)[]) => list.map(s => String(s)).sort();
+      expect(sorted(SURFACES[scheme])).toEqual(sorted(tokens[scheme]));
+    }
+  });
+
   it('covers 9 colours', () => {
     expect(ALL).toHaveLength(9);
   });

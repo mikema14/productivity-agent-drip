@@ -1,6 +1,13 @@
 #!/usr/bin/env node
 /**
- * E2E smoke: walks the Now screen through every state (PHASE1_PLAN.md §3.2),
+ * E2E smoke (C12: every place of the one sidebar): Waiting on you, Today, Later, Overview (List, then Board = the Plan board),
+ * History, Now, Review and Settings, each at 1200×800 and 800×600. The new views are only OPENED and looked at: no row action
+ * is ever pressed (never Focus, Done, Move to …, Drop, Run a step, Approve, Later, Not for me, Seen nothing), no Refresh, no
+ * Classic, and nothing is typed. They read the Agenda server, which is off in this run (DRIP_TEST_MODE), so Waiting on you shows
+ * its plain "not running" note and Today / Later / Overview show the plan with the note that the cards are missing; Today runs
+ * the same calendar sync as Review (safe calendar_proposals rows, which the guard tolerates).
+ *
+ * Earlier parts: walks the Now screen through every state (PHASE1_PLAN.md §3.2),
  * the Plan screen read-only (PHASE2_PLAN.md §7.1), the Review screen
  * read-only (PHASE3_PLAN.md §7.1) and the kickoff takeover + deeplink kickoff
  * (PHASE4_PLAN.md §7.1), screenshotting each view at 1200×800 and 800×600
@@ -415,6 +422,36 @@ async function reviewWalk(page, shot) {
   if (await aside.getByRole('button', { name: 'End day', exact: true }).count()) throw new Error('End day is still on Review');
 }
 
+/** The new views of the Agenda are read only here: open, look, screenshot; an id pill never carries a '#' (rule 6). */
+async function agendaViewWalk(page, go, shot) {
+  const noHash = async (what) => {
+    const ids = await page.locator('.agenda-desk .ad-id').allTextContents();
+    const hashed = ids.filter(t => t.includes('#'));
+    if (hashed.length) throw new Error(`${what}: id pill(s) with '#': ${hashed.join(', ')}`);
+  };
+  // Waiting on you: the server is off in this run, so the plain "not running" note stands where the desk would be
+  await go('Waiting on you');
+  await page.getByTestId('agenda-desk').or(page.getByText(/The Agenda runs in the installed Drip|Starting the Agenda/)).or(page.getByRole('button', { name: 'Restart Agenda' })).first().waitFor({ timeout: 20_000 });
+  await shot('waiting');
+  await go('Today');
+  await page.locator('section[aria-label="Today"]').waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(800); // the calendar sync + plan items
+  await noHash('Today');
+  await shot('today');
+  await go('Later');
+  await page.locator('section[aria-label="Later"]').waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(400);
+  await noHash('Later');
+  await shot('later');
+  // Overview: the List first (the switch is session state, so it may be on Board from the last size)
+  await go('Overview');
+  await page.getByRole('button', { name: 'List', exact: true }).click();
+  await page.locator('section[aria-label="Overview"]').waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(400);
+  await noHash('Overview');
+  await shot('overview-list');
+}
+
 async function main() {
   await preflight();
   // Set by VS Code's terminal; it makes Electron start as plain Node.
@@ -561,9 +598,10 @@ async function main() {
 
       if (Date.now() - nowStart > NOW_BUDGET_MS) throw new Error(`Now sequence exceeded ${NOW_BUDGET_MS} ms`);
 
-      // C10: Plan is the Overview's Board (it opens with the Agenda server off, as in this run)
-      await go('Overview');
+      // C12: the new views of the Agenda, read only; then C10: Plan is the Overview's Board (it opens with the Agenda server off, as in this run)
+      await agendaViewWalk(page, go, shot);
       await page.getByRole('button', { name: 'Board', exact: true }).click();
+      await page.getByTestId('plan-subheader').waitFor({ timeout: 20_000 });
       await planWalk(page, shot);
       await go('Review');
       await reviewWalk(page, shot);

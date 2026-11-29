@@ -164,7 +164,7 @@ function EntryRow(props: EntryRowProps) {
   const needsTask = !entry.taskId && !isLogged;
   const isCalendar = entry.type === 'calendar';
 
-  const dot = <span data-testid="entry-dot" className={`w-1.5 h-1.5 rounded-full shrink-0 ${model.dotClass.replace('bg-focus', 'bg-accent').replace('bg-blue-400', 'bg-txt-secondary')}`} />;
+  const dot = <span data-testid="entry-dot" className={`w-1.5 h-1.5 rounded-full shrink-0 ${model.dotClass}`} />;
 
   let select;
   if (isLogged) {

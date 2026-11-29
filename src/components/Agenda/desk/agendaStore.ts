@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { retryPendingLinks } from './focusLink';
 import { agendaGet, agendaHistory, logClick, type AgendaHistory, type AgendaNow, type StepRules } from './agendaApi';
 
 /** Refresh rhythm (plan: data flow): quick while something works, calm otherwise, rare when Agenda is closed. */
@@ -152,6 +153,7 @@ export const useAgendaStore = create<AgendaStoreState>((set, get) => {
         const res = await agendaGet<AgendaNow>('/api/now');
         if (res.ok && res.data && Array.isArray(res.data.cards)) {
           set(s => ({ now: res.data, error: null, selectedId: keepSelection(s.now, res.data, s.selectedId) }));
+          void retryPendingLinks(); // a focus session whose link failed while the server was off
         } else {
           set({ error: res.ok ? 'The Agenda server answered with something unexpected.' : res.error });
         }

@@ -25,6 +25,11 @@ describe('CloseDayAside', () => {
     expect(screen.getAllByRole('region', { name: 'Today' })).toHaveLength(1);
   });
 
+  it('a past day that was not locked renders no aside at all (not just a heading)', () => {
+    renderAside({ isToday: false });
+    expect(screen.queryByRole('complementary', { name: 'Close the day' })).toBeNull();
+  });
+
   it('locked earlier: Day ended and the saved reflection read-only', () => {
     renderAside({ locked: true, savedReflection: 'Shipped the thing' });
     expect(screen.getByText('Day ended')).toBeInTheDocument();

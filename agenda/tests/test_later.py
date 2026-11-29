@@ -194,6 +194,40 @@ class Later(LaterBase):
         self.assertEqual(self.sql("SELECT \"column\" AS col FROM list_items WHERE id = 'li-b'")[0]["col"], "backlog")
         self.assertEqual(self.card(b)["state"], "new")
 
+    def test_undo_of_a_second_later_keeps_the_card_put_off_in_its_first_column_and_a_third_undo_takes_back_the_first(self):
+        a, _ = self.two_cards()
+        self.later(a, "this_week")
+        self.later(a, "today")
+        out = self.cli("act", "--item", str(a), "--action", "unlater")
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(self.card(a)["state"], "snoozed", "Undo of the second Later does not wake the card")
+        self.assertEqual([(i["col"], i["archived"]) for i in self.items()], [("this_week", 0)], "the item is back in the first column")
+        self.assertEqual(len(self.links()), 1)
+        out = self.cli("act", "--item", str(a), "--action", "unlater")  # now the first Later is taken back
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(self.card(a)["state"], "new")
+        self.assertEqual([i["archived"] for i in self.items()], [1])
+        self.assertEqual(self.links(), [])
+
+    def test_two_active_lists_with_one_name_still_find_the_item_that_was_made(self):
+        c = sqlite3.connect(self.db)
+        c.execute("DELETE FROM lists")
+        c.executemany('INSERT INTO lists (id, name, task_id, "order") VALUES (?,?,?,?)', [("L-1", "Folder", None, 0), ("L-2", "Folder", None, 1)])
+        c.commit()
+        c.close()
+        a, _ = self.two_cards()
+        out = self.later(a, "today")
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(len(self.items()), 1)
+        self.assertEqual(self.links()[0]["ref"], self.items()[0]["id"], "the card is joined to the item that was made")
+
+    def test_later_only_for_the_states_the_screen_offers_it_in(self):
+        a, b = self.two_cards()
+        for state in ("running", "stuck", "waiting", "approve_failed"):
+            self.sql("UPDATE agenda_items SET state = ? WHERE id = ?", state, a)
+            self.assertFalse(self.later(a, "today")["ok"], state)
+        self.assertEqual(self.items(), [])
+
     def test_a_plain_snooze_with_a_date_still_wakes_and_the_date_free_one_does_not(self):
         a, b = self.two_cards()
         self.cli("act", "--item", str(a), "--action", "snooze")

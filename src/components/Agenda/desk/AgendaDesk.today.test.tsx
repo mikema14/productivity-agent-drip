@@ -200,6 +200,20 @@ describe('AgendaDesk: Today (C9)', () => {
     expect(within(detail()).getByRole('heading', { name: 'Unplanned work' })).toBeInTheDocument();
   });
 
+  it('a running session already takes its minutes off the free time (10 of 25 min done = 10 min less)', async () => {
+    setTimer({ status: 'focus', currentTaskId: '990010', totalDuration: 1500, remainingSeconds: 900 });
+    await open();
+    expect(screen.getByTestId('today-capacity')).toHaveTextContent('4 h free of 6 h'); // 4 h 10 m - 10 m
+  });
+
+  it('a focus on an unplanned task with no note is named after the task, not "Focus session"', async () => {
+    (window.logAPI as unknown as Record<string, ReturnType<typeof vi.fn>>).getCachedTask.mockImplementation(async (id: string) => (id === '777' ? { task_id: '777', title: 'Export of orders', project_id: 1, project_name: 'Acme', last_seen_at: '' } : null));
+    setTimer({ status: 'focus', currentTaskId: '777', intention: '', remainingSeconds: 600 });
+    await open();
+    await waitFor(() => expect(rowsOf('Planned for today')[0]).toHaveTextContent('Export of orders'));
+    expect(rowsOf('Planned for today')[0]).not.toHaveTextContent('Focus session');
+  });
+
   it('a paused focus on a card task tags that card row and adds no row', async () => {
     setTimer({ status: 'focus', isPaused: true, currentTaskId: '704221', remainingSeconds: 300 });
     await open();

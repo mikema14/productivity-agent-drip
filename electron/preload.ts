@@ -510,13 +510,6 @@ const dashboardAPI = {
   }
 };
 
-const aiAPI = {
-  callOpenRouter: async (apiKey: string, model: string, systemPrompt: string, userMessage: string) => {
-    const result = await ipcRenderer.invoke('call-openrouter', apiKey, model, systemPrompt, userMessage);
-    return result;
-  }
-};
-
 const listsAPI = {
   getLists: async () => {
     const result = await ipcRenderer.invoke('get-lists');
@@ -588,7 +581,6 @@ const listsAPI = {
 contextBridge.exposeInMainWorld('timerAPI', timerAPI);
 contextBridge.exposeInMainWorld('logAPI', logAPI);
 contextBridge.exposeInMainWorld('dashboardAPI', dashboardAPI);
-contextBridge.exposeInMainWorld('aiAPI', aiAPI);
 contextBridge.exposeInMainWorld('listsAPI', listsAPI);
 contextBridge.exposeInMainWorld('agendaAPI', {
   status: () => ipcRenderer.invoke('agenda:status'),

@@ -53,7 +53,7 @@ function subscribe(l: () => void): () => void {
 }
 
 /** For tests: forget the record. */
-export function clearFocusRecord(): void { write(null); disarm(); }
+export function clearFocusRecord(): void { write(null); disarm(); clearPendingLinks(); }
 
 // ---------- which card owns the timer ----------
 
@@ -107,10 +107,57 @@ function disarm(): void {
   restore = null;
 }
 
+// A link the server could not take (it was not running) waits here and is sent again after the next good read of
+// /api/now (`retryPendingLinks`). The server adds a (card, kind, ref) row only once, so a repeat is harmless.
+const PENDING_KEY = 'drip.agenda.pendingLinks';
+interface PendingLink { cardId: number; ref: string }
+let pendingMemory: PendingLink[] = [];
+let retrying = false;
+
+function readPending(): PendingLink[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(PENDING_KEY) ?? 'null') as unknown;
+    if (Array.isArray(list)) return list.filter((l): l is PendingLink => !!l && typeof (l as PendingLink).cardId === 'number' && typeof (l as PendingLink).ref === 'string');
+  } catch { /* fall through to the memory copy */ }
+  return pendingMemory;
+}
+
+function writePending(list: PendingLink[]): void {
+  pendingMemory = list;
+  try {
+    if (list.length) localStorage.setItem(PENDING_KEY, JSON.stringify(list)); else localStorage.removeItem(PENDING_KEY);
+  } catch { /* the memory copy is enough for this window */ }
+}
+
+/** For tests: forget every waiting link. */
+export function clearPendingLinks(): void { writePending([]); }
+
+/** 'sent' = the server took it (or refused it for good, a 4xx: nothing to retry); 'later' = the server was not there. */
+async function post(link: PendingLink): Promise<'sent' | 'later'> {
+  const r = await agendaPost('/api/link', { id: link.cardId, kind: 'focus_session', ref: link.ref });
+  if (r.ok) return 'sent';
+  return r.status === 0 || r.status >= 500 ? 'later' : 'sent';
+}
+
 function send(cardId: number, ref: string): void {
-  void agendaPost('/api/link', { id: cardId, kind: 'focus_session', ref }).then(r => {
-    if (!r.ok) console.error('[Agenda] Focus session was saved but not linked to its card:', r.error);
+  void post({ cardId, ref }).then(result => {
+    if (result === 'sent') return;
+    console.error('[Agenda] Focus session was saved but not linked to its card; it is sent again when the server answers.');
+    const list = readPending();
+    if (!list.some(l => l.cardId === cardId && l.ref === ref)) writePending([...list, { cardId, ref }]);
   });
+}
+
+/** Send the links that failed before. Called after every good read of /api/now; one at a time, stops at the first failure. */
+export async function retryPendingLinks(): Promise<void> {
+  if (retrying) return;
+  retrying = true;
+  try {
+    for (const link of readPending()) {
+      if ((await post(link)) === 'later') return;
+      writePending(readPending().filter(l => !(l.cardId === link.cardId && l.ref === link.ref)));
+    }
+  } finally { retrying = false; }
 }
 
 /** Wrap the bridge's `saveSession` for the length of one card focus: the saved focus session's id is the link's ref. */

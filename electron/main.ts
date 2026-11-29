@@ -1,3 +1,4 @@
+import { postBlocked, POST_BLOCKED_MESSAGE } from './postGuard';
 import { app, BrowserWindow, ipcMain, Notification, net, shell, screen, clipboard, Menu } from 'electron';
 import { isTaskId, taskUrl, type TaskIdAction } from '../src/utils/taskLink';
 import { join } from 'path';
@@ -951,9 +952,9 @@ ipcMain.handle('get-issue', async (_event, baseUrl: string, apiKey: string, issu
 // Post time entry
 ipcMain.handle('post-time-entry', async (_event, baseUrl: string, apiKey: string, payload: any) => {
   // Dev builds share the real database and API key, so they must never log time to Easy8
-  if (!app.isPackaged && process.env.DRIP_ALLOW_API_WRITES !== '1') {
+  if (postBlocked(app.isPackaged, process.env)) {
     console.warn('[Safety] Blocked time-entry POST in dev build');
-    return { success: false, error: 'Blocked: posting time entries is disabled in dev builds' };
+    return { success: false, error: POST_BLOCKED_MESSAGE };
   }
   try {
     const url = `${baseUrl}/time_entries.json`;
@@ -1348,65 +1349,6 @@ ipcMain.handle('set-task-goal-id', async (_event, taskId: string, goalId: string
   try {
     setTaskGoalId(taskId, goalId);
     return { success: true };
-  } catch (error) {
-    return { success: false, error: (error as Error).message };
-  }
-});
-
-// ==================== OPENROUTER AI ====================
-
-ipcMain.handle('call-openrouter', async (_event, apiKey: string, model: string, systemPrompt: string, userMessage: string) => {
-  try {
-    return new Promise((resolve) => {
-      const payload = JSON.stringify({
-        model,
-        max_tokens: 1024,
-        temperature: 0.7,
-        system: systemPrompt,
-        messages: [{ role: 'user', content: userMessage }]
-      });
-
-      const request = net.request({
-        method: 'POST',
-        url: 'https://openrouter.ai/api/v1/messages'
-      });
-
-      request.setHeader('Authorization', `Bearer ${apiKey}`);
-      request.setHeader('Content-Type', 'application/json');
-
-      let responseData = '';
-
-      request.on('response', (response) => {
-        response.on('data', (chunk) => {
-          responseData += chunk.toString();
-        });
-
-        response.on('end', () => {
-          if (response.statusCode === 200) {
-            try {
-              const data = JSON.parse(responseData);
-              const text = data.content?.[0]?.text || '';
-              resolve({ success: true, text });
-            } catch {
-              resolve({ success: false, error: 'Failed to parse AI response' });
-            }
-          } else if (response.statusCode === 401) {
-            resolve({ success: false, error: 'Invalid API key. Check your OpenRouter key in Settings.' });
-          } else if (response.statusCode === 429) {
-            resolve({ success: false, error: 'Rate limited. Try again in a moment.' });
-          } else {
-            resolve({ success: false, error: `OpenRouter error: ${response.statusCode}` });
-          }
-        });
-      });
-
-      request.on('error', (error) => {
-        resolve({ success: false, error: error.message });
-      });
-
-      request.write(payload);
-      request.end();
-    });
   } catch (error) {
     return { success: false, error: (error as Error).message };
   }

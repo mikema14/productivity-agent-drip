@@ -15,8 +15,11 @@ export interface CloseDayAsideProps {
  * The Review aside: `Close the day · Optional`. Today's triage only (C1 removed
  * the tomorrow line, the reflection draft and End day). A day locked earlier
  * keeps its `Day ended` state and saved reflection; nothing here gates logging.
+ * A past day that was not locked renders nothing.
  */
 export default function CloseDayAside({ isToday, locked, savedReflection }: CloseDayAsideProps) {
+  // A past day that was never locked has nothing to show here (only the heading would be left)
+  if (!isToday && !locked) return null;
   return (
     <aside
       aria-label="Close the day"

@@ -517,10 +517,6 @@ export interface DashboardAPI {
   setTaskGoalId: (taskId: string, goalId: string | null) => Promise<void>;
 }
 
-export interface AIAPI {
-  callOpenRouter: (apiKey: string, model: string, systemPrompt: string, userMessage: string) => Promise<{ success: boolean; text?: string; error?: string }>;
-}
-
 /** Agenda (Drip v2, R38): the local page server Drip starts and stops. */
 export interface AgendaStatus {
   state: 'off' | 'starting' | 'ready' | 'failed';
@@ -548,7 +544,6 @@ declare global {
     timerAPI: TimerAPI;
     logAPI: LogAPI;
     dashboardAPI: DashboardAPI;
-    aiAPI: AIAPI;
     listsAPI: ListsAPI;
     overlayAPI: OverlayAPI;
   }
@@ -613,13 +608,4 @@ export interface ListsAPI {
 // Component props
 export interface TimerProps {
   // No props - uses store
-}
-
-export interface TimerControlsProps {
-  status: TimerStatus;
-  onStart: () => void;
-  onPause: () => void;
-  onResume: () => void;
-  onSkip: () => void;
-  onCancel: () => void;
 }

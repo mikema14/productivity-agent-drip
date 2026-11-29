@@ -253,7 +253,7 @@ class Launch(unittest.TestCase):
             self.assertIsNotNone(g.decide("Bash", {"command": c}), c)
         self.assertIsNotNone(g.decide("Edit", {"file_path": str(server.HERE / "drip_v2.py")}))
         self.assertIsNotNone(g.decide("Write", {"file_path": app}))
-        self.assertIsNone(g.decide("Write", {"file_path": str(server.WORK / "Drip/productivity-agent-drip/agenda/data/drafts/card-4.md")}))
+        self.assertIsNone(g.decide("Write", {"file_path": str(server.HERE / "data/drafts/card-4.md")}))  # beside this checkout (the main one or a worktree)
         self.assertIsNone(g.decide("Write", {"file_path": str(server.WORK / "Drip/Outputs/notes.md")}, str(server.WORK / "Drip")))
         self.assertIsNotNone(g.decide("Write", {"file_path": str(server.WORK / "Drip/notes.md")}, str(server.WORK / "Drip/x")))
 

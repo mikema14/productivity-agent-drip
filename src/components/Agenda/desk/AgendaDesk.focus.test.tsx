@@ -220,6 +220,26 @@ describe('AgendaDesk: Focus from a card (C2)', () => {
     expect(srv.of('/api/link')).toHaveLength(0);
   });
 
+  it('a link the server could not take is sent again after the next good read of /api/now, once', async () => {
+    const { user, srv } = await open();
+    let down = true;
+    const base = window.agendaAPI!.request as unknown as (m: string, p: string, b?: Record<string, unknown>) => Promise<{ status: number; data: unknown }>;
+    window.agendaAPI = { ...window.agendaAPI!, request: vi.fn(async (m: string, p: string, b?: Record<string, unknown>) => (down && p === '/api/link' ? { status: 503, data: { error: 'down' } } : base(m, p, b))) as unknown as NonNullable<Window['agendaAPI']>['request'] };
+    await user.click(screen.getByRole('button', { name: 'Focus' }));
+    await waitFor(() => expect(useTimerStore.getState().status).toBe('focus'));
+    await act(async () => { await useTimerStore.getState().finishEarly(); });
+    await settle();
+    expect(srv.of('/api/link')).toHaveLength(0);
+    expect(localStorage.getItem('drip.agenda.pendingLinks')).toContain('s1');
+    down = false;
+    await act(async () => { await useAgendaStore.getState().refresh(); });
+    await waitFor(() => expect(srv.of('/api/link')).toEqual([{ id: 9101, kind: 'focus_session', ref: 's1' }]));
+    expect(localStorage.getItem('drip.agenda.pendingLinks')).toBeNull();
+    await act(async () => { await useAgendaStore.getState().refresh(); });
+    await settle();
+    expect(srv.of('/api/link')).toHaveLength(1);
+  });
+
   it('on startup a leftover record is dropped when no focus runs', async () => {
     vi.resetModules();
     stale('704221');

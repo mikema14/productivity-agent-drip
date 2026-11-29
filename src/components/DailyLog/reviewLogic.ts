@@ -1,8 +1,6 @@
-import type { CalendarProposal } from '../../types';
 import { isLoggable, type LogEntry } from '../../stores/logStore';
 import type { MergedEntry } from '../../utils/mergeEntries';
 import { formatMinutes } from '../../utils/time';
-import { DAY_TARGET_MINUTES } from '../Timer/TimerDayTimeline';
 
 /**
  * Pure logic behind the Review screen (PHASE3_PLAN.md §3.3, §9 R22–R33). No
@@ -50,18 +48,6 @@ export interface DateLabel {
 /** Header date label: `Fri 25 Sep`, flagged when it is today (the UI appends `· Today`). */
 export function dateLabel(date: string, today: string): DateLabel {
   return { text: shortDate(date), isToday: date === today };
-}
-
-/** Next Mon–Fri day after `date` (R4): Fri → Mon, Sat → Mon, Sun → Mon, Mon → Tue. */
-export function nextWorkday(date: string): string {
-  let next = shiftDate(date, 1);
-  while ([0, 6].includes(parseLocalDate(next).getDay())) next = shiftDate(next, 1);
-  return next;
-}
-
-/** `Mon 28 Sep` for the aside heading. */
-export function tomorrowLabel(date: string): string {
-  return shortDate(nextWorkday(date));
 }
 
 export { isLoggable };
@@ -154,28 +140,11 @@ export function carriedDays(todaySince: string | null | undefined, today: string
   return days;
 }
 
-export interface TomorrowCalendar {
-  meetings: number;
-  meetingMinutes: number;
-  freeMinutes: number;
-}
-
-/** `N meetings · Xh Ym` and `free = max(0, 6h − meetings)` over non-dismissed proposals (R4). */
-export function tomorrowCalendar(proposals: CalendarProposal[]): TomorrowCalendar {
-  const live = proposals.filter(p => p.dismissed === 0);
-  const meetingMinutes = live.reduce((sum, p) => sum + p.duration_minutes, 0);
-  return {
-    meetings: live.length,
-    meetingMinutes,
-    freeMinutes: Math.max(0, DAY_TARGET_MINUTES - meetingMinutes),
-  };
-}
-
 export type RowKind = 'break' | 'proposal' | 'logged' | 'open';
 
 export interface RowModel {
   kind: RowKind;
-  /** Tailwind background class of the 6px type dot: amber work, blue calendar, emerald break. */
+  /** Tailwind background class of the 6px type dot: accent work, neutral calendar, emerald break. */
   dotClass: string;
   timeText: string;
   durText: string;
@@ -196,7 +165,7 @@ export function rowModel(entry: MergedEntry | LogEntry): RowModel {
   const isBreak = entry.source === 'break';
   return {
     kind: isBreak ? 'break' : entry.isProposal ? 'proposal' : entry.logged ? 'logged' : 'open',
-    dotClass: isBreak ? 'bg-break' : entry.type === 'calendar' ? 'bg-blue-400' : 'bg-focus',
+    dotClass: isBreak ? 'bg-break' : entry.type === 'calendar' ? 'bg-txt-secondary' : 'bg-accent',
     timeText: formatTimeOfDay(entry.startTime),
     durText: formatMinutes(entry.durationMinutes),
     billable: entry.billable !== false,

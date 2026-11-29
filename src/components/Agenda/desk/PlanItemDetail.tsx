@@ -1,3 +1,4 @@
+import { useTaskName } from '../../../hooks/useTaskName';
 import { useTimerStore } from '../../../stores/timerStore';
 import { LABEL } from './deskActions';
 import { getCurrentDate } from '../../../utils/time';
@@ -128,13 +129,15 @@ export function MeetingDetail({ row, onReview, ...navProps }: NavProps & { row: 
 
 /** Detail of the running focus row: nothing to press here, the timer is driven from Now. */
 export function FocusDetail({ row, ...navProps }: NavProps & { row: FocusRow }) {
+  const name = useTaskName(row.taskId);
+  const title = row.title || name || 'Focus session';
   return (
     <section className="ad-detail" aria-label="Detail">
       <button type="button" className="ad-back" onClick={navProps.onBack}>‹ Today</button>
       <div className="ad-dhead"><b>Running focus</b>{nav(navProps)}</div>
       <div className="ad-dbody" style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}>
         <div className="ad-main">
-          <h3 className="ad-h">{row.title}</h3>
+          <h3 className="ad-h">{title}</h3>
           <div className="ad-status"><span className="ad-st run" aria-hidden="true" /><FocusClock /></div>
           <div className="ad-note">{row.taskId ? `On task ${row.taskId}. ` : 'No task. '}Pause or finish it in Now.</div>
         </div>

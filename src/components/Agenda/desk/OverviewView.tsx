@@ -79,18 +79,21 @@ interface Props {
   today: string;
   week: Record<string, number>;
   loaded: boolean;
+  /** The Agenda server does not answer: the cards are missing, the plan is shown. */
+  offline?: boolean;
   header: ReactNode;
   onSelect: (key: string) => void;
   onToggle: (key: string) => void;
 }
 
 /** Middle column of the Overview: every open thing once, by list, with its Easy8 task number, where it is, the time this week and its last move. */
-export default function OverviewView({ groups, collapsed, selectedKey, lists, today, week, loaded, header, onSelect, onToggle }: Props) {
+export default function OverviewView({ groups, collapsed, selectedKey, lists, today, week, loaded, offline, header, onSelect, onToggle }: Props) {
   const total = overviewCount(groups);
   return (
     <section className="ad-list" aria-label="Overview">
       {header}
       <div className="ad-scroll" role="listbox" aria-label="Overview rows">
+        {offline && <div className="ad-gh" role="status">The Agenda server is not answering, so its cards are missing. Plan items are shown.</div>}
         <div className="ad-ovcols" aria-hidden="true">
           <span>What</span><span>Task</span><span>Where it is</span><span className="r">This week</span><span className="r">Last move</span>
         </div>

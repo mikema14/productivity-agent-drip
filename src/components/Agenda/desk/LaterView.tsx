@@ -7,6 +7,8 @@ interface Props {
   groups: LaterGroup[];
   selectedKey: string | null;
   loaded: boolean;
+  /** The Agenda server does not answer: the cards are missing, the plan is shown. */
+  offline?: boolean;
   onSelect: (key: string) => void;
 }
 
@@ -29,7 +31,7 @@ function SleepingRow({ row, selected, onSelect }: { row: CardRow; selected: bool
 }
 
 /** Middle column of Later: what you put off, in This week, Backlog and Sleeping. */
-export default function LaterView({ groups, selectedKey, loaded, onSelect }: Props) {
+export default function LaterView({ groups, selectedKey, loaded, offline, onSelect }: Props) {
   const total = laterCount(groups);
   return (
     <section className="ad-list" aria-label="Later">
@@ -38,6 +40,7 @@ export default function LaterView({ groups, selectedKey, loaded, onSelect }: Pro
         <span className="c" data-testid="later-count">{total}</span>
       </div>
       <div className="ad-scroll" role="listbox" aria-label="Later rows">
+        {offline && <div className="ad-gh" role="status">The Agenda server is not answering, so its cards are missing. Plan items are shown.</div>}
         {groups.map(g => (
           <div key={g.key} role="group" aria-label={g.label}>
             <div className="ad-gh">{g.label} <span className="c">{g.rows.length}</span></div>

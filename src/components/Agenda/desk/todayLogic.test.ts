@@ -78,7 +78,7 @@ describe('todayLogic', () => {
   });
 
   it('capacity is the focus target minus meetings and focus done, from DAY_TARGET_MINUTES', () => {
-    const c = capacityOf([meeting('a', 'A', 9, 0, { duration_minutes: 75 }), meeting('b', 'B', 10, 0, { duration_minutes: 45 }), meeting('c', 'C', 11, 0, { dismissed: 1 })], 50);
+    const c = capacityOf([meeting('a', 'A', 9, 0, { duration_minutes: 75 }), meeting('b', 'B', 10, 30, { duration_minutes: 45 }), meeting('c', 'C', 11, 0, { dismissed: 1 })], 50);
     expect(c.freeMinutes).toBe(DAY_TARGET_MINUTES - 75 - 45 - 50);
     expect(capacityText(c)).toBe('3 h 10 m free of 6 h');
     expect(capacityOf([meeting('d', 'D', 9, 0, { duration_minutes: DAY_TARGET_MINUTES + 60 })], 0).freeMinutes).toBe(0);
@@ -117,6 +117,16 @@ describe('todayLogic', () => {
       expect(rows.map(r => r.key)).toEqual(['card:1', 'card:2']);
       expect(rows.map(r => r.kind === 'card' && r.focusing)).toEqual([true, false]);
     });
+  });
+
+  it('two meetings that overlap in time count once; the running session counts from its first minute', () => {
+    // 9:00-10:00 and 9:30-10:30 are 90 minutes together, not 120; a third one after them adds its own
+    const c = capacityOf([meeting('a', 'A', 9, 0, { duration_minutes: 60 }), meeting('b', 'B', 9, 30, { duration_minutes: 60 }), meeting('c', 'C', 11, 0, { duration_minutes: 30 })], 20, 15);
+    expect(c.meetingMinutes).toBe(120);
+    expect(c.focusMinutes).toBe(35);
+    expect(c.freeMinutes).toBe(DAY_TARGET_MINUTES - 120 - 35);
+    // one meeting inside another
+    expect(capacityOf([meeting('a', 'A', 9, 0, { duration_minutes: 120 }), meeting('b', 'B', 9, 30, { duration_minutes: 30 })], 0).meetingMinutes).toBe(120);
   });
 
   it('capacity skips all-day events (1440 minutes or more) but still counts ordinary meetings', () => {

@@ -95,9 +95,9 @@ export default function AgendaView({ onNavigate, onCreateList }: Props) {
     setTimeout(wait, POLL_MS);
   };
 
-  // The Overview holds Plan's board, which never needed the Agenda server: it opens whatever the server is doing (its list shows the plan, and the cards when the server answers).
-  const boardOpen = useAgendaStore(s => s.view === 'overview');
-  if ((status?.state === 'ready' || boardOpen) && look === 'desk') {
+  // Today, Later and Overview (with its Board) are made of the plan too, which never needed the Agenda server: they open whatever the server is doing and show the plan items, and the cards when the server answers.
+  const planViewOpen = useAgendaStore(s => s.view === 'overview' || s.view === 'later' || s.view === 'today');
+  if ((status?.state === 'ready' || planViewOpen) && look === 'desk') {
     return <AgendaDesk onReview={openReview} onNavigate={onNavigate} onCreateList={onCreateList} />;
   }
 

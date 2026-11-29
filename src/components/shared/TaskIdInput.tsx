@@ -49,7 +49,8 @@ export default function TaskIdInput({ value, onChange, onTaskSelect, placeholder
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && isOpen && filteredTasks.length > 0) {
+      e.preventDefault(); // the suggestions close first; a window around this field stays open until the next Escape
       setIsOpen(false);
     }
   };
