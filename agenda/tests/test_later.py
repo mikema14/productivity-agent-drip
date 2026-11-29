@@ -4,7 +4,7 @@ every /api/now brings card and plan back in line (done in plan, item gone, new m
 
   python3 -m unittest discover -s agenda/tests
 """
-import json, sqlite3, sys, threading, unittest, urllib.request, urllib.error
+import json, sqlite3, subprocess, sys, threading, unittest, urllib.request, urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -249,6 +249,53 @@ class Later(LaterBase):
         self.assertEqual(later[a]["plan"]["column"], "this_week"); self.assertFalse(later[a]["snooze_until"])
         self.assertIsNone(later[b]["plan"]); self.assertTrue(later[b]["snooze_until"])
         self.assertEqual({c["id"] for c in n["cards"]} & set(later), set(), "a sleeping card is never also a card")
+
+    def _real_drip(self):
+        """server.drip runs the real CLI on this test's scratch copy (never the real database)."""
+        return mock.patch.object(server, "drip", side_effect=lambda args, stdin=None, **k: self.cli(*args, stdin=stdin))
+
+    def test_c10_run_a_step_works_on_a_card_set_aside_to_later(self):
+        a, _ = self.two_cards()
+        self.assertTrue(self.later(a, "this_week")["ok"])
+        self.assertIsNone(self.now_card(a))
+        plan_item = self.items()[0]["id"]
+
+        real_run = subprocess.run  # server.subprocess is the global module: only the claude launch is faked
+
+        def fake_run(args, **k):
+            if "--bg" in args:
+                return mock.Mock(returncode=0, stdout="backgrounded \u00b7 abc12345", stderr="")
+            return real_run(args, **k)
+        with self._real_drip(), \
+                mock.patch.object(server, "card_folder", return_value=str(self.tmp)), \
+                mock.patch.object(server, "set_card_folder"), \
+                mock.patch.object(server, "agents", return_value=[]), \
+                mock.patch.object(server, "fetch_images", return_value=[]), \
+                mock.patch.object(server.subprocess, "run", side_effect=fake_run):
+            self.assertEqual(server.find_card(a)["id"], a, "Run's lookup finds a card in Later")
+            prev = server.preview(a)
+            self.assertTrue(prev["ok"], prev)  # the panel opens (was: Card not found.)
+            out = server._start(a, "Check the export.")
+        self.assertTrue(out["ok"], out)
+        # the card runs once, in Running; it is no longer in Later
+        now = self.cli("now")
+        self.assertEqual([c["id"] for c in now["cards"] if c["state"] == "running"], [a])
+        self.assertEqual([c["id"] for c in now["later"]], [])
+        self.assertEqual(self.card(a)["state"], "running")
+        # the plan item stays exactly once, still joined to the card (Overview = card once + item once)
+        self.assertEqual([i["id"] for i in self.items()], [plan_item])
+        self.assertEqual(self.links(), [{"item_id": a, "kind": "plan_item", "ref": plan_item}])
+        self.assertEqual(sum(1 for c in now["cards"] if c["id"] == a), 1)
+
+    def test_c10_find_card_in_later_for_every_caller(self):
+        """find_card callers on a card in Later: preview / _start / open_chat / draft edit find it; time logging does not
+        (a card in Later is not finished: the to_log check stays); retry only acts on stuck cards; the stuck-watcher only on running ones."""
+        a, _ = self.two_cards()
+        self.assertTrue(self.later(a, "today")["ok"])
+        with self._real_drip():
+            self.assertIsNotNone(server.find_card(a))
+            self.assertEqual(server.open_chat(a)["error"], "The card has no session.")  # found, just no session yet
+            self.assertNotIn(a, [c["id"] for c in server.drip(["now"]).get("to_log", [])])  # /api/time still refuses it
 
     def test_c10_undo_after_drop_puts_the_sleeping_card_back_as_it_was(self):
         """Drop = dismiss the card and archive its item; Undo = reopen the item, then restore the card."""
