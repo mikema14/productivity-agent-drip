@@ -4,7 +4,7 @@ A personal macOS app for one working day: plan tasks, run focus sessions, then r
 time entries to Easy8. Electron + React + TypeScript + Tailwind + Zustand + better-sqlite3.
 
 - How to use it: [`Prompts & Docs/Redesign/USER_GUIDE.md`](Prompts%20&%20Docs/Redesign/USER_GUIDE.md)
-- Design system: [`Prompts & Docs/UI_DESIGN_SYSTEM.md`](Prompts%20&%20Docs/UI_DESIGN_SYSTEM.md)
+- Design guide: [`DESIGN.md`](DESIGN.md)
 - Technical notes: [`docs/`](docs/)
 
 ```bash

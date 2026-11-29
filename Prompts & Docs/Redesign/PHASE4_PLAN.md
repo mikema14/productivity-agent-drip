@@ -112,7 +112,7 @@ No new colours. Overlay: `ALERT` (`glass.ts`) already carries `COLOR.alert`; add
 | `src/App.tsx` | one line | `<KickoffTakeover />` rendered after `MainContent` (before `CreateListModal`). |
 | `src/App.test.tsx` | +2 cases | takeover present for `setTimer({ status: 'focus', kickoff: 'warmup', … })` and absent for `'rolled'`; Escape → `stopMainTimer` called and status idle. Existing mocks untouched (Timer stays a stub). |
 | `src/components/Timer/Timer.tsx` | unchanged | Its warmup rendering stays as the layer under the takeover (K3); `Timer.test` kickoff cases stay green. |
-| `Prompts & Docs/UI_DESIGN_SYSTEM.md` | + "Overlay & Kickoff tokens" section | Nudge shell, takeover layout, hint-when-focused rule. |
+| `Prompts & Docs/archive/UI_DESIGN_SYSTEM.md` | + "Overlay & Kickoff tokens" section | Nudge shell, takeover layout, hint-when-focused rule. |
 
 ### 3.5 State-by-state spec
 
