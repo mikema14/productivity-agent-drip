@@ -1,36 +1,50 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '../../../theme/agendaTokens.css';
-import { useAgendaStore, type DeskView } from './agendaStore';
+import { useAgendaStore } from './agendaStore';
 import { buildGroups, ensureSelection, findItem, flatItems, stepSelection } from './deskLogic';
 import { useDeskKeys } from './useDeskKeys';
-import ViewsNav from './ViewsNav';
 import CardList from './CardList';
 import CardDetail from './CardDetail';
 import LaunchPanel from './LaunchPanel';
 import Toast from './Toast';
-import { LABEL, newCardButtons } from './deskActions';
+import { LABEL, LATER_CHOICES, newCardButtons } from './deskActions';
 import { KEY_LENGTH, canLog } from './deskTime';
 import { logClick } from './agendaApi';
 import { canApprove, hasOpenDraft, isQuestion } from './deskLogic';
 import { useDeskActions } from './useDeskActions';
 import StepRulesPanel from './StepRulesPanel';
 import { useWindowFocus } from '../../../hooks/useWindowFocus';
+import { watchFocusLink } from './focusLink';
+import TodayView from './TodayView';
+import { FocusDetail, MeetingDetail, PlanItemDetail } from './PlanItemDetail';
+import { ensureToday, stepToday } from './todayLogic';
+import { useDayStore, useToday } from './useTodayData';
+import { isRowView, type CardView } from './agendaStore';
+import LaterView from './LaterView';
+import OverviewView, { OverviewHeader } from './OverviewView';
+import OverviewBoard from './OverviewBoard';
+import HistoryView from './HistoryView';
+import { SleepingDetail, type DetailHome } from './PlanItemDetail';
+import { todayDate, useLater, useOverview, useWeekMinutes } from './useRowViews';
+import { useListsStore } from '../../../stores/listsStore';
+import type { ViewId } from '../../Layout/views';
 
 interface Props {
-  /** Switch to the classic page (the iframe). */
-  onClassic: () => void;
   /** Open Drip's Review on today (the logged time is there). */
   onReview?: () => void;
+  /** Overview's Board is Plan's board: its Start on goes to Now, its new list opens the window. */
+  onNavigate?: (view: ViewId) => void;
+  onCreateList?: () => void;
 }
 
 /**
  * The Agenda desk (variant B, the work desk): views, grouped list, detail, and (M3) the actions of a new card, Undo, the launch panel, the idea line and Refresh. Three panels while the
- * container is wider than 1000 px, one panel (list or detail with a back button) below. Data and polling come from
+ * container is wider than 760 px, one panel (list or detail with a back button) below. Data and polling come from
  * the Agenda store; every write goes through `useDeskActions` (one click line per action, key or mouse).
  */
-export default function AgendaDesk({ onClassic, onReview }: Props) {
+export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props) {
   const now = useAgendaStore(s => s.now);
-  const error = useAgendaStore(s => s.error);
+  const offline = useAgendaStore(s => s.now === null && s.error !== null);
   const rules = useAgendaStore(s => s.rules);
   const [rulesOpen, setRulesOpen] = useState(false);
   // key hints are only honest while the window has keyboard focus (look rule 6)
@@ -43,6 +57,31 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
   const ideaRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { void useAgendaStore.getState().connect(); }, []);
+  // a card's focus that was saved while the desk was closed (Now) still gets its link
+  useEffect(() => { watchFocusLink(); }, []);
+
+  // Today, Later and Overview are lists of rows (cards, plan items, meetings); the selected row is its key
+  const inRows = isRowView(view);
+  const todayKey = useAgendaStore(s => s.todayKey);
+  const today = useToday();
+  const later = useLater();
+  const overview = useOverview();
+  const overviewMode = useAgendaStore(s => s.overviewMode);
+  const collapsed = useAgendaStore(s => s.overviewCollapsed);
+  const lists = useListsStore(s => s.lists);
+  const week = useWeekMinutes();
+  const loggedMinutes = Object.values(week).reduce((n, m) => n + m, 0);
+  const groupByList = useAgendaStore(s => s.overviewGroupByList);
+  const onlyWithTask = useAgendaStore(s => s.overviewOnlyWithTask);
+  const inBoard = view === 'overview' && overviewMode === 'board';
+  const inHistory = view === 'history';
+  const rows = view === 'later' ? later.rows : view === 'overview' ? overview.rows : today.rows;
+  const planLoaded = useDayStore(s => s.planLoaded);
+  // the Overview shows the plan with the Agenda server off too (its cards come when it answers)
+  const rowsLoaded = view === 'today' ? today.loaded : planLoaded && (view === 'overview' || now !== null || offline);
+  const todayRowsRef = useRef(rows);
+  const prevRows = useRef(rows);
+  todayRowsRef.current = rows;
 
   const groups = useMemo(() => buildGroups(now, view, search), [now, view, search]);
   const items = useMemo(() => flatItems(groups), [groups]);
@@ -55,18 +94,37 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
     if (now && st.selectedId === null && items.length) st.select(items[0].id);
   }, [now, items]);
 
+  // Today: the selected row by key. First data selects the first row; a row that left (Done, Move, a card that was answered) hands the selection to the row that took its place.
+  useEffect(() => {
+    if (!inRows || !rowsLoaded || inBoard) return;
+    const prev = prevRows.current;
+    prevRows.current = rows;
+    if (rows.length === 0) return;
+    if (todayKey !== null && rows.some(r => r.key === todayKey)) return;
+    const at = todayKey === null ? -1 : prev.findIndex(r => r.key === todayKey);
+    const next = at < 0 ? rows[0].key : rows[Math.min(at, rows.length - 1)].key;
+    useAgendaStore.getState().selectToday(next);
+  }, [inRows, rowsLoaded, inBoard, rows, todayKey]);
+
   const move = useCallback((dir: 1 | -1) => {
     const st = useAgendaStore.getState();
+    if (st.view === 'history') return; // History is read, not stepped through
+    if (isRowView(st.view)) {
+      if (st.view === 'overview' && st.overviewMode === 'board') return;
+      const key = stepToday(todayRowsRef.current, st.todayKey, dir);
+      if (key !== st.todayKey) st.selectToday(key);
+      return;
+    }
     const id = stepSelection(itemsRef.current, st.selectedId, dir);
     if (id !== st.selectedId) st.select(id);
   }, []);
 
-  const showView = useCallback((v: DeskView) => {
+  // The views live in the sidebar now (it sets `view` in the store and sends a `view` command): a new view starts with an empty search, keeps the selected card when it is in the list, and shows the list.
+  const showView = useCallback(() => {
     const st = useAgendaStore.getState();
-    st.setView(v);
     st.setSearch('');
-    const rows = flatItems(buildGroups(st.now, v));
-    st.select(ensureSelection(rows, st.selectedId));
+    if (isRowView(st.view)) st.selectToday(ensureToday(todayRowsRef.current, st.todayKey));
+    else st.select(ensureSelection(flatItems(buildGroups(st.now, st.view)), st.selectedId));
     setPane('list');
   }, []);
 
@@ -79,8 +137,22 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
   }, []);
   const actions = useDeskActions(onUndone);
 
-  const item = findItem(now, selectedId);
-  const card = item?.kind === 'card' ? item.card : null;
+  // What the sidebar asks for (views, Feedback, Step rules): done once here, whichever screen the click came from.
+  const command = useAgendaStore(s => s.command);
+  const openFeedback = actions.openFeedback;
+  useEffect(() => {
+    if (!command || command.kind === 'classic') return;
+    useAgendaStore.getState().clearCommand();
+    if (command.kind === 'view') showView();
+    else if (command.kind === 'feedback') openFeedback(null);
+    else if (command.kind === 'rules') { void logClick(null, LABEL.stepRules); setRulesOpen(true); }
+  }, [command, showView, openFeedback]);
+
+  const todayRow = inRows && !inBoard ? rows.find(r => r.key === todayKey) ?? null : null;
+  const home: DetailHome = view === 'later' ? 'Later' : view === 'overview' ? 'Overview' : 'Today';
+  const item = findItem(now, inRows && (!todayRow || todayRow.kind !== 'card') ? null : selectedId);
+  // a card that sleeps has no buttons of a new card (its detail is `SleepingDetail`)
+  const card = item?.kind === 'card' && item.card.state !== 'snoozed' ? item.card : null;
   const idle = card !== null && !actions.busyIds.includes(card.id);
   const btn = newCardButtons(idle ? card : null);
   // draft, question and stuck keys (M4): only for an idle card, and E / R only outside Edit
@@ -112,7 +184,8 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
     search: () => { searchRef.current?.focus(); searchRef.current?.select(); },
     refresh: () => { if (!useAgendaStore.getState().now?.server?.collecting) void actions.collect(); },
     idea: () => ideaRef.current?.focus(),
-    review: view === 'log' ? () => openReview(logCard?.id ?? (item?.kind === 'logged' ? item.id : null)) : undefined,
+    review: view === 'log' ? () => openReview(logCard?.id ?? (item?.kind === 'logged' ? item.id : null))
+      : todayRow?.kind === 'meeting' ? () => openReview(null) : undefined,
     card: {
       length: logCard ? n => {
         if (!detailVisible()) return;
@@ -135,7 +208,8 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
       run: btn.run && card ? () => void actions.openLaunch(card, false) : stuck && live ? () => void actions.openLaunch(live, false, LABEL.tryAgain) : undefined,
       other: btn.other && card ? () => void actions.openLaunch(card, true) : undefined,
       seen: btn.seen && card ? () => void actions.act(card, 'seen') : undefined,
-      snooze: btn.snooze && card ? () => void actions.act(card, 'snooze') : undefined,
+      later: btn.later && card ? () => actions.toggleLater(card.id) : undefined,
+      laterTo: btn.later && card && actions.laterFor === card.id ? n => void actions.later(card, LATER_CHOICES[n - 1].to) : undefined,
       dismiss: btn.dismiss && card ? () => void actions.act(card, 'dismiss') : undefined,
       feedback: card ? () => actions.openFeedback(card.id) : undefined,
       // never while the card is in Edit, and only when its detail is on screen (narrow window on the list: it is not)
@@ -145,6 +219,7 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
       chat: chatOk && live ? () => void actions.openChat(live) : undefined,
     },
     back: () => {
+      if (actions.laterFor !== null) { actions.closeLater(); return true; }
       if (paneRef.current !== 'detail') return false;
       setPane('list');
       return true;
@@ -159,22 +234,83 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
       // a mouse click leaves no focus on a button (keys would stop); a keyboard press keeps it
       onClick={e => { const b = (e.target as HTMLElement).closest('button'); if (b && e.detail > 0) b.blur(); }}
     >
-      <div className="ad-app" data-pane={pane}>
-        <ViewsNav now={now} view={view} error={error} onView={showView} onClassic={onClassic} onRefresh={() => void actions.collect()} onFeedback={() => actions.openFeedback(null)} rules={rules} onRules={() => { void logClick(null, LABEL.stepRules); setRulesOpen(true); }} />
-        <CardList
-          ref={searchRef}
-          view={view}
-          groups={groups}
-          selectedId={selectedId}
-          search={search}
-          loaded={now !== null}
-          onSelect={id => { useAgendaStore.getState().select(id); setPane('detail'); }}
-          onSearch={text => useAgendaStore.getState().setSearch(text)}
-          ideaRef={ideaRef}
-          onIdea={actions.addIdea}
-          feedback={actions.feedback?.id === null ? { onSave: t => actions.sendFeedback(null, t), onClose: actions.closeFeedback } : null}
+      {inHistory ? (
+        <HistoryView />
+      ) : inBoard ? (
+        <OverviewBoard
+          count={overview.count}
+          waiting={overview.waiting}
+          lists={lists.length}
+          loggedMinutes={loggedMinutes}
+          onMode={m => useAgendaStore.getState().setOverviewMode(m)}
+          onNavigate={v => onNavigate?.(v)}
+          onCreateList={() => onCreateList?.()}
         />
-        <CardDetail
+      ) : (
+      <div className="ad-app" data-pane={pane} data-wide={view === 'overview' ? '' : undefined}>
+        {view === 'today' ? (
+          <TodayView
+            groups={today.groups}
+            selectedKey={todayKey}
+            capacity={today.capacity}
+            loaded={today.loaded}
+            offline={offline}
+            onSelect={key => { useAgendaStore.getState().selectToday(key); setPane('detail'); }}
+          />
+        ) : view === 'later' ? (
+          <LaterView groups={later.groups} selectedKey={todayKey} loaded={now !== null} offline={offline} onSelect={key => { useAgendaStore.getState().selectToday(key); setPane('detail'); }} />
+        ) : view === 'overview' ? (
+          <OverviewView
+            groups={overview.groups}
+            collapsed={collapsed}
+            selectedKey={todayKey}
+            lists={lists}
+            today={todayDate()}
+            week={week}
+            loaded={now !== null}
+            offline={offline}
+            header={<OverviewHeader count={overview.count} waiting={overview.waiting} lists={lists.length} loggedMinutes={loggedMinutes} mode={overviewMode} onMode={m => useAgendaStore.getState().setOverviewMode(m)} toolbar={{ groupByList, onlyWithTask, onGroupByList: () => useAgendaStore.getState().toggleOverviewGroupByList(), onOnlyWithTask: () => useAgendaStore.getState().toggleOverviewOnlyWithTask() }} />}
+            onSelect={key => { useAgendaStore.getState().selectToday(key); setPane('detail'); }}
+            onToggle={key => useAgendaStore.getState().toggleOverviewGroup(key)}
+          />
+        ) : (
+          <CardList
+            ref={searchRef}
+            view={view as CardView}
+            groups={groups}
+            selectedId={selectedId}
+            search={search}
+            loaded={now !== null}
+            onSelect={id => { useAgendaStore.getState().select(id); setPane('detail'); }}
+            onSearch={text => useAgendaStore.getState().setSearch(text)}
+            ideaRef={ideaRef}
+            onIdea={actions.addIdea}
+            feedback={actions.feedback?.id === null ? { onSave: t => actions.sendFeedback(null, t), onClose: actions.closeFeedback } : null}
+          />
+        )}
+        {todayRow?.kind === 'plan' ? (
+          <PlanItemDetail
+            row={todayRow}
+            onBack={() => setPane('list')}
+            onPrev={() => move(-1)}
+            onNext={() => move(1)}
+            home={home}
+            actions={{ busy: false, onFocusItem: r => void actions.focusItem(r), onFocusCard: c => void actions.focus(c), onMove: (r, to) => void actions.moveItem(r, to), onDone: r => void actions.doneItem(r), onRun: c => void actions.openLaunch(c, false), onDrop: (c, id) => void actions.dropCard(c, id) }}
+          />
+        ) : todayRow?.kind === 'focus' ? (
+          <FocusDetail row={todayRow} onBack={() => setPane('list')} onPrev={() => move(-1)} onNext={() => move(1)} />
+        ) : todayRow?.kind === 'meeting' ? (
+          <MeetingDetail row={todayRow} onBack={() => setPane('list')} onPrev={() => move(-1)} onNext={() => move(1)} onReview={() => openReview(null)} />
+        ) : todayRow?.kind === 'card' && todayRow.card.state === 'snoozed' ? (
+          <SleepingDetail
+            card={todayRow.card}
+            home={home}
+            onBack={() => setPane('list')}
+            onPrev={() => move(-1)}
+            onNext={() => move(1)}
+            actions={{ busy: actions.busyIds.includes(todayRow.card.id), onFocusCard: c => void actions.focus(c), onRun: c => void actions.openLaunch(c, false), onToday: c => void actions.later(c, 'today'), onDrop: (c, id) => void actions.dropCard(c, id) }}
+          />
+        ) : <CardDetail
           item={item}
           view={view}
           now={now}
@@ -186,7 +322,12 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
             onRun: c => void actions.openLaunch(c, false),
             onOther: c => void actions.openLaunch(c, true),
             onAct: (c, kind) => void actions.act(c, kind),
+            laterOpenFor: actions.laterFor,
+            onLaterOpen: c => actions.toggleLater(c.id),
+            onLater: (c, to) => void actions.later(c, to),
+            onLaterClose: actions.closeLater,
             onFeedback: c => actions.openFeedback(c.id),
+            onFocus: c => void actions.focus(c),
             feedbackOpenFor: actions.feedback?.id ?? null,
             onFeedbackSave: (c, text) => actions.sendFeedback(c.id, text),
             onFeedbackClose: actions.closeFeedback,
@@ -208,8 +349,9 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
             onReview: openReview,
             noTimeArmed: armedZero,
           }}
-        />
+        />}
       </div>
+      )}
       {actions.launch ? (
         <LaunchPanel
           key={actions.launch.card.id}
@@ -221,7 +363,7 @@ export default function AgendaDesk({ onClassic, onReview }: Props) {
         />
       ) : null}
       {rulesOpen && rules ? <StepRulesPanel rules={rules} onClose={() => setRulesOpen(false)} /> : null}
-      <Toast toast={actions.toast} onUndo={id => void actions.undo(id)} onReview={() => openReview(null)} />
+      <Toast toast={actions.toast} onUndo={(id, a) => void actions.undo(id, a)} onReview={() => openReview(null)} />
     </div>
   );
 }

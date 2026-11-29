@@ -49,7 +49,7 @@ describe('ListsPanel', () => {
   it('a list row shows its colour dot and selects + navigates to lists', async () => {
     const { user, onNavigate } = renderPanel([makeList('l1', 'Ops')]);
     const row = await screen.findByRole('button', { name: 'Ops' });
-    expect(within(row).getByTestId('list-color')).toHaveStyle({ backgroundColor: '#123456' });
+    expect(within(row).getByTestId('list-color')).toHaveStyle({ '--lc-light': '#123456' });
     await user.click(row);
     expect(useListsStore.getState().selectedListId).toBe('l1');
     expect(onNavigate).toHaveBeenCalledWith('lists');
@@ -105,7 +105,7 @@ describe('ListsPanel', () => {
     renderPanel([makeList('l1', 'Ops'), makeList('l2', 'Personal')], [], 'lists');
     const ops = await screen.findByRole('button', { name: 'Ops' });
     expect(ops).toHaveAttribute('aria-pressed', 'true');
-    expect(ops).toHaveClass('bg-focus/10');
+    expect(ops).toHaveClass('bg-accent/10');
     expect(screen.getByRole('button', { name: 'Personal' })).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('button', { name: 'All tasks' })).toHaveAttribute('aria-pressed', 'false');
   });

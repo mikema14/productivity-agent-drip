@@ -87,7 +87,7 @@ export default function TaskPickerPopover({ onPick, onClose }: Props) {
     <div
       ref={wrapperRef}
       data-testid="task-picker"
-      className="absolute left-0 top-full mt-1 z-20 w-[320px] bg-drip-surface border border-drip-border rounded-[2px] shadow-[0_8px_24px_rgba(0,0,0,0.5)]"
+      className="absolute left-0 top-full mt-1 z-20 w-[320px] bg-drip-surface border border-drip-border rounded-lg shadow-lg"
     >
       <input
         ref={inputRef}
@@ -108,9 +108,9 @@ export default function TaskPickerPopover({ onPick, onClose }: Props) {
             aria-selected={i === highlighted}
             onMouseDown={e => { e.preventDefault(); onPick(task.task_id, task.title); }}
             onMouseEnter={() => setHighlighted(i)}
-            className={`w-full h-8 px-3 flex items-center gap-3 text-left transition-colors ${i === highlighted ? 'bg-focus/10' : ''}`}
+            className={`w-full h-8 px-3 flex items-center gap-3 text-left transition-colors ${i === highlighted ? 'bg-accent/10' : ''}`}
           >
-            <span data-task-id={task.task_id} className="shrink-0 font-mono text-[12px] text-focus">{task.task_id}</span>
+            <span data-task-id={task.task_id} className="shrink-0 font-mono text-[12px] text-accent-tx">{task.task_id}</span>
             <span className="min-w-0 truncate font-display text-[13px] text-txt-secondary">{task.title}</span>
           </button>
         ))}

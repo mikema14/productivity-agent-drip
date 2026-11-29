@@ -28,8 +28,6 @@ declare namespace Preferences {
   export type TodaysLog = ExtensionPreferences & {}
   /** Preferences accessible in the `search-tasks` command */
   export type SearchTasks = ExtensionPreferences & {}
-  /** Preferences accessible in the `todays-intentions` command */
-  export type TodaysIntentions = ExtensionPreferences & {}
   /** Preferences accessible in the `log-entries` command */
   export type LogEntries = ExtensionPreferences & {}
   /** Preferences accessible in the `weekly-stats` command */
@@ -47,8 +45,6 @@ declare namespace Arguments {
   export type TodaysLog = {}
   /** Arguments passed to the `search-tasks` command */
   export type SearchTasks = {}
-  /** Arguments passed to the `todays-intentions` command */
-  export type TodaysIntentions = {}
   /** Arguments passed to the `log-entries` command */
   export type LogEntries = {}
   /** Arguments passed to the `weekly-stats` command */

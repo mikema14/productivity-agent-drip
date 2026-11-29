@@ -1,5 +1,5 @@
 import { forwardRef, type RefObject } from 'react';
-import type { DeskView } from './agendaStore';
+import type { CardView } from './agendaStore';
 import { VIEW_LABEL, flatItems, headerCount, type DeskGroup } from './deskLogic';
 import IdeaLine from './IdeaLine';
 import FeedbackField from './FeedbackField';
@@ -7,7 +7,7 @@ import CardRow from './CardRow';
 import Kbd from './Kbd';
 
 interface Props {
-  view: DeskView;
+  view: CardView;
   groups: DeskGroup[];
   selectedId: number | null;
   search: string;
@@ -20,7 +20,7 @@ interface Props {
   feedback: { onSave: (text: string) => Promise<boolean>; onClose: () => void } | null;
 }
 
-const EMPTY: Record<DeskView, [string, string]> = {
+const EMPTY: Record<CardView, [string, string]> = {
   waiting: ['Nothing is waiting', 'New items from Easy8, Teams and mail load every 15 minutes.'],
   running: ['Nothing is running', 'Sessions you start show up here.'],
   log: ['Nothing to log', 'Finished cards that ask how long they took show up here.'],

@@ -1,0 +1,8 @@
+{
+  "name": "drip-e2e-axe",
+  "private": true,
+  "description": "axe-core for e2e/screens.mjs (colour-contrast counts); kept outside the app's node_modules",
+  "dependencies": {
+    "axe-core": "4.10.3"
+  }
+}

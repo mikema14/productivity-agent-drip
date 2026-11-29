@@ -5,18 +5,21 @@ Copied from drip-v2-web/drip_v2.py (MVP v2); tables renamed agenda_* so the park
 Every command takes --db (default: env DRIP_V2_DB, else Drip's real DB) and prints exactly one JSON object.
 Errors print {"ok": false, "error": "..."} and exit non-zero.
 
-  init                                   create agenda_items / agenda_events / agenda_meta if missing
+  init                                   create agenda_items / agenda_events / agenda_meta / agenda_links if missing
   ingest [--dry-run] < payload.json      filter Easy8 + Teams, create or update items
   now                                    cards, info rows, counts, source freshness
   act --item ID --action dismiss|snooze|start|running|done|notime|promote|stuck|retry|waiting|seen|feedback
       [--session-id S] [--text T] [--check]   (--check: only say whether it is allowed now)        (feedback without --item = panel-level note)
+  link --item ID --kind plan_item|focus_session|time_entry --ref R [--detail JSON]   one row in agenda_links, never twice
+  act --action later --to today|this_week|backlog [--list-id L]   Whole Drip C3: the card becomes a plan item (via drip_plan.py)
+  act --action unlater                   Undo of the latest Later: the card is back, the item it made is removed / moved back
   draft --item ID --text-file F [--assignee-id N --assignee-name S] [--status-id N --status-name S]
   approve --item ID --draft-hash H       post the draft to Easy8 exactly once (marker + read-back)
   time --item ID --minutes N --comment T [--task ID] [--billable 0|1]   via drip-plan/drip_log.py apply
   suggest --item ID < answer.json        R53: the step agent's answer (server only); logged, shown while pending
   lock --owner X [--release]             collector lock, stale after 20 min
 
-Only the three agenda_* tables are written. Existing Drip tables are read only; time goes in only
+Only the four agenda_* tables are written. Existing Drip tables are read only; time goes in only
 through drip_log.py. Nothing is ever posted to Easy8 except by `approve`.
 """
 import argparse
@@ -44,6 +47,9 @@ DATA = Path(os.environ.get("DRIP_AGENDA_DATA") or Path.home() / "Library/Applica
 DRAFTS = Path(os.environ.get("DRIP_AGENDA_DRAFTS") or WORK_ROOT / "Drip/productivity-agent-drip/agenda/data/drafts")
 FEEDBACK_FILE = WORK_ROOT / "Drip/Drip v2 - zpětná vazba.md"
 DRIP_LOG = WORK_ROOT / "Drip/productivity-agent-drip/drip-plan/drip_log.py"
+# Whole Drip C3: Later writes to Drip's plan only through drip_plan.py (like the idea of R57); Drip.app ships only agenda/
+DRIP_PLAN = WORK_ROOT / "Drip/productivity-agent-drip/drip-plan/drip_plan.py"
+PLAN_COLUMNS = ("today", "this_week", "backlog")
 EASY8_URL = "https://es.easy8.com/issues/"
 # The step rules (R49: names and commands from Marek's Process Map, English prompts R50), versioned in the repo.
 # Drip packages only *.py from agenda/, so the installed app reads the repo copy. One file, swappable.
@@ -98,10 +104,20 @@ SCHEMA = {
         key TEXT PRIMARY KEY,
         value TEXT,
         updated_at TEXT NOT NULL)""",
+    # Whole Drip C2: what a card is joined to (a focus session now, a plan item and a time entry later). Additive.
+    "agenda_links": """CREATE TABLE agenda_links (
+        id INTEGER PRIMARY KEY,
+        item_id INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        ref TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '{}',
+        at TEXT NOT NULL,
+        UNIQUE(item_id, kind, ref))""",
 }
 INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_agenda_items_thread ON agenda_items(thread_key, state)",
     "CREATE INDEX IF NOT EXISTS idx_agenda_events_item ON agenda_events(item_id)",
+    "CREATE INDEX IF NOT EXISTS idx_agenda_links_item ON agenda_links(item_id)",
 ]
 
 
@@ -1319,10 +1335,184 @@ def week_start_utc() -> str:
     return iso(datetime.combine(monday, datetime.min.time()).astimezone().astimezone(timezone.utc))
 
 
-def week_scores(conn) -> dict:
-    rows = [json.loads(r["detail"]) for r in conn.execute(
-        "SELECT detail FROM agenda_events WHERE kind = 'score' AND at >= ?", (week_start_utc(),))]
+def week_scores(conn, monday: date | None = None) -> dict:
+    """Steps the agent suggested that Marek ran unchanged (good) of all he decided on, for the week of `monday` (default: this week,
+    open-ended as before, so the sidebar line and History's number are one function)."""
+    if monday is None:
+        sql, args = "SELECT detail FROM agenda_events WHERE kind = 'score' AND at >= ?", (week_start_utc(),)
+    else:
+        sql, args = ("SELECT detail FROM agenda_events WHERE kind = 'score' AND at >= ? AND at < ?",
+                     (local_day_utc(monday), local_day_utc(monday + timedelta(days=7))))
+    rows = [json.loads(r["detail"]) for r in conn.execute(sql, args)]
     return {"good": sum(1 for d in rows if d.get("score", 0) > 0), "total": len(rows)}
+
+
+def local_day_utc(d: date) -> str:
+    """UTC instant of local midnight at the start of `d`, as the iso strings in agenda_events."""
+    return iso(datetime.combine(d, datetime.min.time()).astimezone().astimezone(timezone.utc))
+
+
+# ---------- history (Whole Drip C11) ----------
+
+CLOSED_STATES = ("done", "approved", "answered", "dismissed")
+SOURCE_OF = {"pomodoro": "focus", "manual": "manual", "calendar": "meetings"}
+
+
+def history_monday(week: str | None) -> date:
+    if not week:
+        t = local_today()
+        return t - timedelta(days=t.weekday())
+    try:
+        d = date.fromisoformat(week)
+    except ValueError:
+        raise Fail("week must be a date YYYY-MM-DD", 1)
+    if d.weekday() != 0:
+        raise Fail("week must be a Monday", 1)
+    return d
+
+
+def connect_ro(db: Path) -> sqlite3.Connection:
+    """A connection that cannot write (History reads only)."""
+    if not Path(db).exists():
+        raise Fail(f"database not found: {db}")
+    conn = sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True, timeout=5.0)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def history_time(conn, monday: date) -> tuple[list[dict], dict]:
+    """Minutes per day (Mon..Sun, each split by source) and per source for the week, from the three places time lives: focus and manual sessions
+    (breaks are not time), Review's own entries (not to-dos), and calendar meetings that are not dismissed, accepted or not: the rule of Review's tracked
+    figure (src/stores/logStore.ts loadDay keeps every proposal with dismissed = 0; reviewLogic.logSummary sums them all)."""
+    days = [{"focus": 0, "manual": 0, "meetings": 0} for _ in range(7)]
+    src = {"focus": 0, "manual": 0, "meetings": 0}
+    have = existing_tables(conn)
+    first, last = monday.isoformat(), (monday + timedelta(days=6)).isoformat()
+
+    def add(day, minutes, source):
+        i = (date.fromisoformat(day) - monday).days
+        if 0 <= i < 7 and minutes:
+            days[i][source] += int(minutes)
+            src[source] += int(minutes)
+
+    if "pomodoro_sessions" in have:
+        for r in conn.execute("""SELECT date(start_at, 'localtime') AS d, duration_minutes AS m, COALESCE(source, 'pomodoro') AS s
+                                 FROM pomodoro_sessions WHERE COALESCE(source, 'pomodoro') != 'break'
+                                 AND date(start_at, 'localtime') BETWEEN ? AND ?""", (first, last)):
+            add(r["d"], r["m"], SOURCE_OF.get(r["s"], "focus"))
+    if "adhoc_entries" in have:
+        for r in conn.execute("SELECT date AS d, duration_minutes AS m FROM adhoc_entries WHERE COALESCE(is_todo, 0) = 0 "
+                              "AND date BETWEEN ? AND ?", (first, last)):
+            add(r["d"], r["m"], "manual")
+    if "calendar_proposals" in have:
+        for r in conn.execute("SELECT date AS d, duration_minutes AS m FROM calendar_proposals "
+                              "WHERE COALESCE(dismissed, 0) = 0 AND date BETWEEN ? AND ?", (first, last)):
+            add(r["d"], r["m"], "meetings")
+    return days, src
+
+
+def workday_seconds(a: datetime, b: datetime) -> float:
+    """Seconds between two instants that fall on a Monday to Friday (local time): a card that came on Friday evening has not
+    waited over the weekend."""
+    a, b = a.astimezone(), b.astimezone()
+    total, day = 0.0, a.date()
+    while day <= b.date():
+        if day.weekday() < 5:
+            lo = max(a, datetime.combine(day, datetime.min.time()).astimezone())
+            hi = min(b, datetime.combine(day + timedelta(days=1), datetime.min.time()).astimezone())
+            if hi > lo:
+                total += (hi - lo).total_seconds()
+        day += timedelta(days=1)
+    return total
+
+
+def closure_of(events: list) -> tuple[str | None, str | None]:
+    """(when, from_state) the card last went into done / approved / answered / dismissed and stayed there. A card that came back
+    (Undo, a new message) has no closure until it closes again; an info item that was answered was never a card."""
+    at, frm = None, None
+    for e in events:
+        if e["to_state"] in CLOSED_STATES:
+            if e["from_state"] not in CLOSED_STATES:
+                at, frm = (None, None) if e["from_state"] == "info" else (e["at"], e["from_state"])
+        else:
+            at, frm = None, None
+    return at, frm
+
+
+def card_time(conn, item_id) -> tuple[int, int]:
+    """(minutes, focus sessions) of the card: focus sessions joined by agenda_links plus the time Marek logged on it (its 'time'
+    events; a time_entry link counts only when no such event says it already)."""
+    have = existing_tables(conn)
+    focus_m = sessions = 0
+    if "agenda_links" not in have:  # a database before C2: no links yet, only the time events count
+        have = have - {"pomodoro_sessions", "adhoc_entries"}
+    if "pomodoro_sessions" in have:
+        r = conn.execute("""SELECT COALESCE(SUM(s.duration_minutes), 0) AS m, COUNT(s.id) AS n FROM agenda_links l
+                            JOIN pomodoro_sessions s ON s.id = l.ref WHERE l.item_id = ? AND l.kind = 'focus_session'
+                            AND COALESCE(s.source, 'pomodoro') != 'break'""", (item_id,)).fetchone()
+        focus_m, sessions = int(r["m"]), int(r["n"])
+    logged, have_event = 0, False
+    for r in conn.execute("SELECT detail FROM agenda_events WHERE item_id = ? AND kind = 'time'", (item_id,)):
+        have_event = True
+        logged += int(((json.loads(r["detail"] or "{}") or {}).get("time") or {}).get("minutes") or 0)
+    if not have_event and "adhoc_entries" in have:
+        r = conn.execute("""SELECT COALESCE(SUM(a.duration_minutes), 0) AS m FROM agenda_links l JOIN adhoc_entries a ON a.id = l.ref
+                            WHERE l.item_id = ? AND l.kind = 'time_entry'""", (item_id,)).fetchone()
+        logged = int(r["m"])
+    return focus_m + logged, sessions
+
+
+def outcome_words(item, final: str, frm: str | None, had_approved: bool, sessions: int, minutes: int) -> str:
+    src = item["source"]
+    if had_approved or final == "approved":
+        return {"easy8": "Approved, posted to Easy8", "mail": "Approved, Outlook draft made"}.get(src, "Approved")
+    if sessions:
+        return f"Focus, {sessions} session{'s' if sessions != 1 else ''}"
+    if final == "answered":
+        if item["session_id"]:
+            return "Answered in the session"
+        return {"teams": "Answered in Teams", "mail": "Answered by mail", "easy8": "Answered in Easy8"}.get(src, "Answered")
+    if final == "dismissed":
+        return "Dropped from Later" if frm == "snoozed" else "Not for me"
+    return f"Done, {fmt_minutes(minutes)} logged" if minutes else "Done, no time logged"
+
+
+def history_closed(conn, monday: date) -> list[dict]:
+    """The cards that closed in the week, newest first, each once, with the outcome in words."""
+    lo, hi = local_day_utc(monday), local_day_utc(monday + timedelta(days=7))
+    out = []
+    q = ",".join("?" * len(CLOSED_STATES))
+    for item in conn.execute(f"SELECT * FROM agenda_items WHERE state IN ({q})", CLOSED_STATES).fetchall():
+        events = conn.execute("SELECT from_state, to_state, at FROM agenda_events WHERE item_id = ? AND kind = 'state' "
+                              "AND to_state IS NOT NULL ORDER BY id", (item["id"],)).fetchall()
+        at, frm = closure_of(events)
+        if not at or not (lo <= at < hi):
+            continue
+        minutes, sessions = card_time(conn, item["id"])
+        first = next((e["at"] for e in events if e["from_state"] in ("new", "waiting") and e["to_state"] != e["from_state"]), at)
+        start, acted = parse_time(item["created_at"]), parse_time(first)
+        out.append({"id": item["id"], "title": item["title"], "source": item["source"], "task_id": item["issue_id"],
+                    "state": item["state"], "outcome": outcome_words(item, item["state"], frm, any(e["to_state"] == "approved" for e in events), sessions, minutes),
+                    "minutes": minutes, "closed_at": at,
+                    "waited": bool(start and acted and workday_seconds(start, acted) > 86400)})
+    out.sort(key=lambda c: (c["closed_at"], c["id"]), reverse=True)
+    return out
+
+
+def history_view(conn, week: str | None = None) -> dict:
+    """GET /api/history: one week, read only. Logged = tracked time from every source (the same rows Review lists); closed =
+    cards that went into done, approved, answered or dismissed in the week."""
+    monday = history_monday(week)
+    this_monday = local_today() - timedelta(days=local_today().weekday())
+    days, sources = history_time(conn, monday)
+    closed = history_closed(conn, monday) if "agenda_items" in existing_tables(conn) and "agenda_events" in existing_tables(conn) else []
+    scores = week_scores(conn, monday) if "agenda_events" in existing_tables(conn) else {"good": 0, "total": 0}
+    return {"ok": True, "week": monday.isoformat(), "prev": (monday - timedelta(days=7)).isoformat(),
+            "next": (monday + timedelta(days=7)).isoformat() if monday < this_monday else None,
+            "totals": {"logged_minutes": sum(sum(d.values()) for d in days), "cards_closed": len(closed), "steps_run_unchanged": scores,
+                       "waited_over_day": sum(c["waited"] for c in closed)},
+            "days": [{"date": (monday + timedelta(days=i)).isoformat(), "minutes": sum(d.values()), **d} for i, d in enumerate(days)],
+            "sources": sources, "closed": closed}
 
 
 KEYWORD = re.compile(r"[a-z0-9]{4,}")
@@ -1515,6 +1705,19 @@ def last_time(conn, task_id) -> str | None:
     return f"{fmt_minutes(row['total'])}, naposledy {d.day}. {d.month}."
 
 
+def focus_today(conn, item_id) -> tuple[int, int]:
+    """Minutes and sessions of focus saved today on this card (agenda_links 'focus_session' → pomodoro_sessions)."""
+    try:
+        row = conn.execute(
+            """SELECT COALESCE(SUM(s.duration_minutes), 0) AS m, COUNT(s.id) AS n FROM agenda_links l
+               JOIN pomodoro_sessions s ON s.id = l.ref
+               WHERE l.item_id = ? AND l.kind = 'focus_session' AND COALESCE(s.source, 'pomodoro') != 'break'
+                 AND date(s.start_at, 'localtime') = ?""", (item_id, local_today().isoformat())).fetchone()
+    except sqlite3.OperationalError:  # a scratch DB without Drip's tables, or before the first init
+        return 0, 0
+    return int(row["m"]), int(row["n"])
+
+
 def state_since(conn, r) -> str:
     """When the card last changed state (a real transition, not a merged message or a note); creation time if none."""
     e = conn.execute("SELECT at FROM agenda_events WHERE item_id = ? AND kind = 'state' AND to_state IS NOT NULL "
@@ -1543,6 +1746,9 @@ def card_out(conn, r) -> dict:
            "facts": json.loads(r["card_facts"]) if "card_facts" in r.keys() and r["card_facts"] else None,
            "last_time": last_time(conn, r["issue_id"]),
            "state_since": state_since(conn, r)}
+    out["focus_minutes_today"], out["focus_sessions_today"] = focus_today(conn, r["id"])
+    out["plan"] = plan_of(conn, r["id"])
+    out["snooze_until"] = r["snooze_until"] if "snooze_until" in r.keys() else None
     if r["draft_text"] is not None and r["state"] in ("waiting", "approving", "approve_failed"):
         out["draft"] = {"text": r["draft_text"], "hash": r["draft_hash"],
                         "assignee_id": r["draft_assignee_id"], "assignee_name": r["draft_assignee_name"],
@@ -1555,14 +1761,15 @@ def card_out(conn, r) -> dict:
 
 def wake_snoozed(conn):
     today = local_today().isoformat()
-    for r in conn.execute("SELECT * FROM agenda_items WHERE state = 'snoozed' AND snooze_until <= ?",
-                          (today,)).fetchall():
+    for r in conn.execute("SELECT * FROM agenda_items WHERE state = 'snoozed' AND COALESCE(snooze_until, '') != '' "
+                          "AND snooze_until <= ?", (today,)).fetchall():
         back = "waiting" if r["draft_text"] is not None else "new"
         set_state(conn, r, back, {"woke": today})
 
 
 def now_view(conn, cfg: dict) -> dict:
     wake_snoozed(conn)
+    sync_plan(conn)
     q = ",".join("?" * len(CARD_STATES))
     cards = [card_out(conn, r) for r in conn.execute(
         f"SELECT * FROM agenda_items WHERE state IN ({q})", CARD_STATES).fetchall()]
@@ -1590,14 +1797,252 @@ def now_view(conn, cfg: dict) -> dict:
         t = (json.loads(r["detail"] or "{}") or {}).get("time") or {}
         logged.append({"id": r["id"], "title": r["title"], "source": r["source"], "at": r["at"],
                        "minutes": t.get("minutes"), "task": t.get("task")})
+    # Whole Drip C10: cards that sleep (Later put them in the plan, or Snooze until a day), for the Later and Overview views
+    later = [card_out(conn, r) for r in conn.execute(
+        "SELECT * FROM agenda_items WHERE state = 'snoozed' ORDER BY last_event_at DESC, id DESC").fetchall()]
     sources = meta_get(conn, "sources", {})
-    return {"cards": cards, "info": info, "to_log": to_log, "logged": logged,
+    return {"cards": cards, "info": info, "to_log": to_log, "logged": logged, "later": later,
             "counts": {"waiting": sum(c["state"] in WAITING_STATES for c in cards), "cards": len(cards),
                        "info": len(info), "to_log": len(to_log)},
             "sources": {"easy8": sources.get("easy8", {"fetched_at": None}),
                         "teams": sources.get("teams", {"fetched_at": None}),
                         "mail": sources.get("mail", {"fetched_at": None})},
             "cursor": meta_get(conn, "cursor"), "scores": week_scores(conn)}
+
+
+# ---------- links (Whole Drip C2) ----------
+
+LINK_KINDS = ("plan_item", "focus_session", "time_entry")
+
+
+def add_link(conn, item_id, kind, ref, detail=None) -> dict:
+    """One row per (card, kind, ref); the same call again adds nothing. Only agenda_links is written."""
+    if kind not in LINK_KINDS:
+        raise Fail(f"unknown link kind {kind}")
+    ref = str(ref or "").strip()
+    if not ref or len(ref) > 80:
+        raise Fail("link needs a ref of 1 to 80 characters")
+    get_item(conn, item_id)
+    cur = conn.execute("INSERT OR IGNORE INTO agenda_links(item_id, kind, ref, detail, at) VALUES (?,?,?,?,?)",
+                       (item_id, kind, ref, json.dumps(detail or {}, ensure_ascii=False), iso(now_utc())))
+    return {"ok": True, "item": item_id, "kind": kind, "ref": ref, "added": cur.rowcount == 1}
+
+
+# ---------- plan (Whole Drip C3) ----------
+
+PLAN_SQL = """SELECT i.id, i.title, i.task_id AS item_task, i."column" AS col, COALESCE(i.completed, 0) AS completed,
+              COALESCE(i.archived, 0) AS archived, l.id AS list_id, l.name AS list_name, l.task_id AS list_task,
+              COALESCE(l.archived, 0) AS list_archived
+              FROM list_items i JOIN lists l ON l.id = i.list_id"""
+
+
+def plan_script() -> Path:
+    return Path(os.environ.get("DRIP_AGENDA_PLAN") or DRIP_PLAN)
+
+
+def plan_state(conn, item_id):
+    """Where the card's plan item stands, newest link first: ("open", row) | ("done", row) | None (every linked item is gone:
+    deleted, removed, or in an archived list). Reads Drip's list tables, never writes them."""
+    for l in conn.execute("SELECT ref FROM agenda_links WHERE item_id = ? AND kind = 'plan_item' ORDER BY id DESC",
+                          (item_id,)).fetchall():
+        row = conn.execute(PLAN_SQL + " WHERE i.id = ?", (l["ref"],)).fetchone()
+        if not row:
+            continue
+        if row["completed"]:
+            return "done", row
+        if not row["archived"] and not row["list_archived"]:
+            return "open", row
+    return None
+
+
+def plan_of(conn, item_id) -> dict | None:
+    """The card's open plan item for /api/now: {item_id, column, title, task_id, list}, else None."""
+    try:
+        st = plan_state(conn, item_id)
+    except sqlite3.OperationalError:  # a scratch DB without Drip's list tables, or before the first init
+        return None
+    if not st or st[0] != "open":
+        return None
+    r = st[1]
+    return {"item_id": r["id"], "column": r["col"], "title": r["title"], "list": r["list_name"],
+            "task_id": int(t) if (t := r["list_task"] or r["item_task"]) and str(t).isdigit() else None}
+
+
+def sync_plan(conn):
+    """Every /api/now: a card Later put in the plan follows its item. Done in the plan -> the card is done (event "done in
+    plan", it asks for time like any done card); item deleted or removed -> the card is back (new, or waiting with a draft),
+    so nothing deferred is ever lost."""
+    try:
+        cards = conn.execute("SELECT * FROM agenda_items WHERE state = 'snoozed' AND COALESCE(snooze_until, '') = ''").fetchall()
+        for r in cards:
+            st = plan_state(conn, r["id"])
+            if st and st[0] == "open":
+                continue
+            if st:
+                set_state(conn, r, "done", {"note": "done in plan", "plan_item": st[1]["id"]}, snooze_until=None)
+            else:
+                set_state(conn, r, "waiting" if r["draft_text"] is not None else "new",
+                          {"note": "plan item gone", "woke": "plan"}, snooze_until=None)
+    except sqlite3.OperationalError:
+        return
+
+
+def plan_run(conn, args: list[str]) -> str:
+    db = conn.execute("PRAGMA database_list").fetchone()["file"]
+    try:
+        p = subprocess.run([sys.executable, str(plan_script()), "--db", db, *args], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise Fail(f"Plan was not changed: drip_plan.py did not run ({e})", 1)
+    if p.returncode != 0:
+        raise Fail("Plan was not changed: " + (p.stderr or p.stdout).strip()[-300:], 1)
+    return p.stdout
+
+
+def plan_target_list(conn, task, list_id) -> sqlite3.Row:
+    """The list a new item goes in: the one bound to the task; else Plan's default list (the one last added to, else the
+    first) when it is not bound to another task (drip_plan.py add refuses that); else the first free list."""
+    lists = conn.execute('SELECT id, name, task_id FROM lists WHERE COALESCE(archived, 0) = 0 '
+                         'ORDER BY "order" ASC, created_at ASC').fetchall()
+    if not lists:
+        raise Fail("Plan was not changed: Drip has no active list", 1)
+    if task is not None:
+        bound = [l for l in lists if l["task_id"] == str(task)]
+        if bound:
+            return bound[0]
+    free = [l for l in lists if not l["task_id"]]
+    first = next((l for l in free if l["id"] == list_id), None)
+    if first or free:
+        return first or free[0]
+    if task is None:  # an idea has no task: add-idea puts it in any list
+        return next((l for l in lists if l["id"] == list_id), lists[0])
+    raise Fail("Plan was not changed: every list logs to another task; make a list without a task first", 1)
+
+
+def later_check(item, action):
+    if item["state"] not in ACT_FROM[action]:
+        raise Fail(f"cannot {action} an item in state {item['state']}", 1, state=item["state"],
+                   message=f"The card is '{STATE_CS.get(item['state'], item['state'])}'; that is not possible with it now.")
+
+
+def plan_put(conn, item, to, list_id) -> dict:
+    """Make sure the card has exactly one open plan item in column `to`; returns {item, created, moved_from, list}."""
+    st = plan_state(conn, item["id"])
+    row = st[1] if st and st[0] == "open" else None
+    task = item["issue_id"]
+    if row is None and task is not None:  # an open item of the same task already is the card's item (risk 1)
+        rows = conn.execute(PLAN_SQL + " WHERE COALESCE(i.completed, 0) = 0 AND COALESCE(i.archived, 0) = 0 "
+                            "AND COALESCE(l.archived, 0) = 0 ORDER BY CASE i.\"column\" WHEN 'today' THEN 0 "
+                            "WHEN 'this_week' THEN 1 ELSE 2 END, i.\"order\"").fetchall()
+        row = next((r for r in rows if (r["list_task"] or r["item_task"]) == str(task)), None)
+    if row is not None:
+        moved = None
+        if row["col"] != to:
+            plan_run(conn, ["move", row["id"], to])
+            moved = row["col"]
+        return {"item": row["id"], "created": False, "moved_from": moved, "list": row["list_name"]}
+    title = " ".join((item["title"] or "").split())[:2000]
+    if task is not None:  # Plan shows the task id as its own pill: "#704221 Export fails" becomes "Export fails"
+        title = re.sub(rf"^#?{task}\s*[:\-–—]?\s*", "", title) or title
+    title = title or (f"Task {task}" if task else "Card")
+    lst = plan_target_list(conn, task, list_id)
+    if task is not None:
+        out = plan_run(conn, ["add", str(task), "--list", lst["name"], "--column", to, "--title", title])
+    else:
+        out = plan_run(conn, ["add-idea", "--title", title, "--list-id", lst["id"], "--column", to])
+    m = re.search(r"ADDED (\S+) ", out)
+    # Two active lists can share a name (Drip lets you make them) and drip_plan.py picks the first, so look for the new item
+    # by its id in every list, not only in the one this function chose.
+    made = conn.execute("SELECT i.id, l.name AS list_name FROM list_items i JOIN lists l ON l.id = i.list_id "
+                        "WHERE i.id LIKE ? ORDER BY i.created_at DESC", ((m.group(1) if m else "") + "%",)).fetchone() if m else None
+    if not m or not made:
+        raise Fail("Plan was not changed: the new item was not found after drip_plan.py added it", 1)
+    return {"item": made["id"], "created": True, "moved_from": None, "list": made["list_name"]}
+
+
+def later_act(conn, item_id, action, to=None, list_id=None, check=False) -> dict:
+    """Later (Today / This week / Backlog): the plan item is made or moved through drip_plan.py FIRST (it writes the same
+    file, so no card transaction may be open), then the card sleeps without a date and is joined to the item in one
+    transaction. unlater is Undo of the latest Later."""
+    item = get_item(conn, item_id)
+    later_check(item, action)
+    if action == "later" and to not in PLAN_COLUMNS:
+        raise Fail("later needs --to today|this_week|backlog")
+    if check:
+        return {"ok": True, "item": item_id, "state": item["state"], "allowed": action}
+    if action == "unlater":
+        ev = conn.execute("SELECT * FROM agenda_events WHERE item_id = ? AND kind = 'state' AND to_state = 'snoozed' "
+                          "ORDER BY id DESC LIMIT 1", (item_id,)).fetchone()
+        d = json.loads(ev["detail"] or "{}") if ev else {}
+        if d.get("action") != "later":
+            raise Fail("the card was not put in the plan by Later", 1)
+        ref = d.get("plan_item")
+        if ref and conn.execute(PLAN_SQL + " WHERE i.id = ? AND COALESCE(i.completed, 0) = 0 AND COALESCE(i.archived, 0) = 0",
+                                (ref,)).fetchone():
+            if d.get("created"):
+                plan_run(conn, ["remove", ref])  # archived, never deleted (drip_plan.py reopen brings it back)
+            elif d.get("moved_from"):
+                plan_run(conn, ["move", ref, d["moved_from"]])
+        back = ev["from_state"]
+        again = None
+        if back == "snoozed" and d.get("undone") == "second":
+            # Undo of the restored first Later (see below): now the item Later made is taken back too, and the card goes
+            # back to the state it had before the first Later
+            back = "waiting" if item["draft_text"] is not None else "new"
+            for older in conn.execute("SELECT * FROM agenda_events WHERE item_id = ? AND kind = 'state' AND to_state = 'snoozed' "
+                                      "AND id < ? ORDER BY id DESC", (item_id, ev["id"])).fetchall():
+                if json.loads(older["detail"] or "{}").get("action") == "later" and older["from_state"] != "snoozed":
+                    back = older["from_state"]
+                    break
+        elif back == "snoozed":
+            # Undo of a second Later: the card was already put off, so it stays in the column it was in (the item is moved
+            # back above). The first Later stays the one an Undo after this takes back, so its created / moved_from carry on.
+            first = None
+            for older in conn.execute("SELECT * FROM agenda_events WHERE item_id = ? AND kind = 'state' AND to_state = 'snoozed' "
+                                      "AND id < ? ORDER BY id DESC", (item_id, ev["id"])).fetchall():
+                od = json.loads(older["detail"] or "{}")
+                if od.get("action") == "later":
+                    first = od
+                    break
+            if first:
+                again = {"action": "later", "to": d.get("moved_from") or first.get("to"), "plan_item": first.get("plan_item"),
+                         "created": first.get("created"), "moved_from": first.get("moved_from"), "undone": "second"}
+            else:
+                back = "waiting" if item["draft_text"] is not None else "new"
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            if again:
+                set_state(conn, get_item(conn, item_id), "snoozed", again, snooze_until=None)
+                conn.execute("COMMIT")
+                return {"ok": True, "item": item_id, "state": "snoozed", "from": "snoozed"}
+            if d.get("created") and ref:
+                conn.execute("DELETE FROM agenda_links WHERE item_id = ? AND kind = 'plan_item' AND ref = ?", (item_id, ref))
+            set_state(conn, get_item(conn, item_id), back, {"action": "unlater", "plan_item": ref}, snooze_until=None)
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+        return {"ok": True, "item": item_id, "state": back, "from": "snoozed"}
+    put = plan_put(conn, item, to, list_id)
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        fresh = get_item(conn, item_id)
+        later_check(fresh, action)
+        conn.execute("INSERT OR IGNORE INTO agenda_links(item_id, kind, ref, detail, at) VALUES (?,?,?,?,?)",
+                     (item_id, "plan_item", put["item"],
+                      json.dumps({"column": to, "list": put["list"]}, ensure_ascii=False), iso(now_utc())))
+        set_state(conn, fresh, "snoozed", {"action": "later", "to": to, "plan_item": put["item"],
+                                           "created": put["created"], "moved_from": put["moved_from"]}, snooze_until=None)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        if put["created"]:  # the card did not take it: leave no orphan item in the plan
+            try:
+                plan_run(conn, ["remove", put["item"]])
+            except Fail:
+                pass
+        raise
+    return {"ok": True, "item": item_id, "state": "snoozed", "from": item["state"], "to": to, "plan_item": put["item"],
+            "created": put["created"]}
 
 
 # ---------- act / draft ----------
@@ -1632,10 +2077,14 @@ ACT_FROM = {
     "seen": {"new", "info", "snoozed", "waiting", "stuck", "approve_failed"},
     # Undo of "not for me" / "seen, nothing": only a dismissed card comes back
     "restore": {"dismissed"},
+    # Whole Drip C3: Later puts the card in the plan; unlater (Undo) only takes back a card that Later put there
+    # (only the states the screen offers it in: a new card, or one already put off, whose column it moves; never a running, waiting or stuck one)
+    "later": {"new", "snoozed"},
+    "unlater": {"snoozed"},
 }
 ACT_TO = {"dismiss": "dismissed", "snooze": "snoozed", "start": "running", "running": "running",
           "done": "done", "notime": "done", "promote": "new", "stuck": "stuck", "retry": "running", "waiting": "waiting",
-          "seen": "dismissed", "restore": "new"}
+          "seen": "dismissed", "restore": "new", "later": "snoozed", "unlater": "new"}
 
 
 STATE_CS = {"new": "new", "info": "for info", "running": "running", "waiting": "waiting on you",
@@ -1644,7 +2093,7 @@ STATE_CS = {"new": "new", "info": "for info", "running": "running", "waiting": "
             "stuck": "stuck"}
 
 
-def act(conn, item_id, action, session_id=None, text=None, check=False) -> dict:
+def act(conn, item_id, action, session_id=None, text=None, check=False, to=None, list_id=None) -> dict:
     if action == "feedback":
         if not (text or "").strip():
             raise Fail("feedback needs --text")
@@ -1655,6 +2104,8 @@ def act(conn, item_id, action, session_id=None, text=None, check=False) -> dict:
         return {"ok": True, "action": "feedback", "item": item_id}
     if item_id is None:
         raise Fail(f"{action} needs --item")
+    if action in ("later", "unlater"):
+        return later_act(conn, item_id, action, to, list_id, check)
     conn.execute("BEGIN IMMEDIATE")
     try:
         item = get_item(conn, item_id)
@@ -1675,8 +2126,11 @@ def act(conn, item_id, action, session_id=None, text=None, check=False) -> dict:
         if action == "restore":  # same rule as waking a snoozed card: a card with a draft waits on Marek again
             to_state = "waiting" if item["draft_text"] is not None else "new"
             # Undo of "Seen, nothing": take back the score of that latest Seen click only (it sits right before its state event)
-            last = conn.execute("SELECT id, detail FROM agenda_events WHERE item_id = ? AND kind = 'state' AND to_state = 'dismissed' "
+            last = conn.execute("SELECT id, detail, from_state FROM agenda_events WHERE item_id = ? AND kind = 'state' AND to_state = 'dismissed' "
                                 "ORDER BY id DESC LIMIT 1", (item["id"],)).fetchone()
+            if last and last["from_state"] == "snoozed":  # C10: Undo of Drop puts a sleeping card back to sleep, with the same date (none = it sleeps in the plan)
+                to_state = "snoozed"
+                fields["snooze_until"] = json.loads(last["detail"] or "{}").get("snooze_until") or None
             if last and json.loads(last["detail"] or "{}").get("seen"):
                 sc = conn.execute("SELECT id FROM agenda_events WHERE item_id = ? AND kind = 'score' AND id < ? AND "
                                   "detail LIKE '%\"how\": \"seen\"%' ORDER BY id DESC LIMIT 1", (item["id"], last["id"])).fetchone()
@@ -1700,7 +2154,8 @@ def act(conn, item_id, action, session_id=None, text=None, check=False) -> dict:
             add_event(conn, item["id"], item["state"], "done", {"action": action}, kind="notime")
         else:
             set_state(conn, item, to_state, {"action": action, "session_id": session_id, "text": text,
-                                             **({"seen": True} if action == "seen" else {})}, **fields)
+                                             **({"seen": True} if action == "seen" else {}),
+                                             **({"snooze_until": item["snooze_until"]} if item["state"] == "snoozed" else {})}, **fields)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
@@ -2225,12 +2680,21 @@ def main(argv=None) -> int:
     s.add_argument("--rescan-folders", action="store_true")
     s.add_argument("--input", type=Path, help="read the payload from a file instead of stdin")
     sub.add_parser("now", parents=[common])
+    s = sub.add_parser("history", parents=[common])
+    s.add_argument("--week", help="a Monday, YYYY-MM-DD (default: this week)")
     s = sub.add_parser("act", parents=[common])
     s.add_argument("--item", type=int)
     s.add_argument("--action", required=True, choices=list(ACT_TO) + ["feedback"])
     s.add_argument("--session-id")
     s.add_argument("--text")
     s.add_argument("--check", action="store_true", help="only say whether the action is allowed now; write nothing")
+    s.add_argument("--to", choices=list(PLAN_COLUMNS), help="later: the plan column")
+    s.add_argument("--list-id", help="later: Plan's default list (the one last added to)")
+    s = sub.add_parser("link", parents=[common])
+    s.add_argument("--item", type=int, required=True)
+    s.add_argument("--kind", required=True)
+    s.add_argument("--ref", required=True)
+    s.add_argument("--detail", default="{}")
     s = sub.add_parser("draft", parents=[common])
     s.add_argument("--item", type=int, required=True)
     s.add_argument("--text-file", type=Path, required=True)
@@ -2269,18 +2733,21 @@ def main(argv=None) -> int:
         return int(e.code or 0)
     try:
         cfg = load_config()
-        if a.cmd in ("draft", "act"):
+        if a.cmd in ("draft", "act", "link"):
             # Cards and drafts go only into the database the Agenda server runs on (DATA/items-db) = Drip's
             # real DB in the installed app (R38), its agenda_* tables only. Any other --db is refused.
             pinned = DATA / "items-db"
             target = Path(pinned.read_text().strip()) if pinned.exists() else None
             if target is None or Path(a.db).resolve() != target.resolve():
-                raise Fail("draft/act run only on the database of the Drip v2 page's server", 1)
+                raise Fail("draft/act/link run only on the database of the Drip v2 page's server", 1)
         if a.cmd in ("approve", "time", "suggest", "idea", "score", "lessons"):  # only the Agenda server
             key_file = DATA / ".server-key"
             given = os.environ.get("DRIP_V2_SERVER_KEY", "")
             if not given or not key_file.exists() or given != key_file.read_text().strip():
                 raise Fail(f"{a.cmd} runs only from the Drip v2 page (Marek's click)", 1)
+        if a.cmd == "history":  # reads only: a connection that cannot write, no schema repair
+            print(json.dumps(history_view(connect_ro(a.db), a.week), ensure_ascii=False))
+            return 0
         conn = connect(a.db)
         if a.cmd == "init":
             have = existing_tables(conn)
@@ -2319,7 +2786,9 @@ def main(argv=None) -> int:
                 out = {"ok": True, **now_view(conn, cfg)}
                 conn.execute("COMMIT")
             elif a.cmd == "act":
-                out = act(conn, a.item, a.action, a.session_id, a.text, a.check)
+                out = act(conn, a.item, a.action, a.session_id, a.text, a.check, a.to, a.list_id)
+            elif a.cmd == "link":
+                out = add_link(conn, a.item, a.kind, a.ref, json.loads(a.detail))
             elif a.cmd == "draft":
                 out = save_draft(conn, a.item, a.text_file, a.assignee_id, a.assignee_name,
                                  a.status_id, a.status_name)

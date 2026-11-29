@@ -55,7 +55,7 @@ describe('NowAside — header, summary, footer', () => {
     ] as never;
     render(<NowAside sessions={sessions} {...props} />);
     expect(screen.getByTestId('day-summary')).toHaveTextContent('2 sessions · 1h 26m focus · 1 unlogged');
-    expect(screen.getByTestId('aside-day')).toHaveClass('text-focus');
+    expect(screen.getByTestId('aside-day')).toHaveClass('text-accent-tx');
     expect(screen.queryByRole('button', { name: 'Today' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Previous day' }));

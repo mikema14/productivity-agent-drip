@@ -1,0 +1,43 @@
+/*
+ * App colours (Drip v2, "Whole Drip" C4): one set for the whole window, light and dark per macOS
+ * (prefers-color-scheme). Taken from the Agenda palette; Tailwind (`tailwind.config.js`) reads the
+ * `--drip-*` / `--txt-*` triplets below as `rgb(var(--x) / <alpha-value>)`, so the existing classes keep
+ * working. The `--b-*` names are the Agenda desk's own (src/theme/agendaTokens.css uses them).
+ * Amber (`focus`) is only for a running timer; in the light set it is a darker shade.
+ * Not used by the overlay window (src/overlay/*, tokens.js): it keeps its own glass colours.
+ * Components never carry a colour: they use these variables or the Tailwind classes.
+ */
+:root {
+  /* Agenda desk */
+  --b-bg: #f7f7f8; --b-panel: #ffffff; --b-side: #f3f3f5; --b-fg: #18181b; --b-2: #5b5b66; --b-3: #62626d;
+  --b-line: #e5e5ea; --b-hover: #f2f2f5; --b-sel: #ececfb; --b-acc: #5e6ad2; --b-acc-tx: #4652c0; --b-on: #ffffff;
+  --b-kbd: #efeff2; --b-kbd-bd: #dcdce2; --b-on-gr: #ffffff; --b-scrim: rgba(20, 20, 30, .38); --b-sh: 0 12px 40px rgba(20, 20, 30, .22); --b-or: #a85000; --b-red: #c41f2e; --b-gr: #1b7340; --b-cl: #4652c0;
+  --b-src-e8: #2f6bff; --b-src-tm: #5b62d6; --b-src-ml: #0967b3; --b-src-id: #8a4fd8;
+
+  /* Tailwind triplets: surfaces and text */
+  --drip-bg: 247 247 248; --drip-surface: 255 255 255; --drip-elevated: 236 236 241; --drip-border: 220 220 226; --drip-ghost: 236 236 241;
+  --txt-primary: 24 24 27; --txt-secondary: 91 91 102; --txt-muted: 98 98 109; --txt-dim: 112 112 124;
+  /* running timer (amber, darker in the light set), break, error, accent */
+  --drip-focus: 154 74 5; --drip-focus-light: 180 83 9; --drip-focus-bright: 124 45 18; --drip-focus-dark: 124 45 18; --drip-focus-shadow: 99 40 14;
+  --drip-break: 4 120 87; --drip-break-light: 5 150 105; --drip-break-dark: 6 95 70;
+  --drip-alert: 196 31 46; --drip-alert-light: 153 27 27;
+  --drip-accent: 94 106 210; --drip-accent-tx: 70 82 192;
+  --drip-on: 255 255 255; --drip-scrim: 20 20 30;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --b-bg: #0d0d0f; --b-panel: #141417; --b-side: #0d0d0f; --b-fg: #ececf0; --b-2: #9d9da8; --b-3: #8c8c98;
+    --b-line: #24242a; --b-hover: #1b1b20; --b-sel: #1e2036; --b-acc: #5e6ad2; --b-acc-tx: #a3abff; --b-on: #ffffff;
+    --b-kbd: #212126; --b-kbd-bd: #303037; --b-on-gr: #0d0d0f; --b-scrim: rgba(0, 0, 0, .55); --b-sh: 0 12px 40px rgba(0, 0, 0, .6); --b-or: #ffad5c; --b-red: #ff7b7b; --b-gr: #56dd8a; --b-cl: #a3abff;
+
+    --drip-bg: 13 13 15; --drip-surface: 20 20 23; --drip-elevated: 30 30 36; --drip-border: 48 48 55; --drip-ghost: 20 20 23;
+    --txt-primary: 236 236 240; --txt-secondary: 157 157 168; --txt-muted: 140 140 152; --txt-dim: 128 128 142;
+    --drip-focus: 245 158 11; --drip-focus-light: 251 191 36; --drip-focus-bright: 253 230 138; --drip-focus-dark: 217 119 6; --drip-focus-shadow: 146 86 10;
+    --drip-break: 52 211 153; --drip-break-light: 110 231 183; --drip-break-dark: 16 185 129;
+    --drip-alert: 239 68 68; --drip-alert-light: 248 113 113;
+    --drip-accent: 94 106 210; --drip-accent-tx: 163 171 255;
+    --drip-on: 255 255 255; --drip-scrim: 0 0 0;
+    color-scheme: dark;
+  }
+}

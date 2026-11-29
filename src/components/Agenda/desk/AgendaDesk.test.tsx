@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import AgendaDesk from './AgendaDesk';
+import { renderDesk } from './deskTestKit';
 import { useAgendaStore } from './agendaStore';
 import { buildGroups, flatItems } from './deskLogic';
 import { card, fixtureNow, nowOf } from './testData';
@@ -34,11 +35,11 @@ afterEach(() => { useAgendaStore.getState().stopPolling(); });
 describe('AgendaDesk (read-only)', () => {
   it('shows the views with counts, the three groups and the first card in the detail', async () => {
     fakeServer(fixtureNow());
-    render(<AgendaDesk onClassic={vi.fn()} />);
+    renderDesk(<AgendaDesk />);
     expect(await screen.findByRole('group', { name: 'Client' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Other' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Running' })).toBeInTheDocument();
-    const nav = screen.getByLabelText('Agenda views');
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
     expect(within(nav).getByRole('button', { name: /Waiting on you/ })).toHaveTextContent('11');
     expect(within(nav).getByRole('button', { name: /Running/ })).toHaveTextContent('3');
     expect(within(nav).getByRole('button', { name: /Log time/ })).toHaveTextContent('2');
@@ -54,7 +55,7 @@ describe('AgendaDesk (read-only)', () => {
     const user = userEvent.setup();
     const data = fixtureNow();
     fakeServer(data);
-    render(<AgendaDesk onClassic={vi.fn()} />);
+    renderDesk(<AgendaDesk />);
     await screen.findByRole('group', { name: 'Client' });
     const order = flatItems(buildGroups(data, 'waiting')).map(i => i.id);
     expect(order.length).toBe(data.cards.length);
@@ -78,7 +79,7 @@ describe('AgendaDesk (read-only)', () => {
     const user = userEvent.setup();
     const data = fixtureNow();
     const srv = fakeServer(data);
-    render(<AgendaDesk onClassic={vi.fn()} />);
+    renderDesk(<AgendaDesk />);
     await screen.findByRole('group', { name: 'Client' });
     await user.keyboard('jjj');
     const id = selectedId();
@@ -100,7 +101,7 @@ describe('AgendaDesk (read-only)', () => {
       card(4, { task_id: 704221, title: 'Second card on the same task', state: 'running' }),
     ]);
     fakeServer(data);
-    render(<AgendaDesk onClassic={vi.fn()} />);
+    renderDesk(<AgendaDesk />);
     await screen.findByRole('group', { name: 'Client' });
     await user.keyboard('jj');
     expect(selectedId()).toBe(3);
@@ -123,7 +124,7 @@ describe('AgendaDesk (read-only)', () => {
   it('shows "no card matches" for a search without hits', async () => {
     const user = userEvent.setup();
     fakeServer(nowOf([card(1)]));
-    render(<AgendaDesk onClassic={vi.fn()} />);
+    renderDesk(<AgendaDesk />);
     await screen.findByRole('group', { name: 'Other' });
     await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'zzz');
     expect(screen.getByText(/No card matches/)).toBeInTheDocument();
@@ -132,7 +133,7 @@ describe('AgendaDesk (read-only)', () => {
   it('⌘K focuses the search; J / K do nothing while a dialog is open', async () => {
     const user = userEvent.setup();
     fakeServer(nowOf([card(1), card(2)]));
-    render(<AgendaDesk onClassic={vi.fn()} />);
+    renderDesk(<AgendaDesk />);
     await screen.findByRole('group', { name: 'Other' });
     await user.keyboard('{Meta>}k{/Meta}');
     expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveFocus();
@@ -150,7 +151,7 @@ describe('AgendaDesk (read-only)', () => {
   it('other views: Log time, For info and Running show their own rows; the selection stays on a card of the new view', async () => {
     const user = userEvent.setup();
     fakeServer(fixtureNow());
-    render(<AgendaDesk onClassic={vi.fn()} />);
+    renderDesk(<AgendaDesk />);
     await screen.findByRole('group', { name: 'Client' });
     await user.click(screen.getByRole('button', { name: /Log time/ }));
     expect(screen.getByRole('group', { name: 'Log time' })).toBeInTheDocument();
@@ -169,7 +170,7 @@ describe('AgendaDesk (read-only)', () => {
   it('narrow: a row opens the detail, Back (button or Esc) returns to the list', async () => {
     const user = userEvent.setup();
     fakeServer(fixtureNow());
-    render(<AgendaDesk onClassic={vi.fn()} />);
+    renderDesk(<AgendaDesk />);
     await screen.findByRole('group', { name: 'Client' });
     const app = document.querySelector('.ad-app')!;
     expect(app).toHaveAttribute('data-pane', 'list');
@@ -183,18 +184,17 @@ describe('AgendaDesk (read-only)', () => {
     expect(app).toHaveAttribute('data-pane', 'list');
   });
 
-  it('writes nothing but the one open:drip line, and the Classic button calls back', async () => {
+  it('writes nothing but the one open:drip line, and the sidebar\'s Classic button sends the command (AgendaView acts on it)', async () => {
     const user = userEvent.setup();
-    const onClassic = vi.fn();
     const srv = fakeServer(fixtureNow());
-    render(<AgendaDesk onClassic={onClassic} />);
+    renderDesk(<AgendaDesk />);
     await screen.findByRole('group', { name: 'Client' });
     await user.keyboard('jjkj');
     await user.click(screen.getByRole('button', { name: /Log time/ }));
     await user.click(screen.getByRole('searchbox', { name: 'Search' }));
     await user.keyboard('abc');
     await user.click(screen.getByRole('button', { name: 'Classic' }));
-    expect(onClassic).toHaveBeenCalledTimes(1);
+    expect(useAgendaStore.getState().command?.kind).toBe('classic');
     const posts = srv.calls.filter(c => c.method === 'POST');
     expect(posts).toEqual([{ method: 'POST', path: '/api/click', body: { id: null, what: 'open:drip' } }]);
   });
@@ -203,7 +203,7 @@ describe('AgendaDesk (read-only)', () => {
     const user = userEvent.setup();
     const data = fixtureNow();
     fakeServer(data);
-    render(<AgendaDesk onClassic={vi.fn()} />);
+    renderDesk(<AgendaDesk />);
     await screen.findByRole('group', { name: 'Client' });
     for (let i = 0; i < data.cards.length; i++) {
       expect(document.querySelector('.ad-status')).not.toBeNull();

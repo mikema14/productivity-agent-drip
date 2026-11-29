@@ -1,5 +1,5 @@
 import type { AgendaCard, AgendaLogged, AgendaNow } from './agendaApi';
-import type { DeskView } from './agendaStore';
+import { isRowView, type CardView, type DeskView } from './agendaStore';
 
 /** Pure logic of the desk screen: which card is in which view and group, search, next/previous, wording. */
 
@@ -16,7 +16,9 @@ export interface DeskGroup {
 /** States that ask for Marek's own act (same list as the classic page). */
 const WAITING_STATES = ['new', 'waiting', 'stuck', 'approve_failed'];
 
-export const VIEW_LABEL: Record<DeskView, string> = { waiting: 'Waiting on you', running: 'Running', log: 'Log time', info: 'For info' };
+export const VIEW_LABEL: Record<DeskView, string> = { waiting: 'Waiting on you', running: 'Running', today: 'Today', later: 'Later', overview: 'Overview', history: 'History', log: 'Log time', info: 'For info' };
+
+const PLAN_WORD: Record<string, string> = { today: 'Today', this_week: 'This week', backlog: 'Backlog' };
 
 export const SOURCE_LABEL: Record<AgendaCard['source'], string> = { easy8: 'Easy8', teams: 'Teams', mail: 'Mail', idea: 'Idea' };
 export const SOURCE_LETTER: Record<AgendaCard['source'], string> = { easy8: 'E', teams: 'T', mail: 'M', idea: 'I' };
@@ -35,7 +37,8 @@ export const titleOf = (x: { title?: string | null }): string => (x.title ?? '')
  */
 export const waitingCount = (now: AgendaNow | null): number => (now?.cards ?? []).filter(isWaiting).length;
 
-export function viewCounts(now: AgendaNow | null): Record<DeskView, number> {
+/** The numbers of Today, Later and Overview are not here: they also count plan items (`todayLogic.todayCount`, `laterLogic.laterCount`, `overviewLogic.overviewCount`). */
+export function viewCounts(now: AgendaNow | null): Record<CardView, number> {
   const cards = now?.cards ?? [];
   return {
     waiting: waitingCount(now),
@@ -71,7 +74,7 @@ function matches(item: DeskItem, query: string): boolean {
 
 /** Groups of a view in the order /api/now returns the cards: Client, Other, Running (Waiting on you), one group (the rest). */
 export function buildGroups(now: AgendaNow | null, view: DeskView, query = ''): DeskGroup[] {
-  if (!now) return [];
+  if (!now || isRowView(view) || view === 'history') return []; // Today, Later and Overview are built of rows (`todayLogic`, `laterLogic`, `overviewLogic`); History has its own data
   const cards = now.cards;
   const group = (key: DeskGroup['key'], label: string, items: DeskItem[]): DeskGroup => ({ key, label, items: items.filter(i => matches(i, query)) });
   let groups: DeskGroup[];
@@ -105,7 +108,7 @@ export function headerCount(view: DeskView, groups: DeskGroup[]): number {
 /** Any item of the data by id (cards, log time, info, logged). */
 export function findItem(now: AgendaNow | null, id: number | null): DeskItem | null {
   if (!now || id === null) return null;
-  const card = [...now.cards, ...now.to_log, ...now.info].find(c => c.id === id);
+  const card = [...now.cards, ...now.to_log, ...now.info, ...(now.later ?? [])].find(c => c.id === id);
   if (card) return asCard(card);
   const logged = now.logged.find(l => l.id === id);
   return logged ? { kind: 'logged', id, logged } : null;
@@ -124,7 +127,7 @@ export function ensureSelection(items: DeskItem[], id: number | null): number | 
   return id !== null && items.some(i => i.id === id) ? id : items[0]?.id ?? null;
 }
 
-export type DotKind = 'new' | 'run' | 'ask' | 'stuck' | 'draft' | 'done' | 'info';
+export type DotKind = 'new' | 'run' | 'ask' | 'stuck' | 'draft' | 'done' | 'info' | 'sq';
 
 export interface CardStatus {
   dot: DotKind;
@@ -150,7 +153,9 @@ export function cardStatus(c: AgendaCard): CardStatus {
     case 'done': return { dot: 'done', label: c.source === 'teams' ? 'Sent in Teams' : 'Done', tone: 'gr' };
     case 'answered': return { dot: 'done', label: 'You answered', tone: 'plain' };
     case 'dismissed': return { dot: 'info', label: 'Not for me', tone: 'plain' };
-    case 'snoozed': return { dot: 'info', label: 'Snoozed until tomorrow', tone: 'plain' };
+    case 'snoozed': return c.plan
+      ? { dot: 'info', label: `Later, in ${PLAN_WORD[c.plan.column] ?? 'Plan'}`, tone: 'plain' }
+      : { dot: 'info', label: 'Snoozed until tomorrow', tone: 'plain' };
     default: return { dot: 'done', label: String(c.state).replace(/_/g, ' ').replace(/^./, ch => ch.toUpperCase()), tone: 'plain' };
   }
 }

@@ -49,10 +49,12 @@ const TickRuler = forwardRef<HTMLDivElement, Props>(function TickRuler(
       ref={ref}
       aria-hidden
       data-testid="tick-ruler"
-      className={`relative w-full select-none ${dimmed ? 'opacity-50' : ''}`}
+      data-dimmed={dimmed || undefined}
+      className="relative w-full select-none"
       style={{ '--progress': active ? undefined : 0 } as React.CSSProperties}
     >
-      <div className="flex items-end justify-between h-[18px]">
+      {/* Paused: the ticks and baseline recede; the minute labels keep their contrast. */}
+      <div className={`flex items-end justify-between h-[18px] ${dimmed ? 'opacity-50' : ''}`}>
         {ticks.map(i => {
           const isMajor = i % major === 0;
           const lit = i === 0 || i < elapsedMinutes;
@@ -68,7 +70,7 @@ const TickRuler = forwardRef<HTMLDivElement, Props>(function TickRuler(
       </div>
       <span
         data-testid="tick-baseline"
-        className={`absolute left-0 bottom-0 h-px ${litClass} ${active ? '' : 'opacity-0'}`}
+        className={`absolute left-0 bottom-0 h-px ${litClass} ${!active ? 'opacity-0' : dimmed ? 'opacity-50' : ''}`}
         style={{ width: 'calc(var(--progress, 0) * 100%)' }}
       />
       <div className="flex justify-between font-mono text-[10px] text-txt-muted mt-1">

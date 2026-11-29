@@ -34,33 +34,34 @@
     line-height: 0.8;
     letter-spacing: -3px;
   }
-  @media (max-width: 999px) {
+  @media (max-width: 1219px) {
     .now-digits {
       font-size: 120px;
       letter-spacing: -2px;
     }
   }
 
-  /* Running card: the large countdown (204px from 1280px, 172px from 1000px, 120px below) */
+  /* Running card: the large countdown (204px from 1500px, 172px from 1220px, 120px below) */
   .now-digits-xl {
     font-size: 172px;
   }
-  @media (min-width: 1280px) {
+  @media (min-width: 1500px) {
     .now-digits-xl {
       font-size: 204px;
     }
   }
-  @media (max-width: 999px) {
+  @media (max-width: 1219px) {
     .now-digits-xl {
       font-size: 120px;
     }
   }
 
-  /* Now screen: mono uppercase micro-label */
+  /* Now screen: small uppercase label (Inter, like the sidebar's group labels) */
   .now-label {
-    @apply font-mono uppercase tracking-label;
+    @apply font-display uppercase;
     font-size: 10.5px;
-    font-weight: 500;
+    font-weight: 600;
+    letter-spacing: 0.08em;
   }
 
   /* Plan cards / Review rows: hover actions also appear on keyboard focus inside the row */
@@ -98,7 +99,7 @@
   .hatched-pattern {
     background-image: repeating-linear-gradient(
       -45deg, transparent, transparent 4px,
-      rgba(245, 158, 11, 0.08) 4px, rgba(245, 158, 11, 0.08) 8px
+      rgb(var(--drip-focus) / 0.08) 4px, rgb(var(--drip-focus) / 0.08) 8px
     );
   }
 
@@ -107,8 +108,8 @@
       45deg,
       transparent,
       transparent 4px,
-      rgba(52, 211, 153, 0.08) 4px,
-      rgba(52, 211, 153, 0.08) 8px
+      rgb(var(--drip-break) / 0.08) 4px,
+      rgb(var(--drip-break) / 0.08) 8px
     );
   }
 }
@@ -130,7 +131,7 @@ body,
   overflow: hidden;
 }
 
-/* Dark scrollbars */
+/* Scrollbars (light and dark) */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -141,20 +142,20 @@ body,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgb(var(--txt-primary) / 0.15);
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgb(var(--txt-primary) / 0.28);
 }
 
-/* Amber focus rings */
+/* Focus rings: the accent (amber is for a running timer only) */
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid rgba(245, 158, 11, 0.5);
+  outline: 2px solid rgb(var(--drip-accent) / 0.7);
   outline-offset: 2px;
 }
 
@@ -167,11 +168,11 @@ button {
 /* Picker list — thin scrollbar */
 .picker-list {
   scrollbar-width: thin;
-  scrollbar-color: oklch(1 0 0 / 0.15) transparent;
+  scrollbar-color: rgb(var(--txt-primary) / 0.2) transparent;
 }
 .picker-list::-webkit-scrollbar { width: 4px; }
 .picker-list::-webkit-scrollbar-thumb {
-  background: oklch(1 0 0 / 0.15);
+  background: rgb(var(--txt-primary) / 0.2);
   border-radius: 4px;
 }
 
@@ -186,8 +187,8 @@ button {
 
 /* LED pulse for Focusing pill */
 @keyframes led-pulse {
-  0%, 100% { box-shadow: 0 0 6px 1px rgba(245, 158, 11, 0.7); }
-  50% { box-shadow: 0 0 10px 2px rgba(245, 158, 11, 0.3); }
+  0%, 100% { box-shadow: 0 0 6px 1px rgb(var(--drip-focus) / 0.7); }
+  50% { box-shadow: 0 0 10px 2px rgb(var(--drip-focus) / 0.3); }
 }
 
 /* Custom animations */
@@ -227,7 +228,7 @@ button {
 }
 
 .metric-value-shimmer {
-  background: linear-gradient(90deg, currentColor 40%, rgba(245,158,11,0.6) 50%, currentColor 60%);
+  background: linear-gradient(90deg, currentColor 40%, rgb(var(--drip-focus) / 0.6) 50%, currentColor 60%);
   background-size: 200% auto;
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -244,13 +245,13 @@ button {
 }
 .cal-cell:hover {
   transform: scale(1.08);
-  box-shadow: 0 0 12px rgba(245, 158, 11, 0.15);
+  box-shadow: 0 0 12px rgb(var(--drip-focus) / 0.15);
 }
 
 /* AI panel gradient border */
 .ai-panel-border {
   position: relative;
-  background: linear-gradient(135deg, rgba(245,158,11,0.06) 0%, transparent 50%, rgba(52,211,153,0.04) 100%);
+  background: linear-gradient(135deg, rgb(var(--drip-focus) / 0.06) 0%, transparent 50%, rgb(var(--drip-break) / 0.04) 100%);
   border: 1px solid transparent;
   background-clip: padding-box;
 }
@@ -260,7 +261,7 @@ button {
   position: absolute;
   inset: -1px;
   border-radius: inherit;
-  background: linear-gradient(135deg, rgba(245,158,11,0.2), rgba(255,255,255,0.06), rgba(52,211,153,0.15));
+  background: linear-gradient(135deg, rgb(var(--drip-focus) / 0.2), rgb(var(--txt-primary) / 0.06), rgb(var(--drip-break) / 0.15));
   z-index: -1;
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
@@ -274,8 +275,8 @@ button {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: rgba(245, 158, 11, 0.5);
-  box-shadow: 0 0 8px rgba(245, 158, 11, 0.3);
+  background: rgb(var(--drip-focus) / 0.5);
+  box-shadow: 0 0 8px rgb(var(--drip-focus) / 0.3);
   flex-shrink: 0;
 }
 
@@ -294,6 +295,14 @@ button {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #f59e0b;
-  box-shadow: 0 0 10px rgba(245, 158, 11, 0.6);
+  background: rgb(var(--drip-focus));
+  box-shadow: 0 0 10px rgb(var(--drip-focus) / 0.6);
+}
+
+/* List colours (Plan, Now task list): the stored colour, adjusted per colour set so a dot clears 3:1 on every surface (utils/listColors.ts) */
+.list-color-bg { background-color: var(--lc-light); }
+.list-color-text { color: var(--lc-light); }
+@media (prefers-color-scheme: dark) {
+  .list-color-bg { background-color: var(--lc-dark); }
+  .list-color-text { color: var(--lc-dark); }
 }

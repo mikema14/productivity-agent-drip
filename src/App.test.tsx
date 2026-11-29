@@ -1,24 +1,22 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
-import { useListsStore } from './stores/listsStore';
+import { useAgendaStore } from './components/Agenda/desk/agendaStore';
 import { useTimerStore } from './stores/timerStore';
 import { resetTimer, setTimer } from './test/timerState';
-import type { TaskList } from './types';
 
-vi.mock('./components/Timer/Timer', () => ({ default: () => <div>TimerView</div> }));
-vi.mock('./components/DailyLog/DailyLog', () => ({ default: () => <div>DailyLogView</div> }));
-vi.mock('./components/Progress/ProgressPage', () => ({ default: () => <div>ProgressView</div> }));
-vi.mock('./components/Settings/Settings', () => ({ default: () => <div>SettingsView</div> }));
-// One board for both Plan scopes; the stub keeps the old per-board names so the assertions read the same.
-vi.mock('./components/Plan/PlanBoard', () => ({
-  default: ({ scope }: { scope: 'all' | 'list' }) => <div>{scope === 'list' ? 'ListPlanningView' : 'AllListsOverview'}</div>,
+vi.mock('./components/Timer/Timer', () => ({
+  default: ({ onNavigate }: { onNavigate: (v: 'all-lists') => void }) => <div>TimerView<button type="button" onClick={() => onNavigate('all-lists')}>All today</button></div>,
 }));
+vi.mock('./components/DailyLog/DailyLog', () => ({ default: () => <div>DailyLogView</div> }));
+vi.mock('./components/Settings/Settings', () => ({ default: () => <div>SettingsView</div> }));
 vi.mock('./components/Lists/CreateListModal', () => ({ default: () => <div>CreateListModal</div> }));
 vi.mock('./components/Agenda/AgendaView', () => ({ default: () => <div>AgendaView</div> }));
 
-function rail() {
+beforeEach(() => { localStorage.clear(); });
+
+function sidebar() {
   return within(screen.getByRole('navigation', { name: 'Primary' }));
 }
 
@@ -26,66 +24,80 @@ describe('App', () => {
   it('boots on Now', () => {
     render(<App />);
     expect(screen.getByText('TimerView')).toBeInTheDocument();
-    expect(rail().getByRole('button', { name: 'Now' })).toHaveAttribute('aria-current', 'page');
+    expect(sidebar().getByRole('button', { name: 'Now' })).toHaveAttribute('aria-current', 'page');
   });
 
-  it('each rail item renders its view', async () => {
+  it('each sidebar item renders its view', async () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(rail().getByRole('button', { name: 'Review' }));
+    await user.click(sidebar().getByRole('button', { name: 'Review' }));
     expect(screen.getByText('DailyLogView')).toBeInTheDocument();
 
-    await user.click(rail().getByRole('button', { name: 'Insights' }));
-    expect(screen.getByText('ProgressView')).toBeInTheDocument();
+    await user.click(sidebar().getByRole('button', { name: 'History' }));
+    expect(screen.getByText('AgendaView')).toBeInTheDocument();
+    expect(sidebar().queryByRole('button', { name: /Insights/ })).toBeNull();
 
-    await user.click(rail().getByRole('button', { name: 'Settings' }));
+    await user.click(sidebar().getByRole('button', { name: 'Settings' }));
     expect(screen.getByText('SettingsView')).toBeInTheDocument();
 
-    await user.click(rail().getByRole('button', { name: 'Plan' }));
-    expect(screen.getByText('AllListsOverview')).toBeInTheDocument();
+    await user.click(sidebar().getByRole('button', { name: /^Overview/ }));
+    expect(screen.getByText('AgendaView')).toBeInTheDocument();
 
-    await user.click(rail().getByRole('button', { name: 'Now' }));
+    await user.click(sidebar().getByRole('button', { name: 'Now' }));
     expect(screen.getByText('TimerView')).toBeInTheDocument();
   });
 
-  it('Agenda is one click away, and Plan and Review are one click from Agenda', async () => {
+  it('Agenda is one click away, and Overview and Review are one click from Agenda', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(rail().getByRole('button', { name: 'Agenda' }));
+    await user.click(sidebar().getByRole('button', { name: /Waiting on you/ }));
     expect(screen.getByText('AgendaView')).toBeInTheDocument();
-    expect(rail().getByRole('button', { name: 'Agenda' })).toHaveAttribute('aria-current', 'page');
+    expect(sidebar().getByRole('button', { name: /Waiting on you/ })).toHaveAttribute('aria-current', 'page');
 
-    await user.click(rail().getByRole('button', { name: 'Plan' }));
-    expect(screen.getByText('AllListsOverview')).toBeInTheDocument();
+    await user.click(sidebar().getByRole('button', { name: /^Overview/ }));
+    expect(sidebar().getByRole('button', { name: /^Overview/ })).toHaveAttribute('aria-current', 'page');
 
-    await user.click(rail().getByRole('button', { name: 'Agenda' }));
-    await user.click(rail().getByRole('button', { name: 'Review' }));
+    await user.click(sidebar().getByRole('button', { name: /Waiting on you/ }));
+    await user.click(sidebar().getByRole('button', { name: /Review/ }));
     expect(screen.getByText('DailyLogView')).toBeInTheDocument();
   });
 
-  it('Plan shows the lists panel beside the overview, and a list row switches to the single-list board', async () => {
+  it('from every screen one click reaches every place, and exactly one place is current', async () => {
     const user = userEvent.setup();
-    const ops: TaskList = { id: 'l1', name: 'Ops', color: '#ff0000', icon_path: null, task_id: null, order: 0, archived: 0, billable: 1, created_at: '' };
-    window.listsAPI.getLists = vi.fn(async () => [ops]);
     render(<App />);
-    await user.click(rail().getByRole('button', { name: 'Plan' }));
-    expect(screen.getByText('AllListsOverview')).toBeInTheDocument();
-    expect(screen.getByText('Lists')).toBeInTheDocument();
-
-    await user.click(await screen.findByRole('button', { name: 'Ops' }));
-    expect(useListsStore.getState().selectedListId).toBe('l1');
-    expect(screen.getByText('ListPlanningView')).toBeInTheDocument();
-    expect(screen.getByText('Lists')).toBeInTheDocument();
-    expect(rail().getByRole('button', { name: 'Plan' })).toHaveAttribute('aria-current', 'page');
+    const places = [/Waiting on you/, /Running/, /^Later/, /^Overview/, /^History/, /Log time/, /For info/, /^Now/, /^Review/, /^Settings/];
+    const current = () => sidebar().getAllByRole('button').filter(b => b.getAttribute('aria-current') === 'page');
+    for (const from of places) {
+      await user.click(sidebar().getByRole('button', { name: from }));
+      expect(current()).toHaveLength(1);
+      for (const to of places) {
+        await user.click(sidebar().getByRole('button', { name: to }));
+        expect(current()).toHaveLength(1);
+        expect(current()[0].textContent).toMatch(to);
+      }
+    }
   });
 
-  it('the panel "+" opens CreateListModal', async () => {
+  it('hiding the sidebar gives the content the whole width, and Show navigation brings it back', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(rail().getByRole('button', { name: 'Plan' }));
-    await user.click(screen.getByTitle('Create list'));
-    expect(screen.getByText('CreateListModal')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Hide navigation' }));
+    expect(screen.queryByRole('navigation', { name: 'Primary' })).toBeNull();
+    expect(screen.getByText('TimerView')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show navigation' }));
+    expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
+  });
+
+  it('there is no Plan item; the old Plan ids (Now\'s "All today") open the Overview as a board in the Agenda', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    expect(sidebar().queryByRole('button', { name: /^Plan/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'All today' }));
+    expect(screen.getByText('AgendaView')).toBeInTheDocument();
+    expect(useAgendaStore.getState().view).toBe('overview');
+    expect(useAgendaStore.getState().overviewMode).toBe('board');
+    expect(sidebar().getByRole('button', { name: /^Overview/ })).toHaveAttribute('aria-current', 'page');
   });
 });
 

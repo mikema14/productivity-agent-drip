@@ -26,7 +26,7 @@ const FILTERS: Array<{ id: EntryFilter; label: string }> = [
   { id: 'logged', label: 'Logged' },
 ];
 
-const TEXT_KEY = 'h-[26px] px-2 border border-drip-border rounded-[2px] font-display text-[12px] text-txt-muted hover:text-txt-primary hover:bg-focus/5 transition-colors whitespace-nowrap disabled:opacity-40 disabled:pointer-events-none';
+const TEXT_KEY = 'h-[26px] px-2 border border-drip-border rounded-md font-display text-[12px] text-txt-muted hover:text-txt-primary hover:bg-drip-elevated transition-colors whitespace-nowrap disabled:opacity-40 disabled:pointer-events-none';
 
 /**
  * The row between the summary bar and the table (mockup Review.dc.html, R31):
@@ -46,7 +46,7 @@ export default function EntriesFilterRow(props: Props) {
       onClick={() => onViewModeChange(id)}
       aria-pressed={viewMode === id}
       className={`px-3 h-[26px] now-label transition-colors ${extra} ${
-        viewMode === id ? 'bg-focus text-drip-bg' : 'text-txt-muted hover:text-txt-primary hover:bg-focus/5'
+        viewMode === id ? 'bg-accent text-on' : 'text-txt-muted hover:text-txt-primary hover:bg-drip-elevated'
       }`}
     >
       {label}
@@ -61,7 +61,7 @@ export default function EntriesFilterRow(props: Props) {
       }`}
     >
       {viewMode === 'list' ? (
-        <div role="group" aria-label="Filter entries" className="shrink-0 inline-flex border border-drip-border">
+        <div role="group" aria-label="Filter entries" className="shrink-0 inline-flex border border-drip-border rounded-md overflow-hidden">
           {FILTERS.map((f, i) => (
             <button
               key={f.id}
@@ -69,7 +69,7 @@ export default function EntriesFilterRow(props: Props) {
               aria-pressed={filter === f.id}
               onClick={() => onFilterChange(f.id)}
               className={`h-8 px-3 now-label transition-colors ${i > 0 ? 'border-l border-drip-border' : ''} ${
-                filter === f.id ? 'bg-txt-primary text-drip-bg font-semibold' : 'text-txt-secondary hover:text-txt-primary hover:bg-focus/5'
+                filter === f.id ? 'bg-txt-primary text-drip-bg font-semibold' : 'text-txt-secondary hover:text-txt-primary hover:bg-drip-elevated'
               }`}
             >
               {f.label} {counts[f.id]}
@@ -81,7 +81,7 @@ export default function EntriesFilterRow(props: Props) {
       )}
 
       <div className="relative shrink-0 flex items-center gap-2">
-        <span className="inline-flex border border-drip-border">
+        <span className="inline-flex border border-drip-border rounded-md overflow-hidden">
           {tab('list', 'List')}
           {tab('timeline', 'Timeline', 'border-l border-drip-border')}
         </span>

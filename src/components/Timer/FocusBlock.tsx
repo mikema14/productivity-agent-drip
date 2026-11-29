@@ -5,7 +5,7 @@ export type TopRule = 'amber' | 'emerald' | 'dim';
 interface Props {
   topRule: TopRule;
   /**
-   * The countdown column (330px on wide windows). Omit it for the calm
+   * The countdown column (350px on wide windows). Omit it for the calm
    * single-column layout (running / paused / kickoff), where the children
    * own the whole block.
    */
@@ -15,7 +15,7 @@ interface Props {
 }
 
 const RULE: Record<TopRule, string> = {
-  amber: 'border-t-focus',
+  amber: 'border-t-drip-border',
   emerald: 'border-t-break',
   dim: 'border-t-drip-border',
 };
@@ -36,7 +36,7 @@ export function SectionHeader({ children, right }: { children: ReactNode; right?
  * hairline divider, context on the right. Without one: a single column.
  */
 export default function FocusBlock({ topRule, countdown, children }: Props) {
-  const frame = `shrink-0 border border-drip-border border-t-2 ${RULE[topRule]}`;
+  const frame = `shrink-0 rounded-lg bg-drip-surface border border-drip-border border-t-2 ${RULE[topRule]}`;
 
   if (countdown === undefined) {
     return (
@@ -52,7 +52,7 @@ export default function FocusBlock({ topRule, countdown, children }: Props) {
       data-layout="split"
       className={`${frame} px-6 py-5 flex flex-col wide:flex-row wide:items-center gap-6`}
     >
-      <div className="w-full wide:w-[330px] shrink-0">{countdown}</div>
+      <div className="w-full wide:w-[350px] shrink-0">{countdown}</div>
       <div aria-hidden className="w-full h-px wide:w-px wide:h-auto wide:self-stretch bg-drip-border shrink-0" />
       <div className="flex-1 min-w-0 flex flex-col gap-4">{children}</div>
     </section>

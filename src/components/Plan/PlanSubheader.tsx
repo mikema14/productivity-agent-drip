@@ -1,3 +1,4 @@
+import { listColorVars } from '../../utils/listColors';
 import type { TaskList } from '../../types';
 import TaskIdBadge from '../shared/TaskIdBadge';
 import BillableToggle from '../shared/BillableToggle';
@@ -43,10 +44,10 @@ export default function PlanSubheader(props: Props) {
     const { list, listTaskName, totalCount, remainingCount, onToggleBillable, onArchive } = props;
     return (
       <div data-testid="plan-subheader" className="min-h-[48px] shrink-0 px-7 flex items-center gap-3.5 border-b border-drip-elevated">
-        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: list.color }} />
+        <span className="w-2 h-2 rounded-full shrink-0 list-color-bg" style={listColorVars(list.color)} />
         <span className="font-display text-[13.5px] font-medium text-txt-primary truncate">{list.name}</span>
         {list.task_id && (
-          <TaskIdBadge plain taskId={list.task_id} taskName={listTaskName} className="font-mono text-[12px] text-focus bg-focus/10 rounded-[2px] px-1.5" />
+          <TaskIdBadge plain taskId={list.task_id} taskName={listTaskName} className="font-mono text-[12px] text-accent-tx bg-accent/10 rounded-md px-1.5" />
         )}
         <BillableToggle
           size="sm"
@@ -63,7 +64,7 @@ export default function PlanSubheader(props: Props) {
           onClick={onArchive}
           title="Archive list"
           aria-label="Archive list"
-          className="w-7 h-7 flex items-center justify-center rounded-[2px] text-txt-muted hover:text-txt-primary hover:bg-focus/5 transition-colors"
+          className="w-7 h-7 flex items-center justify-center rounded-md text-txt-muted hover:text-txt-primary hover:bg-drip-elevated transition-colors"
         >
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
             <rect x="1" y="2" width="14" height="4" rx="1" />
@@ -93,7 +94,7 @@ export default function PlanSubheader(props: Props) {
           <Pill pressed={filters.size === 0} onClick={onClearFilters}>All</Pill>
           {lists.map(list => (
             <Pill key={list.id} pressed={filters.has(list.id)} onClick={() => onToggleFilter(list.id)}>
-              <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: list.color }} />
+              <span className="w-1.5 h-1.5 rounded-full list-color-bg" style={listColorVars(list.color)} />
               {list.name}
             </Pill>
           ))}

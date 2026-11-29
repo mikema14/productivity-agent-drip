@@ -15,7 +15,7 @@ interface Props {
   currentGlows?: boolean;
   /**
    * Drop the `SESSION` word (`1/8` + squares) so a long label such as
-   * `KICKOFF · ROLLS INTO 25M` fits the 330px column without truncating.
+   * `KICKOFF · ROLLS INTO 25M` fits the 350px column without truncating.
    */
   compactCounter?: boolean;
   remainingSeconds: number;
@@ -41,7 +41,7 @@ export default function CountdownDisplay({
   label, sessionCount, sessionLabel = 'next', currentGlows = false, compactCounter = false, remainingSeconds,
   running = false, paused = false, tone = 'amber', rulerMinutes, elapsedSeconds, active = false, rulerRef,
 }: Props) {
-  const squareOn = tone === 'emerald' ? 'bg-break' : 'bg-focus';
+  const squareOn = tone === 'emerald' ? 'bg-break' : 'bg-accent';
 
   return (
     <div className="flex flex-col gap-3 min-w-0">
@@ -62,7 +62,7 @@ export default function CountdownDisplay({
                 <span
                   key={i}
                   data-testid="session-square"
-                  className={`w-1 h-1 ${completed || current ? squareOn : 'bg-drip-border'} ${current ? 'shadow-led' : ''}`}
+                  className={`w-1 h-1 ${current ? (tone === 'emerald' ? 'bg-break' : 'bg-focus') : completed ? squareOn : 'bg-drip-border'} ${current ? 'shadow-led' : ''}`}
                 />
               );
             })}

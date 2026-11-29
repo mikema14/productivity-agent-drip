@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseDeeplinkDuration, setupMainTimerListeners, useTimerStore } from './timerStore';
 import { resetTimer, setTimer } from '../test/timerState';
+import { getCurrentDate } from '../utils/time';
 import type { IdleCommand, PomodoroSession } from '../types';
 
 /**
@@ -8,7 +9,7 @@ import type { IdleCommand, PomodoroSession } from '../types';
  * no-row exits. The rest of the store stays on the inventory's "no coverage" list.
  */
 
-const today = new Date().toISOString().split('T')[0];
+const today = getCurrentDate();
 
 // setupMainTimerListeners registers once per module; capture its callbacks
 // the first time and reuse them (they read window.timerAPI lazily).

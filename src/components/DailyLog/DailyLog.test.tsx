@@ -4,8 +4,8 @@ import userEvent from '@testing-library/user-event';
 import DailyLog from './DailyLog';
 import { useLogStore, type LogEntry } from '../../stores/logStore';
 import { makeEntry, FIXTURE_DATE } from '../../test/logFixtures';
-import { forceSyncCalendar, invalidateCalendarCache, syncCalendarProposals } from '../../services/calendar';
-import { useListsStore } from '../../stores/listsStore';
+import { forceSyncCalendar, invalidateCalendarCache } from '../../services/calendar';
+import { getCurrentDate } from '../../utils/time';
 
 vi.mock('../../services/calendar', () => ({
   syncCalendarProposals: vi.fn(async () => undefined),
@@ -25,11 +25,6 @@ vi.mock('./AddEntryModal', () => ({
 vi.mock('./TemplateManagerModal', () => ({
   default: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <div data-testid="template-modal" /> : null),
 }));
-vi.mock('./EndDayModal', () => ({
-  default: ({ initialReflection, tomorrowDate }: { initialReflection?: string; tomorrowDate?: string }) => (
-    <div data-testid="end-day-modal" data-reflection={initialReflection} data-tomorrow={tomorrowDate} />
-  ),
-}));
 vi.mock('./CalendarPopover', () => ({
   default: ({ onSelectDate, onClose }: { onSelectDate: (d: string) => void; onClose: () => void }) => (
     <div data-testid="calendar-popover">
@@ -43,7 +38,7 @@ vi.mock('./TimelineView', () => ({
   default: ({ entries }: { entries: LogEntry[] }) => <div data-testid="timeline-view">{entries.length} timeline entries</div>,
 }));
 
-const today = new Date().toISOString().split('T')[0];
+const today = getCurrentDate();
 
 type Actions = Pick<ReturnType<typeof useLogStore.getState>,
   'loadDay' | 'addManualEntry' | 'updateEntry' | 'deleteEntry' | 'toggleLogMark' | 'toggleSelectAll' | 'logSelected' | 'moveEntries'>;
@@ -442,33 +437,6 @@ describe('DailyLog (Review)', () => {
     expect(loadDay).toHaveBeenCalledWith(FIXTURE_DATE);
   });
 
-  it('loads tomorrow\'s proposals for the next workday and shows the meeting load', async () => {
-    window.logAPI.getCalendarProposals = vi.fn(async () => [
-      { id: 'p', event_uid: 'u', title: 'Standup', start_at: '', end_at: '', duration_minutes: 90, date: '2026-09-28', accepted: 0, dismissed: 0, task_id: null, comment: null, logged: 0, billable: 1 },
-    ]);
-    await renderLog([]);
-    await waitFor(() => expect(syncCalendarProposals).toHaveBeenCalledWith('2026-09-28'));
-    expect(window.logAPI.getCalendarProposals).toHaveBeenCalledWith('2026-09-28');
-    expect(screen.getByTestId('tomorrow-date')).toHaveTextContent('Mon 28 Sep');
-    expect(await screen.findByText(/4h 30m/)).toBeInTheDocument();
-    expect(screen.getByTestId('tomorrow-calendar')).toHaveTextContent('1 meeting · 4h 30m free');
-  });
-
-  it('shows Calendar unavailable when the tomorrow feed fails', async () => {
-    vi.mocked(syncCalendarProposals).mockRejectedValueOnce(new Error('feed down'));
-    await renderLog([]);
-    expect(await screen.findByText('Calendar unavailable')).toBeInTheDocument();
-  });
-
-  it('End day opens the modal with the reflection draft and the next workday', async () => {
-    const { user } = await renderLog([]);
-    await user.type(screen.getByLabelText('One line on today'), 'Solid day');
-    await user.click(screen.getByRole('button', { name: 'End day' }));
-    const modal = screen.getByTestId('end-day-modal');
-    expect(modal).toHaveAttribute('data-reflection', 'Solid day');
-    expect(modal).toHaveAttribute('data-tomorrow', '2026-09-28');
-  });
-
   it('locked day hides End day, shows Day ended and the saved reflection', async () => {
     window.dashboardAPI.isDayLocked = vi.fn(async () => true);
     window.dashboardAPI.getShutdownRitual = vi.fn(async () => ({
@@ -478,19 +446,6 @@ describe('DailyLog (Review)', () => {
     expect(await screen.findByText('Day ended')).toBeInTheDocument();
     expect(screen.getByTestId('saved-reflection')).toHaveTextContent('Saved line');
     expect(screen.queryByRole('button', { name: 'End day' })).toBeNull();
-  });
-
-  it('the aside starts tomorrow with the first open today item only when the selected date is today', async () => {
-    useListsStore.setState({
-      lists: [],
-      items: [{ id: 'i1', list_id: 'l1', title: 'Carry me', task_id: '77', column: 'today', order: 0, completed: 0, archived: 0, completed_at: null, description: null, subtasks: '[]', billable: 1, created_at: '' }],
-    });
-    await renderLog([], '2020-01-02');
-    const aside = () => within(screen.getByRole('complementary', { name: 'Close the day' }));
-    expect(aside().queryByTestId('tomorrow-start')).toBeNull();
-    await act(async () => { useLogStore.setState({ selectedDate: today }); });
-    expect(aside().getByTestId('tomorrow-start')).toHaveTextContent('Starts with 77');
-    useListsStore.setState({ lists: [], items: [] });
   });
 
   it('table rows never render a # before the task id', async () => {

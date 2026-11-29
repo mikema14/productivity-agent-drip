@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { agendaPost, logClick, type AgendaCard, type LaunchPreview } from './agendaApi';
+import { agendaPost, logClick, type AgendaCard, type LaunchPreview, type PlanColumn } from './agendaApi';
 import { useAgendaStore } from './agendaStore';
-import { ACT, LABEL, type ActKind } from './deskActions';
+import { ACT, LABEL, LATER_CHOICES, type ActKind } from './deskActions';
 import { replyPrompt } from './deskLogic';
 import type { ToastState } from './Toast';
 import { useDeskTime } from './useDeskTime';
+import { startCardFocus, startPlanFocus } from './focusLink';
+import { useListsStore } from '../../../stores/listsStore';
+import { moveLabel, type PlanRow } from './todayLogic';
+import type { ListItemColumn } from '../../../types';
 
 interface Reply { ok?: boolean; error?: string; message?: string; reason?: string | null; item?: unknown; list?: string; link?: string | null; already_open?: boolean; hash?: string }
 
@@ -55,9 +59,9 @@ export function useDeskActions(onUndone: (id: number) => void) {
 
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
-  const say = useCallback((message: string, opts: { error?: boolean; undoId?: number; review?: boolean } = {}) => {
+  const say = useCallback((message: string, opts: { error?: boolean; undoId?: number; undoAction?: 'restore' | 'unlater'; review?: boolean } = {}) => {
     const key = ++serial.current;
-    setToast({ key, message, error: opts.error, undoId: opts.undoId, review: opts.review });
+    setToast({ key, message, error: opts.error, undoId: opts.undoId, undoAction: opts.undoAction, review: opts.review });
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(
       () => setToast(t => (t && t.key === key ? null : t)),
@@ -78,7 +82,7 @@ export function useDeskActions(onUndone: (id: number) => void) {
   const reload = () => useAgendaStore.getState().refresh();
   const { timeOf, setTime, logTime } = useDeskTime({ once, say, reload });
 
-  /** Seen, nothing / Snooze / Not for me. */
+  /** Seen, nothing / Not for me and the other one-click actions. */
   const act = useCallback((card: AgendaCard, kind: ActKind) => once(`act${card.id}`, card.id, async () => {
     const a = ACT[kind];
     await logClick(card.id, a.label);
@@ -90,14 +94,40 @@ export function useDeskActions(onUndone: (id: number) => void) {
     if (!err && kind === 'promote') onUndone(card.id);
   }), [once, say, onUndone]);
 
-  /** Undo in the toast: only a card that was hidden (Not for me, Seen, nothing) comes back. */
-  const undo = useCallback((id: number) => once(`undo${id}`, id, async () => {
+  /** Later (H, then 1 / 2 / 3): one `/api/click` named Later, one `/api/act {id, action: 'later', to}`; Undo sends `unlater`. */
+  const [laterFor, setLaterFor] = useState<number | null>(null);
+  const toggleLater = useCallback((id: number) => setLaterFor(x => (x === id ? null : id)), []);
+  const closeLater = useCallback(() => setLaterFor(null), []);
+  const later = useCallback((card: AgendaCard, to: PlanColumn) => once(`act${card.id}`, card.id, async () => {
+    setLaterFor(null);
+    await logClick(card.id, LABEL.later);
+    const err = problem(await agendaPost<Reply>('/api/act', { id: card.id, action: 'later', to }), 'That did not work.');
+    if (err) say(err, { error: true });
+    else say(`Later: it is in ${LATER_CHOICES.find(c => c.to === to)?.label ?? 'Plan'} in Plan now.`, { undoId: card.id, undoAction: 'unlater' });
+    await reload();
+  }), [once, say]);
+
+  /** Drop (Later, Overview): card id -> the plan item that left the plan with it (null: none), for Undo. */
+  const dropped = useRef(new Map<number, string | null>());
+
+  /** Undo in the toast: a hidden card (Not for me, Seen, nothing) comes back with `restore`; a card Later put in the plan with `unlater`. */
+  const undo = useCallback((id: number, action: 'restore' | 'unlater' = 'restore') => once(`undo${id}`, id, async () => {
     await logClick(id, LABEL.undo);
-    const err = problem(await agendaPost<Reply>('/api/act', { id, action: 'restore' }), 'The card could not be brought back.');
-    if (err) { say(err, { error: true }); return; }
+    // Undo of Drop: the plan item comes back first (the server wakes a sleeping card whose item is gone), then the card goes back to sleep as it was
+    const wasDropped = dropped.current.has(id);
+    const droppedItem = dropped.current.get(id) ?? null;
+    if (droppedItem) await useListsStore.getState().updateItem(droppedItem, { archived: 0 });
+    const err = problem(await agendaPost<Reply>('/api/act', { id, action }), 'The card could not be brought back.');
+    if (err) {
+      if (droppedItem) await useListsStore.getState().updateItem(droppedItem, { archived: 1 });
+      say(err, { error: true });
+      return;
+    }
+    dropped.current.delete(id);
     say('The card is back.');
     await reload();
-    onUndone(id);
+    if (!wasDropped) onUndone(id); // a dropped card is asleep again: it is in Later, where it was
+
   }), [once, say, onUndone]);
 
   /** Run step / Other step: ask the server for the launch preview and open the panel. */
@@ -135,6 +165,49 @@ export function useDeskActions(onUndone: (id: number) => void) {
     void logClick(l.card.id, LABEL.cancel);
     setLaunch(null);
   }, []);
+
+  /** Focus: one `/api/click`, then the timer starts on the card's task. No request to the server follows until the session is saved (then the link, from `focusLink`). */
+  const focus = useCallback((card: AgendaCard) => once(`focus${card.id}`, card.id, async () => {
+    await logClick(card.id, LABEL.focus);
+    const r = await startCardFocus(card);
+    if (r.ok) say(card.task_id ? `Focus started on task ${card.task_id}. Pause or finish it in Now.` : 'Focus started. Pause or finish it in Now.');
+    else say(r.error, { error: true });
+  }), [once, say]);
+
+  /** Today (C9), a plan item no card is joined to: one click line named Focus, then the timer starts on its task. */
+  const focusItem = useCallback((row: PlanRow) => once(`focusitem${row.item.id}`, null, async () => {
+    await logClick(null, LABEL.focus);
+    const r = await startPlanFocus(row.item);
+    if (r.ok) say(row.item.task_id ? `Focus started on task ${row.item.task_id}. Pause or finish it in Now.` : 'Focus started. Pause or finish it in Now.');
+    else say(r.error, { error: true });
+  }), [once, say]);
+
+  /** Today: Move to This week / Backlog, the same `moveItem` call Plan's board makes (it goes to the end of that column). One click line with the button's name. */
+  const moveItem = useCallback((row: PlanRow, to: ListItemColumn) => once(`moveitem${row.item.id}`, null, async () => {
+    await logClick(row.card?.id ?? null, moveLabel(to));
+    const lists = useListsStore.getState();
+    const order = lists.items.filter(i => i.column === to && !i.archived && !i.completed).length;
+    await lists.moveItem(row.item.id, to, order);
+    say(`Moved to ${to === 'backlog' ? 'Backlog' : to === 'today' ? 'Today' : 'This week'}.`);
+  }), [once, say]);
+
+  /** Later and Overview, Drop on a card that was put off: the card is Not for me (`dismiss`) and its plan item leaves the plan (archived, never deleted); Undo brings both back. */
+  const dropCard = useCallback((card: AgendaCard, itemId: string | null) => once(`act${card.id}`, card.id, async () => {
+    await logClick(card.id, LABEL.drop);
+    const err = problem(await agendaPost<Reply>('/api/act', { id: card.id, action: 'dismiss' }), 'That did not work.');
+    if (err) { say(err, { error: true }); return; }
+    dropped.current.set(card.id, itemId);
+    if (itemId) await useListsStore.getState().updateItem(itemId, { archived: 1 });
+    say(itemId ? 'Dropped. The card and its plan item are gone.' : 'Dropped. The card is gone.', { undoId: card.id });
+    await reload();
+  }), [once, say]);
+
+  /** Today: Done, the same `updateItem` call as Plan's tick. */
+  const doneItem = useCallback((row: PlanRow) => once(`doneitem${row.item.id}`, null, async () => {
+    await logClick(row.card?.id ?? null, LABEL.done);
+    await useListsStore.getState().updateItem(row.item.id, { completed: 1 });
+    say('Done. It is off the list for today.');
+  }), [once, say]);
 
   /** The idea line: true = saved. */
   const addIdea = useCallback(async (text: string, to: 'now' | 'backlog'): Promise<boolean> => {
@@ -280,7 +353,8 @@ export function useDeskActions(onUndone: (id: number) => void) {
 
   return {
     toast, launch, feedback, busyIds, mode, texts, notices, setMode, setText,
-    act, undo, openLaunch, startRun, closeLaunch, addIdea, collect, openFeedback, closeFeedback, sendFeedback,
+    laterFor, toggleLater, closeLater, later,
+    act, undo, focus, focusItem, moveItem, doneItem, dropCard, openLaunch, startRun, closeLaunch, addIdea, collect, openFeedback, closeFeedback, sendFeedback,
     approve, saveDraft, cancelEdit, reply, openChat, copy, timeOf, setTime, logTime,
   };
 }

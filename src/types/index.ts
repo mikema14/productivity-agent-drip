@@ -348,6 +348,8 @@ export interface TimerAPI {
 }
 
 export interface LogAPI {
+  /** Rows Review would list under "To log", on local dates from..to, both included (read only; the sidebar's "N to log"). */
+  getUnloggedCount: (from: string, to: string) => Promise<number>;
   getSessions: (date: string) => Promise<PomodoroSession[]>;
   getSessionsInRange?: (startDate: string, endDate: string) => Promise<PomodoroSession[]>;
   updateSession: (id: string, updates: Partial<PomodoroSession>) => Promise<void>;
@@ -515,10 +517,6 @@ export interface DashboardAPI {
   setTaskGoalId: (taskId: string, goalId: string | null) => Promise<void>;
 }
 
-export interface AIAPI {
-  callOpenRouter: (apiKey: string, model: string, systemPrompt: string, userMessage: string) => Promise<{ success: boolean; text?: string; error?: string }>;
-}
-
 /** Agenda (Drip v2, R38): the local page server Drip starts and stops. */
 export interface AgendaStatus {
   state: 'off' | 'starting' | 'ready' | 'failed';
@@ -546,7 +544,6 @@ declare global {
     timerAPI: TimerAPI;
     logAPI: LogAPI;
     dashboardAPI: DashboardAPI;
-    aiAPI: AIAPI;
     listsAPI: ListsAPI;
     overlayAPI: OverlayAPI;
   }
@@ -611,13 +608,4 @@ export interface ListsAPI {
 // Component props
 export interface TimerProps {
   // No props - uses store
-}
-
-export interface TimerControlsProps {
-  status: TimerStatus;
-  onStart: () => void;
-  onPause: () => void;
-  onResume: () => void;
-  onSkip: () => void;
-  onCancel: () => void;
 }

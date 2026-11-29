@@ -1,11 +1,12 @@
 /**
+ * `lists` and `all-lists` are the ids of Plan's board; no screen has them any more (App sends them to the Agenda's Overview).
  * View ids are unchanged from the sidebar era so nothing persisted or
- * deep-linked breaks; the rail only relabels and regroups them.
+ * deep-linked breaks; the sidebar only relabels and regroups them.
  */
-export type ViewId = 'agenda' | 'timer' | 'daily-log' | 'progress' | 'settings' | 'lists' | 'all-lists';
+export type ViewId = 'agenda' | 'timer' | 'daily-log' | 'settings' | 'lists' | 'all-lists';
 
-export interface RailItem {
-  id: 'agenda' | 'timer' | 'plan' | 'review' | 'insights';
+export interface NavItem {
+  id: 'timer' | 'review' | 'settings';
   label: string;
   /** The view a click navigates to. */
   target: ViewId;
@@ -13,15 +14,14 @@ export interface RailItem {
   matches?: ViewId[];
 }
 
-export const RAIL_ITEMS: RailItem[] = [
-  // Drip v2 (R38): what waits on Marek from Easy8 and Teams — the start of the day loop.
-  { id: 'agenda', label: 'Agenda', target: 'agenda' },
+/** Sidebar group "Time": the day loop's running and closing steps. */
+export const TIME_ITEMS: NavItem[] = [
   { id: 'timer', label: 'Now', target: 'timer' },
-  { id: 'plan', label: 'Plan', target: 'all-lists', matches: ['all-lists', 'lists'] },
   { id: 'review', label: 'Review', target: 'daily-log' },
-  { id: 'insights', label: 'Insights', target: 'progress' },
 ];
 
-export function isRailItemActive(item: RailItem, view: ViewId): boolean {
+export const SETTINGS_ITEM: NavItem = { id: 'settings', label: 'Settings', target: 'settings' };
+
+export function isNavItemActive(item: NavItem, view: ViewId): boolean {
   return (item.matches ?? [item.target]).includes(view);
 }

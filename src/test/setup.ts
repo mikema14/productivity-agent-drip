@@ -29,6 +29,7 @@ function installBridgeStubs() {
     acceptCalendarProposal: vi.fn(async () => undefined),
     dismissCalendarProposal: vi.fn(async () => undefined),
     getTemplates: vi.fn(async () => []),
+    getUnloggedCount: vi.fn(async () => 0),
     cacheTask: vi.fn(async () => undefined),
   } as unknown as Window['logAPI'];
 

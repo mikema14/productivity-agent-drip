@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
-type Variant = 'amber' | 'light' | 'outline' | 'ghost' | 'danger' | 'text' | 'text-danger';
+type Variant = 'accent' | 'amber' | 'light' | 'outline' | 'ghost' | 'danger' | 'text' | 'text-danger';
 type Size = 'md' | 'sm';
 
 interface Props extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
@@ -12,29 +12,32 @@ interface Props extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'
 }
 
 const VARIANT: Record<Variant, string> = {
-  amber: 'bg-focus text-drip-bg shadow-key-amber hover:brightness-110 disabled:shadow-none',
-  // Solid light keycap: the primary key of the calm running state (PAUSE / RESUME).
-  light: 'bg-txt-primary text-drip-bg shadow-key-light hover:brightness-95 disabled:shadow-none',
-  outline: 'bg-transparent text-txt-primary border border-txt-dim shadow-key-dark hover:bg-focus/5 hover:border-txt-muted',
-  ghost: 'bg-transparent text-txt-muted border border-drip-border hover:text-txt-primary hover:bg-focus/5',
-  danger: 'bg-transparent text-txt-muted border border-drip-border hover:text-alert hover:border-alert/40 hover:bg-alert/5',
+  // Primary key (Begin focus): the app's violet-blue accent, like the Agenda's primary buttons.
+  accent: 'bg-accent text-on hover:brightness-110',
+  // The break key (Start break): amber is kept for it, with the timer state.
+  amber: 'bg-focus text-drip-bg hover:brightness-110',
+  // Solid neutral key: the primary key of the calm running state (PAUSE / RESUME).
+  light: 'bg-txt-primary text-drip-bg hover:brightness-95',
+  outline: 'bg-transparent text-txt-primary border border-drip-border hover:bg-drip-elevated hover:border-txt-dim',
+  ghost: 'bg-transparent text-txt-muted border border-drip-border hover:text-txt-primary hover:bg-drip-elevated',
+  danger: 'bg-transparent text-txt-muted border border-drip-border hover:text-alert hover:border-alert/40 hover:bg-alert/10',
   // Quiet text keys: no border, no drop edge (+5 MIN / CANCEL in the calm running state).
   text: 'bg-transparent text-txt-secondary hover:text-txt-primary',
   'text-danger': 'bg-transparent text-txt-muted hover:text-alert',
 };
 
 const SIZE: Record<Size, string> = {
-  md: 'h-11 px-4 text-[12.5px] gap-3',
-  sm: 'h-7 px-2.5 text-[11px] gap-2',
+  md: 'h-10 px-4 text-[13px] gap-3',
+  sm: 'h-7 px-2.5 text-[12px] gap-2',
 };
 
-/** Physical-key style button: mono uppercase label with a 3px drop edge that presses in. */
+/** Agenda-style button: Inter label, rounded, flat; a key hint (`kbd`) can follow the label. */
 export default function KeyButton({ variant = 'outline', size = 'md', kbd, children, className = '', ...rest }: Props) {
   return (
     <button
       type="button"
       data-variant={variant}
-      className={`inline-flex items-center justify-center font-mono font-medium uppercase tracking-label rounded-[3px] transition-[transform,box-shadow,background-color,color] duration-100 active:translate-y-[2px] active:shadow-none disabled:opacity-40 disabled:cursor-not-allowed disabled:active:translate-y-0 ${VARIANT[variant]} ${SIZE[size]} ${className}`}
+      className={`inline-flex items-center justify-center font-display font-medium rounded-md transition-[transform,background-color,color,border-color,filter] duration-100 active:translate-y-px disabled:opacity-40 disabled:cursor-not-allowed disabled:active:translate-y-0 ${VARIANT[variant]} ${SIZE[size]} ${className}`}
       {...rest}
     >
       <span>{children}</span>

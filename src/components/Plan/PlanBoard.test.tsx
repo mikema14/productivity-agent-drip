@@ -6,6 +6,7 @@ import PlanBoard, { SHOW_DONE_KEY, SHOW_TASK_IDS_KEY } from './PlanBoard';
 import { useListsStore } from '../../stores/listsStore';
 import { useTimerStore } from '../../stores/timerStore';
 import type { ListItem, PomodoroSession, TaskList } from '../../types';
+import { getCurrentDate } from '../../utils/time';
 
 type DragHandlers = {
   onDragStart?: (e: { active: { id: string } }) => void;
@@ -96,7 +97,7 @@ describe('PlanBoard — all scope', () => {
     renderBoard();
     const regions = screen.getAllByRole('region').map(r => r.getAttribute('aria-label'));
     expect(regions).toEqual(['Today', 'This week', 'Backlog', 'Done']);
-    expect(screen.getByRole('region', { name: 'Today' })).toHaveClass('border-focus/30');
+    expect(screen.getByRole('region', { name: 'Today' })).toHaveClass('border-accent/40');
     expect(screen.getByRole('region', { name: 'Backlog' })).toHaveClass('border-drip-elevated');
     expect(screen.getByTestId('plan-grid')).toHaveClass('wide:grid-cols-4');
   });
@@ -222,18 +223,12 @@ describe('PlanBoard — all scope', () => {
     expect(screen.queryByTestId('task-detail')).toBeNull();
   });
 
-  it('subtasks badge opens the checklist; ticking a subtask writes the subtasks JSON', async () => {
-    const { user } = renderBoard();
-    await user.click(screen.getByRole('button', { name: '1/2 Subtasks' }));
-    expect(screen.getByTestId('plan-card-checklist')).toBeInTheDocument();
-    expect(screen.getByText('Sub one')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Mark subtask done: Sub one' }));
-    expect(window.listsAPI.updateListItem).toHaveBeenCalledWith('b1', {
-      subtasks: JSON.stringify([{ id: 's1', title: 'Sub one', completed: true }, { id: 's2', title: 'Sub two', completed: true }]),
-    });
-    // The optimistic store update already shows 2/2; clicking the badge again collapses the checklist
-    await user.click(screen.getByRole('button', { name: '2/2 Subtasks' }));
+  it('an item whose stored data holds subtasks shows no count and no checklist (C1; data kept)', async () => {
+    renderBoard();
+    expect(screen.getByText('Title b1')).toBeInTheDocument();
+    expect(screen.queryByText(/Subtasks/)).toBeNull();
     expect(screen.queryByTestId('plan-card-checklist')).toBeNull();
+    expect(screen.queryByText('Sub one')).toBeNull();
   });
 
   it('moves name their destination: backlog → Today / This week append; today has no Move to Today; none on done cards', async () => {
@@ -264,7 +259,7 @@ describe('PlanBoard — all scope', () => {
     const { user } = renderBoard();
     await user.click(within(card('Title t1')).getByTitle('Move to list'));
     const menu = screen.getByRole('menu');
-    expect(within(menu).getByRole('menuitem', { name: 'Ops' })).toHaveClass('text-focus');
+    expect(within(menu).getByRole('menuitem', { name: 'Ops' })).toHaveClass('text-accent-tx');
     await user.click(within(menu).getByRole('menuitem', { name: 'Bound' }));
     expect(window.listsAPI.updateListItem).toHaveBeenCalledWith('t1', { list_id: 'l2' });
     expect(screen.queryByRole('menu')).toBeNull();
@@ -444,7 +439,7 @@ describe('PlanBoard — list scope', () => {
   it('per-column progress bar width = done / total', () => {
     renderList('l1');
     const bar = section('Today').getByTestId('column-progress');
-    expect(bar).toHaveStyle({ width: '33.33333333333333%', backgroundColor: '#ff0000' });
+    expect(bar).toHaveStyle({ width: '33.33333333333333%', '--lc-light': '#ff0000' });
     expect(section('This week').queryByTestId('column-progress')).toBeNull();
   });
 
@@ -519,9 +514,9 @@ describe('PlanBoard — list scope', () => {
 });
 
 describe('PlanBoard — Today extras', () => {
-  const today = new Date().toISOString().split('T')[0];
+  const today = getCurrentDate();
   const session = (i: number, minutes: number, source: 'pomodoro' | 'break' = 'pomodoro'): PomodoroSession => ({
-    id: `s${i}`, start_at: `${today}T09:00:00.000Z`, end_at: null, duration_minutes: minutes, task_id: '689742', source,
+    id: `s${i}`, start_at: new Date(`${today}T09:00:00`).toISOString(), end_at: null, duration_minutes: minutes, task_id: '689742', source,
     comment: null, logged: 0, log_sent_at: null, server_entry_id: null,
   } as PomodoroSession);
 

@@ -11,6 +11,12 @@ Drip:  DRIP_AGENDA_FIXTURE=1 npm run dev  -> Drip does not start the real Agenda
 Every POST adds exactly one line to posts.log (next to this file, or $DRIP_FIXTURE_POSTS_LOG), also a refused
 one: `<UTC time>\t<path>\t<body as compact JSON>`. Reads (GET) write nothing. The server refuses to start on the
 real port 8766.
+
+C2: POST /api/link {id, kind, ref} is answered like the real one (answers `added` once per card, kind and ref; nothing stored
+beyond this process) and every card carries `focus_minutes_today` / `focus_sessions_today` (0 unless made up).
+C0 (phase "Whole Drip", additive only): /api/now also carries one card with focus today (`focus_minutes_today`, in `cards`)
+and `later` = two deferred cards (state snoozed, empty `snooze_until`) each linked to a plan item (`plan`) and (C10) one card that sleeps until a day (`snooze_until`, no plan); GET /api/history
+answers for one populated week (the week before the current one) with 5 closed cards, any other week with zeros.
 """
 import hashlib
 import json
@@ -21,6 +27,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 HERE = Path(__file__).resolve().parent
 HOST = "127.0.0.1"
@@ -28,12 +35,13 @@ PORT = int(os.environ.get("DRIP_AGENDA_FIXTURE_PORT", "8799"))
 REAL_PORT = 8766
 DATA_FILE = Path(os.environ.get("DRIP_FIXTURE_DATA", HERE / "fixtures" / "fixture_agenda.json"))
 POSTS_LOG = Path(os.environ.get("DRIP_FIXTURE_POSTS_LOG", HERE / "posts.log"))
-ACT_ACTIONS = ("dismiss", "snooze", "retry", "notime", "done", "promote", "seen", "restore")
+ACT_ACTIONS = ("dismiss", "snooze", "retry", "notime", "done", "promote", "seen", "restore", "later", "unlater")
+PLAN_COLUMNS = ("today", "this_week", "backlog")
 log_lock = threading.Lock()
 # Stateful answers (M3): act/start change what /api/now returns until the server restarts, so Undo can be tried.
 # card id -> new state ("dismissed" / "snoozed" hide the card, "running" shows it under Running).
 OVERRIDES = {}
-OVERRIDE_FOR = {"dismiss": "dismissed", "seen": "dismissed", "snooze": "snoozed"}
+OVERRIDE_FOR = {"dismiss": "dismissed", "seen": "dismissed", "snooze": "snoozed", "later": "snoozed"}
 # M4: Edit and Save (/api/draft) changes the draft text until the server restarts; the hash follows the text.
 DRAFT_EDITS = {}
 # M6: "To card" (/api/act promote) moves an info item into the cards as a new card, until restart.
@@ -43,6 +51,9 @@ SHOW_ERRORS = os.environ.get("DRIP_FIXTURE_ERRORS") == "1"
 # M5: /api/time moves a card from "Log time" to "Logged" (id -> minutes, task, time); notime just removes it. Until restart.
 TIMED = {}
 NO_TIME = set()
+# C2: /api/link answers `added` only the first time for one (card, kind, ref), like agenda_links' UNIQUE.
+LINKS = set()
+LINK_KINDS = ("plan_item", "focus_session", "time_entry")
 NOT_FOR_EASY8 = re.compile(r"\[\?|smaž před odesláním|pro marka|delete before sending|\bTODO\b|\bTBD\b", re.I)
 MAIL_RULE = ("Easy8's company rule needs a human confirmation for the Outlook draft tool (outlook_create_reply_draft). "
              "Confirm it in the Claude app, then approve again.")
@@ -52,6 +63,47 @@ FIXED_RULES = (
     "You may write files in the project folder only. Send nothing to people or outside on your own; prepare it as a "
     "draft for Approve on the card, or ask Marek.\n"
     "When you have the result, report the state to the Drip Agenda page with exactly one command and stop."
+)
+
+
+def _extra(**kw):
+    """A made-up card in the real card shape (all keys the desk reads), for the C0 additions."""
+    base = {"source": "easy8", "who": None, "snippet": None, "url": None, "folder": "/fixture/Work/Consulting/Clients/Acme Corp",
+            "folder_label": "Acme Corp", "client": False, "urgency": 0, "trigger": None, "suggested_step": None, "alt_step": None,
+            "state": "new", "session_id": None, "task_id": None, "reason": None, "draft": None, "mail_id": None, "out_link": None,
+            "step_source": "rules", "facts": None, "last_time": None}
+    base.update(kw)
+    return base
+
+
+# C0: one card with focus today (Focus from card, C2). Task 704221 is the test task of the phase plan.
+FOCUS_CARD = _extra(id=9016, title="Fixture: Acme export fails on large files (focus today)", task_id=704221,
+                    created_ago_min=50, focus_minutes_today=25, focus_sessions_today=1)
+# C0: two deferred cards, each linked to a plan item (Later, C3/C10): one with a task, one without (plan item has the card title).
+LATER_CARDS = [
+    _extra(id=9050, title="Fixture: Acme asks for a pricing update", task_id=990010, client=True, created_ago_min=2880,
+           state="snoozed", snooze_until="", plan={"item_id": "fixture-li-1", "column": "this_week", "title": "Acme pricing update", "task_id": 990010}),
+    _extra(id=9051, title="Fixture: Petr wants a short demo of the new workflow", source="teams", folder=None, folder_label=None,
+           created_ago_min=4320, state="snoozed", snooze_until="",
+           plan={"item_id": "fixture-li-2", "column": "backlog", "title": "Fixture: Petr wants a short demo of the new workflow", "task_id": None}),
+]
+# C10: one card that sleeps until a day (Snooze), no plan item; `snooze_until` is set when the payload is made (two days on).
+SLEEPING_CARD = _extra(id=9052, title="Fixture: Check the Acme invoice export next week", task_id=990005, created_ago_min=1440, state="snoozed", snooze_until="")
+# C0: one populated week for GET /api/history; closed cards (state done / approved / answered / dismissed) with outcome and minutes.
+HISTORY_DAY_SPLIT = ((60, 35, 0), (70, 30, 20), (80, 60, 10), (40, 20, 0), (80, 30, 30), (0, 0, 0), (0, 0, 0))  # Mon..Sun: focus, manual, meetings
+HISTORY_DAY_MINUTES = tuple(sum(d) for d in HISTORY_DAY_SPLIT)  # 95 120 150 60 140 0 0
+HISTORY_SOURCE_MINUTES = {"focus": 330, "manual": 175, "meetings": 60}  # same total as the days
+HISTORY_CLOSED = (
+    {"id": 9101, "title": "Fixture: Acme export fails on large files", "source": "easy8", "task_id": 990001, "state": "approved",
+     "outcome": "Approved, posted to Easy8", "minutes": 32, "day": 1, "waited": True},
+    {"id": 9102, "title": "Fixture: Check the Acme webhook retries", "source": "easy8", "task_id": 990002, "state": "done",
+     "outcome": "Focus, 3 sessions", "minutes": 75, "day": 2, "waited": True},
+    {"id": 9103, "title": "Fixture: Which environment should the fix go to?", "source": "easy8", "task_id": 990004, "state": "answered",
+     "outcome": "Answered in the session", "minutes": 0, "day": 2},
+    {"id": 9104, "title": "Fixture: Message from Tomas", "source": "teams", "task_id": None, "state": "dismissed",
+     "outcome": "Not for me", "minutes": 0, "day": 3},
+    {"id": 9105, "title": "Fixture idea: weekly summary of open client tasks", "source": "idea", "task_id": None, "state": "done",
+     "outcome": "Done, no time logged", "minutes": 0, "day": 4},
 )
 
 
@@ -72,6 +124,8 @@ def fresh_card(c, now):
     c = json.loads(json.dumps(c))
     c["created_at"] = iso(now - timedelta(minutes=c.pop("created_ago_min", 0)))
     c.setdefault("state_since", c["created_at"])
+    c.setdefault("focus_minutes_today", 0)
+    c.setdefault("focus_sessions_today", 0)
     d = c.get("draft")
     if d and c["id"] in DRAFT_EDITS:
         d["text"] = DRAFT_EDITS[c["id"]]["text"]
@@ -83,10 +137,43 @@ def fresh_card(c, now):
     return c
 
 
+def history_payload(week):
+    """GET /api/history?week=YYYY-MM-DD (a Monday). Reads only. The populated week is the one before the current week."""
+    today = utcnow().date()
+    this_monday = today - timedelta(days=today.weekday())
+    full = this_monday - timedelta(days=7)
+    monday = full if week is None else week
+    start = datetime(monday.year, monday.month, monday.day, tzinfo=timezone.utc)
+    days = [{"date": (monday + timedelta(days=i)).isoformat(), "minutes": 0, "focus": 0, "manual": 0, "meetings": 0} for i in range(7)]
+    out = {"ok": True, "week": monday.isoformat(), "prev": (monday - timedelta(days=7)).isoformat(),
+           "next": (monday + timedelta(days=7)).isoformat() if monday < this_monday else None,
+           "totals": {"logged_minutes": 0, "cards_closed": 0, "steps_run_unchanged": {"good": 0, "total": 0}, "waited_over_day": 0},
+           "days": days, "sources": {"focus": 0, "manual": 0, "meetings": 0}, "closed": []}
+    if monday != full:
+        return out
+    for d, (f, a, m) in zip(days, HISTORY_DAY_SPLIT):
+        d.update(minutes=f + a + m, focus=f, manual=a, meetings=m)
+    out["sources"] = dict(HISTORY_SOURCE_MINUTES)
+    out["closed"] = [{"id": c["id"], "title": c["title"], "source": c["source"], "task_id": c["task_id"], "state": c["state"],
+                      "outcome": c["outcome"], "minutes": c["minutes"], "waited": c.get("waited", False),
+                      "closed_at": iso(start + timedelta(days=c["day"], hours=14))} for c in HISTORY_CLOSED]
+    out["totals"] = {"logged_minutes": sum(HISTORY_DAY_MINUTES), "cards_closed": len(HISTORY_CLOSED),
+                     "steps_run_unchanged": {"good": 6, "total": 8}, "waited_over_day": sum(1 for c in HISTORY_CLOSED if c.get("waited"))}
+    return out
+
+
 def now_payload():
     data, now = load(), utcnow()
     cards = []
     for c in data["cards"]:
+        c = fresh_card(c, now)
+        st = OVERRIDES.get(c["id"])
+        if st in ("dismissed", "snoozed"):
+            continue
+        if st:
+            c["state"] = st
+        cards.append(c)
+    for c in [FOCUS_CARD]:
         c = fresh_card(c, now)
         st = OVERRIDES.get(c["id"])
         if st in ("dismissed", "snoozed"):
@@ -110,7 +197,11 @@ def now_payload():
         r["at"] = iso(now - timedelta(minutes=r.pop("at_ago_min", 0)))
         logged.append(r)
     stamp = iso(now - timedelta(minutes=3))
-    return {"cards": cards, "info": info, "to_log": to_log, "logged": logged,
+    later = [fresh_card(c, now) for c in LATER_CARDS]
+    sleeping = fresh_card(SLEEPING_CARD, now)
+    sleeping["snooze_until"] = (now + timedelta(days=2)).date().isoformat()
+    later.append(sleeping)
+    return {"cards": cards, "info": info, "to_log": to_log, "logged": logged, "later": later,
             "counts": {"waiting": sum(c["state"] in ("new", "waiting") for c in cards), "cards": len(cards),
                        "info": len(info), "to_log": len(to_log)},
             "sources": {s: {"fetched_at": stamp} for s in ("easy8", "teams", "mail")},
@@ -126,7 +217,7 @@ def rules_payload():
 
 def find(item):
     data, now = load(), utcnow()
-    for c in data["cards"] + data["to_log"]:
+    for c in data["cards"] + data["to_log"] + [FOCUS_CARD] + LATER_CARDS:
         if c["id"] == item:
             return fresh_card(c, now)
     return None
@@ -186,6 +277,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(now_payload())
         if self.path == "/api/rules":
             return self._json(rules_payload())
+        if self.path.split("?")[0] == "/api/history":
+            raw = (parse_qs(urlparse(self.path).query).get("week") or [None])[0]
+            try:
+                week = None if raw is None else datetime.strptime(raw, "%Y-%m-%d").date()
+            except ValueError:
+                return self._json({"ok": False, "error": "week must be a date YYYY-MM-DD"}, 400)
+            if week is not None and week.weekday() != 0:
+                return self._json({"ok": False, "error": "week must be a Monday"}, 400)
+            return self._json(history_payload(week))
         self._json({"error": "not found"}, 404)
 
     def do_POST(self):
@@ -215,19 +315,34 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path == "/api/feedback":
             return self._json({"ok": True})
-        if path not in ("/api/preview", "/api/start", "/api/open", "/api/act", "/api/approve", "/api/draft", "/api/time"):
+        if path not in ("/api/preview", "/api/start", "/api/open", "/api/act", "/api/approve", "/api/draft", "/api/time", "/api/link"):
             return self._json({"error": "not found"}, 404)
         if item is None:
             return self._json({"ok": False, "error": "card id missing"}, 400)
+        if path == "/api/link":
+            kind, ref = body.get("kind"), body.get("ref")
+            if kind not in LINK_KINDS:
+                return self._json({"ok": False, "error": "unknown link kind"}, 400)
+            if isinstance(ref, int) and not isinstance(ref, bool):
+                ref = str(ref)
+            if not isinstance(ref, str) or not 1 <= len(ref.strip()) <= 80:
+                return self._json({"ok": False, "error": "link ref missing"}, 400)
+            added = (item, kind, ref.strip()) not in LINKS
+            LINKS.add((item, kind, ref.strip()))
+            return self._json({"ok": True, "item": item, "kind": kind, "ref": ref.strip(), "added": added})
         if path == "/api/preview":
             return self._json(preview_payload(item, bool(body.get("alt"))))
         if path == "/api/act" and body.get("action") not in ACT_ACTIONS:
             return self._json({"ok": False, "error": "unknown action"}, 400)
         if path == "/api/act":
             action = body["action"]
+            if action == "later" and body.get("to") not in PLAN_COLUMNS:  # C3: like the real server, a column is needed
+                return self._json({"ok": False, "error": "Later needs a column: today, this_week or backlog."}, 400)
+            if action == "unlater" and OVERRIDES.get(item) != "snoozed":
+                return self._json({"ok": False, "error": "the card was not put in the plan by Later"})
             if action in OVERRIDE_FOR:
                 OVERRIDES[item] = OVERRIDE_FOR[action]
-            elif action == "restore":
+            elif action in ("restore", "unlater"):
                 OVERRIDES.pop(item, None)
             elif action == "promote":
                 if item not in {c["id"] for c in load()["info"]}:

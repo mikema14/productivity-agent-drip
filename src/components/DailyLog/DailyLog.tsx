@@ -8,16 +8,13 @@ import LogSummaryBar from './LogSummaryBar';
 import AddEntryModal from './AddEntryModal';
 import TemplateManagerModal from './TemplateManagerModal';
 import TimelineView from './TimelineView';
-import EndDayModal from './EndDayModal';
 import ReviewHeader from './ReviewHeader';
 import CloseDayAside from './CloseDayAside';
-import { filterEntries, logSummary, shiftDate, todayString, buildEPLink, errorHint, nextWorkday, type EntryFilter } from './reviewLogic';
-import type { CalendarProposal } from '../../types';
+import { filterEntries, logSummary, shiftDate, todayString, buildEPLink, errorHint, type EntryFilter } from './reviewLogic';
 import type { LogEntry } from '../../stores/logStore';
-import { useListsStore } from '../../stores/listsStore';
 import type { ViewId } from '../Layout/views';
 import { mergeEntriesByTaskId, type MergedEntry } from '../../utils/mergeEntries';
-import { forceSyncCalendar, invalidateCalendarCache, syncCalendarProposals } from '../../services/calendar';
+import { forceSyncCalendar, invalidateCalendarCache } from '../../services/calendar';
 
 interface DailyLogProps {
   /** R18: the 401 banner's `Open Settings` navigates through the App router. */
@@ -50,12 +47,9 @@ export default function DailyLog({ onNavigate }: DailyLogProps) {
   } = useLogStore();
 
   const { isDayLocked } = useShutdownStore();
-  const listItems = useListsStore(s => s.items);
-  const lists = useListsStore(s => s.lists);
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [showTemplateModal, setShowTemplateModal] = useState(false);
-  const [showEndDayModal, setShowEndDayModal] = useState(false);
   const [isLogging, setIsLogging] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [showSuccessToast, setShowSuccessToast] = useState(false);
@@ -68,12 +62,7 @@ export default function DailyLog({ onNavigate }: DailyLogProps) {
   const [moveSingleId, setMoveSingleId] = useState<string | null>(null);
   // R18: last log error per entry id; cleared for a row on its next attempt or edit
   const [logErrors, setLogErrors] = useState<Record<string, string>>({});
-  // R3: the aside's one-liner is a draft of the modal's Reflection
-  const [reflectionDraft, setReflectionDraft] = useState('');
   const [savedReflection, setSavedReflection] = useState<string | null>(null);
-  // R4: tomorrow = next workday; null = feed unavailable
-  const [tomorrowProposals, setTomorrowProposals] = useState<CalendarProposal[] | null>(null);
-  const tomorrowDate = nextWorkday(selectedDate);
 
   // Auto-dismiss toast after 10 seconds
   useEffect(() => {
@@ -123,23 +112,6 @@ export default function DailyLog({ onNavigate }: DailyLogProps) {
     checkLockStatus();
     return () => { alive = false; };
   }, [selectedDate, isDayLocked]);
-
-  // Tomorrow's meeting load for the aside (R4)
-  useEffect(() => {
-    let alive = true;
-    async function loadTomorrow() {
-      try {
-        await syncCalendarProposals(tomorrowDate);
-        const proposals = await window.logAPI.getCalendarProposals(tomorrowDate);
-        if (alive) setTomorrowProposals(proposals);
-      } catch (error) {
-        console.error('Failed to load tomorrow\'s calendar:', error);
-        if (alive) setTomorrowProposals(null);
-      }
-    }
-    loadTomorrow();
-    return () => { alive = false; };
-  }, [tomorrowDate]);
 
   const handleDateChange = (days: number) => {
     setSelectedDate(shiftDate(selectedDate, days));
@@ -336,24 +308,6 @@ export default function DailyLog({ onNavigate }: DailyLogProps) {
     }
   };
 
-  const handleEndDay = () => {
-    setShowEndDayModal(true);
-  };
-
-  const handleEndDaySuccess = async () => {
-    setShowEndDayModal(false);
-    // Refresh the day's lock status
-    const locked = await isDayLocked(selectedDate);
-    setDayLocked(locked);
-    if (locked) {
-      const ritual = await window.dashboardAPI.getShutdownRitual(selectedDate).catch(() => null);
-      setSavedReflection(ritual?.reflection ?? null);
-      setReflectionDraft('');
-    }
-    // Show success message
-    window.timerAPI.showNotification('Day Complete', 'Your shutdown ritual has been saved!');
-  };
-
   // R24: every count over the flat day, never the merged rows
   const summary = useMemo(() => logSummary(entries), [entries]);
   const isToday = selectedDate === todayString();
@@ -395,7 +349,7 @@ export default function DailyLog({ onNavigate }: DailyLogProps) {
         <button
           type="button"
           onClick={() => setShowAddModal(true)}
-          className="h-8 px-3 rounded-[2px] font-display text-[13px] text-focus hover:bg-focus/10 transition-colors"
+          className="h-8 px-3 rounded-md font-display text-[13px] text-accent-tx hover:bg-accent/10 transition-colors"
         >
           Add your first entry
         </button>
@@ -409,7 +363,7 @@ export default function DailyLog({ onNavigate }: DailyLogProps) {
       <div data-testid="entries-empty" className="flex-1 flex flex-col items-center justify-center gap-2 py-10 text-txt-muted">
         <p className="font-display text-[14px]">{allLogged ? 'Everything is logged' : filter === 'logged' ? 'Nothing logged yet' : 'No work entries'}</p>
         {allLogged && (
-          <button type="button" onClick={() => setFilter('all')} className="h-8 px-3 rounded-[2px] font-display text-[13px] text-focus hover:bg-focus/10 transition-colors">
+          <button type="button" onClick={() => setFilter('all')} className="h-8 px-3 rounded-md font-display text-[13px] text-accent-tx hover:bg-accent/10 transition-colors">
             Show logged
           </button>
         )}
@@ -433,7 +387,7 @@ export default function DailyLog({ onNavigate }: DailyLogProps) {
 
   // Enter = Log, N = + Add entry (R32): only with no field, key or link focused and nothing open over Review
   const canLog = summary.selected.count > 0 && !isLogging && !rowsStale;
-  const anyOverlay = showAddModal || showTemplateModal || showEndDayModal || showMoveCalendar;
+  const anyOverlay = showAddModal || showTemplateModal || showMoveCalendar;
   const keyState = useRef({ canLog, anyOverlay, busy: rowsStale });
   keyState.current = { canLog, anyOverlay, busy: rowsStale };
   const handleLogSelectedRef = useRef(handleLogSelected);
@@ -482,7 +436,7 @@ export default function DailyLog({ onNavigate }: DailyLogProps) {
         {/* Logging is the main job: summary, filter, then the table takes the remaining height and scrolls its rows. */}
         <div data-testid="review-main" className="flex-1 min-w-0 min-h-0 overflow-y-auto px-5 wide:px-7 py-6 gap-4 flex flex-col">
           {authError && (
-            <div role="alert" data-testid="auth-banner" className="shrink-0 h-9 px-3 flex items-center justify-between gap-3 border border-alert/40 rounded-[2px] font-display text-[12.5px] text-alert">
+            <div role="alert" data-testid="auth-banner" className="shrink-0 h-9 px-3 flex items-center justify-between gap-3 border border-alert/40 rounded-md font-display text-[12.5px] text-alert">
               <span className="truncate">Easy8 rejected the request: {authError}</span>
               {openSettings && (
                 <button type="button" onClick={openSettings} className="shrink-0 underline hover:text-txt-primary">Open Settings</button>
@@ -523,18 +477,7 @@ export default function DailyLog({ onNavigate }: DailyLogProps) {
             {body}
           </EntriesTable>
         </div>
-        <CloseDayAside
-          date={selectedDate}
-          isToday={isToday}
-          todayItems={listItems.filter(i => i.column === 'today')}
-          lists={lists}
-          proposals={tomorrowProposals}
-          reflection={reflectionDraft}
-          onReflectionChange={setReflectionDraft}
-          locked={dayLocked}
-          savedReflection={savedReflection}
-          onEndDay={handleEndDay}
-        />
+        <CloseDayAside isToday={isToday} locked={dayLocked} savedReflection={savedReflection} />
       </div>
 
       {/* Add Entry Modal */}
@@ -542,17 +485,6 @@ export default function DailyLog({ onNavigate }: DailyLogProps) {
         <AddEntryModal
           onClose={() => setShowAddModal(false)}
           onAdd={handleAddEntry}
-        />
-      )}
-
-      {/* End Day Modal */}
-      {showEndDayModal && (
-        <EndDayModal
-          date={selectedDate}
-          onClose={() => setShowEndDayModal(false)}
-          onSuccess={handleEndDaySuccess}
-          initialReflection={reflectionDraft}
-          tomorrowDate={tomorrowDate}
         />
       )}
 
@@ -564,7 +496,7 @@ export default function DailyLog({ onNavigate }: DailyLogProps) {
 
       {/* Success Toast */}
       {showSuccessToast && (
-        <div className="fixed bottom-4 right-4 bg-drip-elevated border border-break/40 text-break px-4 py-3 rounded-[2px] shadow-glass-sm flex items-center gap-4 z-50 font-display text-[13px]">
+        <div className="fixed bottom-4 right-4 bg-drip-elevated border border-break/40 text-break px-4 py-3 rounded-lg shadow-lg flex items-center gap-4 z-50 font-display text-[13px]">
           <span>✓ {successCount} {successCount === 1 ? 'entry' : 'entries'} logged</span>
           <button
             type="button"

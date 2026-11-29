@@ -33,11 +33,11 @@ export default function LogSummaryBar({ summary, onLog, isLogging, busy = false 
     <section
       aria-label="Log summary"
       data-testid="log-summary"
-      className="shrink-0 flex flex-wrap items-center gap-x-5 wide:gap-x-8 gap-y-4 px-5 wide:px-6 py-5 border border-drip-border border-t-2 border-t-focus rounded-[2px]"
+      className="shrink-0 flex flex-wrap items-center gap-x-5 wide:gap-x-8 gap-y-4 px-5 wide:px-6 py-5 border border-drip-border border-t-2 border-t-accent rounded-lg"
     >
       <div className="flex flex-col gap-1.5" data-testid="summary-to-log">
-        <span className="now-label text-focus flex items-center gap-2">
-          <span aria-hidden className="w-1.5 h-1.5 bg-focus shadow-led" />To log
+        <span className="now-label text-accent-tx flex items-center gap-2">
+          <span aria-hidden className="w-1.5 h-1.5 bg-accent" />To log
         </span>
         <span className={NUMBER}>
           {summary.toLog.count} <span className={UNIT}>· {formatMinutesPadded(summary.toLog.minutes)}</span>
@@ -46,7 +46,7 @@ export default function LogSummaryBar({ summary, onLog, isLogging, busy = false 
       <Divider />
       <div className="flex flex-col gap-1.5" data-testid="summary-needs-task">
         <span className="now-label text-txt-muted">Needs a task</span>
-        <span className={`${NUMBER} ${summary.needsTask > 0 ? 'text-focus' : 'text-txt-muted'}`}>{summary.needsTask}</span>
+        <span className={`${NUMBER} ${summary.needsTask > 0 ? 'text-accent-tx' : 'text-txt-muted'}`}>{summary.needsTask}</span>
       </div>
       <Divider />
       <div className="flex flex-col gap-1.5" data-testid="summary-logged">
@@ -56,7 +56,7 @@ export default function LogSummaryBar({ summary, onLog, isLogging, busy = false 
         </span>
       </div>
       <KeyButton
-        variant="amber"
+        variant="accent"
         size="md"
         onClick={onLog}
         disabled={!canLog}

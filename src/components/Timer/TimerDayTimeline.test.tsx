@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import TimerDayTimeline, { DAY_BAR_SEGMENTS, DAY_TARGET_MINUTES } from './TimerDayTimeline';
@@ -28,7 +28,7 @@ const run = [
 ];
 
 describe('TimerDayTimeline', () => {
-  afterEach(() => resetTimer());
+  afterEach(() => { vi.useRealTimers(); resetTimer(); });
 
   it('keeps the 12 × 30 min / 6h day target exports', () => {
     expect(DAY_BAR_SEGMENTS).toBe(12);
@@ -43,10 +43,10 @@ describe('TimerDayTimeline', () => {
     expect(screen.queryByText('Focus / 6h')).toBeNull();
   });
 
-  it('marks now with an amber hh:mm chip in the gutter', () => {
+  it('marks now with an accent hh:mm chip in the gutter', () => {
     render(<TimerDayTimeline sessions={[]} selectedDate={new Date()} />);
     expect(screen.getByTestId('now-marker')).toHaveTextContent(/^\d{2}:\d{2}$/);
-    expect(screen.getByTestId('now-marker')).toHaveClass('bg-focus');
+    expect(screen.getByTestId('now-marker')).toHaveClass('bg-accent');
     expect(screen.queryByText(/^NOW /)).toBeNull();
   });
 
@@ -80,6 +80,10 @@ describe('TimerDayTimeline', () => {
   });
 
   it('a short row just before the running session never covers it (the live block joins the overlap pass)', () => {
+    // Fixed clock at local noon: a 5-minute-old session must not cross midnight
+    const noon = new Date(); noon.setHours(12, 0, 0, 0);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(noon);
     const start = new Date(Date.now() - 60_000);
     const before = session('short', start.getHours(), start.getMinutes(), 4);
     before.start_at = new Date(start.getTime() - 4 * 60_000).toISOString();

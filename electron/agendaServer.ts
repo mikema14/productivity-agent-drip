@@ -144,17 +144,20 @@ export function stopAgenda(): void {
 export const AGENDA_GET_PATHS: readonly string[] = ['/api/now', '/api/rules'];
 export const AGENDA_POST_PATHS: readonly string[] = [
   '/api/collect', '/api/click', '/api/idea', '/api/preview', '/api/start', '/api/open', '/api/act',
-  '/api/feedback', '/api/approve', '/api/draft', '/api/time',
+  '/api/feedback', '/api/approve', '/api/draft', '/api/time', '/api/link',
 ];
 export const AGENDA_TIMEOUT_MS = 15_000;
 export const AGENDA_LONG_TIMEOUT_MS = 120_000;
 const AGENDA_LONG_PATHS: readonly string[] = ['/api/start', '/api/approve', '/api/open'];
 const CONNECTION_ERROR = 'The Agenda server does not answer.';
 
-/** Exact match only: no query string, no other host, no other path. */
+/** History (C11): the one read that takes a query, only `week=YYYY-MM-DD`. */
+const HISTORY_PATH = /^\/api\/history(\?week=\d{4}-\d{2}-\d{2})?$/;
+
+/** Exact match only: no other query string, no other host, no other path. */
 export function isAllowedAgendaRequest(method: unknown, path: unknown): boolean {
   if (typeof path !== 'string') return false;
-  if (method === 'GET') return AGENDA_GET_PATHS.includes(path);
+  if (method === 'GET') return AGENDA_GET_PATHS.includes(path) || HISTORY_PATH.test(path);
   if (method === 'POST') return AGENDA_POST_PATHS.includes(path);
   return false;
 }

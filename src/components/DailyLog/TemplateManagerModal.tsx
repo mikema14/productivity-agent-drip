@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useEscapeClose } from '../../hooks/useEscapeClose';
 import type { LogTemplate } from '../../types';
 
 interface TemplateManagerModalProps {
@@ -11,6 +12,7 @@ export default function TemplateManagerModal({ isOpen, onClose, onTemplatesChang
   const [templates, setTemplates] = useState<LogTemplate[]>([]);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<LogTemplate | null>(null);
+  useEscapeClose(isOpen, onClose);
 
   useEffect(() => {
     if (isOpen) {
@@ -86,8 +88,8 @@ export default function TemplateManagerModal({ isOpen, onClose, onTemplatesChang
 
   return (
     <>
-      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
-        <div className="bg-drip-bg/95 backdrop-blur-2xl border border-focus/30 rounded-[2px] shadow-glass w-full max-w-2xl p-6">
+      <div className="fixed inset-0 bg-scrim/60 backdrop-blur-sm flex items-center justify-center z-50">
+        <div className="bg-drip-surface border border-drip-border rounded-lg shadow-xl w-full max-w-2xl p-6">
           <div className="flex justify-between items-center mb-4">
             <h2 className="text-xl font-display font-semibold text-txt-primary">
               Manage Templates
@@ -103,7 +105,7 @@ export default function TemplateManagerModal({ isOpen, onClose, onTemplatesChang
           <div className="mb-4">
             <button
               onClick={handleAddNew}
-              className="px-4 py-2 bg-focus text-drip-bg font-display font-medium rounded-[2px] hover:bg-focus/90"
+              className="px-4 py-2 bg-accent text-on font-display font-medium rounded-md hover:brightness-110"
             >
               + Add Template
             </button>
@@ -118,7 +120,7 @@ export default function TemplateManagerModal({ isOpen, onClose, onTemplatesChang
               templates.map((template) => (
                 <div
                   key={template.id}
-                  className="flex items-center justify-between p-3 bg-focus/5 border border-focus/20 rounded-[2px]"
+                  className="flex items-center justify-between p-3 bg-accent/5 border border-drip-border rounded-md"
                 >
                   <div className="flex-1">
                     <div className="font-medium text-txt-primary">
@@ -135,13 +137,13 @@ export default function TemplateManagerModal({ isOpen, onClose, onTemplatesChang
                   <div className="flex gap-2">
                     <button
                       onClick={() => handleEdit(template)}
-                      className="px-3 py-1 text-sm text-focus hover:bg-focus/10 rounded"
+                      className="px-3 py-1 text-sm text-accent-tx hover:bg-accent/10 rounded"
                     >
                       Edit
                     </button>
                     <button
                       onClick={() => handleDelete(template.id)}
-                      className="px-3 py-1 text-sm text-red-400 hover:bg-red-500/10 rounded"
+                      className="px-3 py-1 text-sm text-alert hover:bg-alert/10 rounded"
                     >
                       Delete
                     </button>
@@ -154,7 +156,7 @@ export default function TemplateManagerModal({ isOpen, onClose, onTemplatesChang
           <div className="mt-6">
             <button
               onClick={onClose}
-              className="w-full px-4 py-2 bg-transparent border border-focus/20 text-txt-muted rounded-[2px] hover:bg-focus/5 transition-all"
+              className="w-full px-4 py-2 bg-transparent border border-drip-border text-txt-muted rounded-md hover:bg-drip-elevated transition-all"
             >
               Close
             </button>
@@ -193,6 +195,7 @@ function EditTemplateModal({ isOpen, onClose, onSave, template }: EditTemplateMo
   const [billable, setBillable] = useState(true);
   const [comment, setComment] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  useEscapeClose(isOpen, onClose);
 
   // Update form when template changes
   useEffect(() => {
@@ -247,11 +250,11 @@ function EditTemplateModal({ isOpen, onClose, onSave, template }: EditTemplateMo
     }
   };
 
-  const inputClass = "w-full px-3 py-2 bg-transparent border border-focus/30 text-txt-primary placeholder-txt-dim rounded-[2px] focus:ring-2 focus:ring-focus/30 focus:border-focus/30";
+  const inputClass = "w-full px-3 py-2 bg-transparent border border-drip-border text-txt-primary placeholder-txt-dim rounded-md focus:ring-2 focus:ring-accent/30 focus:border-accent/50";
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[60]">
-      <div className="bg-drip-bg/95 backdrop-blur-2xl border border-focus/30 rounded-[2px] shadow-glass w-full max-w-md p-6">
+    <div className="fixed inset-0 bg-scrim/60 backdrop-blur-sm flex items-center justify-center z-[60]">
+      <div className="bg-drip-surface border border-drip-border rounded-lg shadow-xl w-full max-w-md p-6">
         <h2 className="text-xl font-display font-semibold mb-4 text-txt-primary">
           {template ? 'Edit Template' : 'Add Quick Log Template'}
         </h2>
@@ -319,7 +322,7 @@ function EditTemplateModal({ isOpen, onClose, onSave, template }: EditTemplateMo
                 id="billable"
                 checked={billable}
                 onChange={(e) => setBillable(e.target.checked)}
-                className="w-4 h-4 accent-focus"
+                className="w-4 h-4 accent-accent"
               />
               <label htmlFor="billable" className="ml-2 text-sm font-medium text-txt-secondary">
                 Billable
@@ -332,14 +335,14 @@ function EditTemplateModal({ isOpen, onClose, onSave, template }: EditTemplateMo
               type="button"
               onClick={onClose}
               disabled={isSaving}
-              className="flex-1 px-4 py-2 bg-transparent border border-focus/20 text-txt-muted rounded-[2px] hover:bg-focus/5 transition-all disabled:opacity-50"
+              className="flex-1 px-4 py-2 bg-transparent border border-drip-border text-txt-muted rounded-md hover:bg-drip-elevated transition-all disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSaving}
-              className="flex-1 px-4 py-2 bg-focus text-drip-bg font-display font-medium rounded-[2px] disabled:opacity-50 hover:bg-focus/90"
+              className="flex-1 px-4 py-2 bg-accent text-on font-display font-medium rounded-md disabled:opacity-50 hover:brightness-110"
             >
               {isSaving ? 'Saving...' : template ? 'Update Template' : 'Save Template'}
             </button>

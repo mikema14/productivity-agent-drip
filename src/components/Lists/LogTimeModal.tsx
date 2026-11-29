@@ -53,7 +53,7 @@ export default function LogTimeModal({ taskTitle, taskId, billable, onClose, onS
   // which would otherwise crop this dialog to the kanban column.
   return createPortal(
     <div
-      className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50"
+      className="fixed inset-0 bg-scrim/60 backdrop-blur-sm flex items-center justify-center z-50"
       onClick={onClose}
       // Synthetic events still bubble through the React tree from a portal, so the
       // draggable card's dnd-kit listeners would otherwise still see these.
@@ -61,19 +61,19 @@ export default function LogTimeModal({ taskTitle, taskId, billable, onClose, onS
       onKeyDown={e => { if (e.key === 'Escape') onClose(); }}
     >
       <div
-        className="bg-drip-bg/95 backdrop-blur-2xl border border-focus/30 rounded-2xl shadow-glass w-full max-w-md mx-4 animate-scale-in"
+        className="bg-drip-surface border border-drip-border rounded-lg shadow-xl w-full max-w-md mx-4 animate-scale-in"
         onClick={e => e.stopPropagation()}
       >
-        <div className="px-6 py-4 border-b border-focus/20">
+        <div className="px-6 py-4 border-b border-drip-border">
           <h2 className="text-base font-display font-semibold text-txt-primary">Log Time</h2>
           <div className="mt-1 flex items-center gap-2 text-xs">
             <span className="text-txt-secondary truncate">{taskTitle}</span>
             {taskId ? (
-              <span data-task-id={taskId} className="font-mono text-focus shrink-0">{taskId}</span>
+              <span data-task-id={taskId} className="font-mono text-accent-tx shrink-0">{taskId}</span>
             ) : (
               <span className="text-txt-dim shrink-0">no task ID</span>
             )}
-            <span className="px-2 py-0.5 rounded-full bg-focus/5 border border-focus/20 text-txt-muted shrink-0">
+            <span className="px-2 py-0.5 rounded-full bg-accent/5 border border-drip-border text-txt-muted shrink-0">
               {billable ? 'Billable' : 'Non-billable'}
             </span>
           </div>
@@ -81,7 +81,7 @@ export default function LogTimeModal({ taskTitle, taskId, billable, onClose, onS
 
         <div className="px-6 py-4 space-y-4">
           {error && (
-            <div className="px-4 py-3 text-sm bg-red-500/10 border border-red-500/20 text-red-400 rounded-xl">
+            <div className="px-4 py-3 text-sm bg-alert/10 border border-alert/20 text-alert rounded-md">
               {error}
             </div>
           )}
@@ -98,7 +98,7 @@ export default function LogTimeModal({ taskTitle, taskId, billable, onClose, onS
               step="1"
               autoFocus
               disabled={isBusy}
-              className="w-full px-3 py-2 bg-transparent border border-focus/30 text-txt-primary rounded-xl focus:outline-none focus:ring-2 focus:ring-focus/30 transition-all"
+              className="w-full px-3 py-2 bg-transparent border border-drip-border text-txt-primary rounded-md focus:outline-none focus:ring-2 focus:ring-accent/30 transition-all"
             />
             <div className="mt-2 flex gap-2">
               {DURATION_PRESETS.map(mins => (
@@ -107,7 +107,7 @@ export default function LogTimeModal({ taskTitle, taskId, billable, onClose, onS
                   type="button"
                   onClick={() => setDurationMinutes(mins)}
                   disabled={isBusy}
-                  className="px-3 py-1 text-sm bg-transparent border border-focus/20 text-txt-secondary hover:bg-focus/5 rounded-xl transition-colors disabled:opacity-40"
+                  className="px-3 py-1 text-sm bg-transparent border border-drip-border text-txt-secondary hover:bg-drip-elevated rounded-md transition-colors disabled:opacity-40"
                 >
                   {mins >= 60 ? `${mins / 60}h` : `${mins}m`}
                 </button>
@@ -122,7 +122,7 @@ export default function LogTimeModal({ taskTitle, taskId, billable, onClose, onS
               value={date}
               onChange={e => setDate(e.target.value)}
               disabled={isBusy}
-              className="w-full px-3 py-2 bg-transparent border border-focus/30 text-txt-primary rounded-xl focus:outline-none focus:ring-2 focus:ring-focus/30 transition-all"
+              className="w-full px-3 py-2 bg-transparent border border-drip-border text-txt-primary rounded-md focus:outline-none focus:ring-2 focus:ring-accent/30 transition-all"
             />
             <div className="mt-2 flex gap-2">
               {[{ label: 'Today', value: today }, { label: 'Yesterday', value: yesterday }].map(opt => (
@@ -131,10 +131,10 @@ export default function LogTimeModal({ taskTitle, taskId, billable, onClose, onS
                   type="button"
                   onClick={() => setDate(opt.value)}
                   disabled={isBusy}
-                  className={`px-3 py-1 text-sm rounded-xl border transition-colors disabled:opacity-40 ${
+                  className={`px-3 py-1 text-sm rounded-md border transition-colors disabled:opacity-40 ${
                     date === opt.value
-                      ? 'bg-focus/15 border-focus/30 text-focus'
-                      : 'bg-transparent border-focus/20 text-txt-secondary hover:bg-focus/5'
+                      ? 'bg-accent/10 border-drip-border text-accent-tx'
+                      : 'bg-transparent border-drip-border text-txt-secondary hover:bg-drip-elevated'
                   }`}
                 >
                   {opt.label}
@@ -153,17 +153,17 @@ export default function LogTimeModal({ taskTitle, taskId, billable, onClose, onS
               placeholder={taskTitle}
               rows={3}
               disabled={isBusy}
-              className="w-full px-3 py-2 bg-transparent border border-focus/30 text-txt-primary placeholder-txt-dim rounded-xl focus:outline-none focus:ring-2 focus:ring-focus/30 transition-all"
+              className="w-full px-3 py-2 bg-transparent border border-drip-border text-txt-primary placeholder-txt-dim rounded-md focus:outline-none focus:ring-2 focus:ring-accent/30 transition-all"
             />
           </div>
         </div>
 
-        <div className="px-6 py-4 border-t border-focus/20 flex gap-2 justify-end">
+        <div className="px-6 py-4 border-t border-drip-border flex gap-2 justify-end">
           <button
             type="button"
             onClick={onClose}
             disabled={isBusy}
-            className="px-4 py-2 text-sm bg-transparent border border-focus/20 text-txt-secondary rounded-xl hover:bg-focus/5 transition-all disabled:opacity-40"
+            className="px-4 py-2 text-sm bg-transparent border border-drip-border text-txt-secondary rounded-md hover:bg-drip-elevated transition-all disabled:opacity-40"
           >
             Cancel
           </button>
@@ -172,7 +172,7 @@ export default function LogTimeModal({ taskTitle, taskId, billable, onClose, onS
             onClick={() => handleSubmit('local')}
             disabled={isBusy}
             title="Save to today's log without sending it to Easy Project"
-            className="px-4 py-2 text-sm bg-transparent border border-focus/20 text-txt-secondary rounded-xl hover:bg-focus/5 transition-all disabled:opacity-40"
+            className="px-4 py-2 text-sm bg-transparent border border-drip-border text-txt-secondary rounded-md hover:bg-drip-elevated transition-all disabled:opacity-40"
           >
             {submitting === 'local' ? 'Saving…' : 'Add to Log'}
           </button>
@@ -181,7 +181,7 @@ export default function LogTimeModal({ taskTitle, taskId, billable, onClose, onS
             onClick={() => handleSubmit('now')}
             disabled={isBusy || !taskId}
             title={taskId ? 'Post this time entry to Easy Project now' : 'Add a Task ID to log to Easy Project'}
-            className="px-4 py-2 text-sm font-medium bg-focus text-drip-bg rounded-xl hover:bg-focus/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-4 py-2 text-sm font-medium bg-accent text-on rounded-md hover:brightness-110 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {submitting === 'now' ? 'Logging…' : 'Log Now'}
           </button>

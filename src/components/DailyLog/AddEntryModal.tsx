@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useEscapeClose } from '../../hooks/useEscapeClose';
 import TaskIdInput from '../shared/TaskIdInput';
 import BillableToggle from '../shared/BillableToggle';
 import type { LogTemplate } from '../../types';
@@ -31,6 +32,7 @@ export default function AddEntryModal({ onClose, onAdd }: AddEntryModalProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [templates, setTemplates] = useState<LogTemplate[]>([]);
+  useEscapeClose(true, onClose);
 
   // Fetch templates on mount
   useEffect(() => {
@@ -92,15 +94,15 @@ export default function AddEntryModal({ onClose, onAdd }: AddEntryModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
-      <div className="bg-drip-bg/95 backdrop-blur-2xl border border-focus/30 rounded-[2px] shadow-glass w-full max-w-lg mx-4 max-h-[calc(100vh-2rem)] overflow-y-auto">
-        <div className="px-6 py-4 border-b border-focus/20">
+    <div className="fixed inset-0 bg-scrim/60 backdrop-blur-sm flex items-center justify-center z-50">
+      <div className="bg-drip-surface border border-drip-border rounded-lg shadow-xl w-full max-w-lg mx-4 max-h-[calc(100vh-2rem)] overflow-y-auto">
+        <div className="px-6 py-4 border-b border-drip-border">
           <h2 className="text-xl font-display font-semibold text-txt-primary">Add Manual Entry</h2>
         </div>
 
         <form onSubmit={handleSubmit} className="px-6 py-4 space-y-4">
           {error && (
-            <div className="px-4 py-3 bg-alert/10 border border-alert/20 text-alert rounded-[2px]">
+            <div className="px-4 py-3 bg-alert/10 border border-alert/20 text-alert rounded-md">
               {error}
             </div>
           )}
@@ -117,7 +119,7 @@ export default function AddEntryModal({ onClose, onAdd }: AddEntryModalProps) {
                     key={template.id}
                     type="button"
                     onClick={() => applyTemplate(template)}
-                    className="px-3 py-1.5 text-sm bg-focus/10 text-focus border border-focus/20 rounded-[2px] hover:bg-focus/20 transition-colors"
+                    className="px-3 py-1.5 text-sm bg-accent/10 text-accent-tx border border-drip-border rounded-md hover:bg-accent/20 transition-colors"
                   >
                     {template.name}
                   </button>
@@ -128,14 +130,14 @@ export default function AddEntryModal({ onClose, onAdd }: AddEntryModalProps) {
 
           <div>
             <label className="block text-sm font-medium text-txt-secondary mb-1">
-              Title <span className="text-red-400">*</span>
+              Title <span className="text-alert">*</span>
             </label>
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="What did you work on?"
-              className="w-full px-3 py-2 bg-transparent border border-focus/30 text-txt-primary placeholder-txt-dim rounded-[2px] focus:outline-none focus:ring-2 focus:ring-focus/30 focus:border-focus/30 transition-all"
+              className="w-full px-3 py-2 bg-transparent border border-drip-border text-txt-primary placeholder-txt-dim rounded-md focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/50 transition-all"
               disabled={isSubmitting}
               autoFocus
             />
@@ -159,7 +161,7 @@ export default function AddEntryModal({ onClose, onAdd }: AddEntryModalProps) {
                 type="time"
                 value={startTime}
                 onChange={(e) => setStartTime(e.target.value)}
-                className="w-full px-3 py-2 bg-transparent border border-focus/30 text-txt-primary rounded-[2px] focus:outline-none focus:ring-2 focus:ring-focus/30 focus:border-focus/30 transition-all"
+                className="w-full px-3 py-2 bg-transparent border border-drip-border text-txt-primary rounded-md focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/50 transition-all"
                 disabled={isSubmitting}
               />
             ) : (
@@ -170,7 +172,7 @@ export default function AddEntryModal({ onClose, onAdd }: AddEntryModalProps) {
                   const now = new Date();
                   setStartTime(`${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`);
                 }}
-                className="w-full px-3 py-2 bg-transparent border border-focus/30 border-dashed text-txt-muted rounded-[2px] hover:bg-focus/5 transition-colors text-sm text-left"
+                className="w-full px-3 py-2 bg-transparent border border-drip-border border-dashed text-txt-muted rounded-md hover:bg-drip-elevated transition-colors text-sm text-left"
               >
                 No start time (unscheduled) — click to set
               </button>
@@ -179,7 +181,7 @@ export default function AddEntryModal({ onClose, onAdd }: AddEntryModalProps) {
 
           <div>
             <label className="block text-sm font-medium text-txt-secondary mb-1">
-              Duration (minutes) <span className="text-red-400">*</span>
+              Duration (minutes) <span className="text-alert">*</span>
             </label>
             <input
               type="number"
@@ -187,7 +189,7 @@ export default function AddEntryModal({ onClose, onAdd }: AddEntryModalProps) {
               onChange={(e) => setDurationMinutes(parseInt(e.target.value) || 0)}
               min="1"
               step="1"
-              className="w-full px-3 py-2 bg-transparent border border-focus/30 text-txt-primary rounded-[2px] focus:outline-none focus:ring-2 focus:ring-focus/30 focus:border-focus/30 transition-all"
+              className="w-full px-3 py-2 bg-transparent border border-drip-border text-txt-primary rounded-md focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/50 transition-all"
               disabled={isSubmitting}
             />
             <div className="mt-2 flex gap-2">
@@ -196,7 +198,7 @@ export default function AddEntryModal({ onClose, onAdd }: AddEntryModalProps) {
                   key={mins}
                   type="button"
                   onClick={() => setDurationMinutes(mins)}
-                  className="px-3 py-1 text-sm bg-transparent border border-focus/20 text-txt-secondary hover:bg-focus/5 rounded-[2px] transition-colors"
+                  className="px-3 py-1 text-sm bg-transparent border border-drip-border text-txt-secondary hover:bg-drip-elevated rounded-md transition-colors"
                   disabled={isSubmitting}
                 >
                   {mins >= 60 ? `${mins / 60}h` : `${mins}m`}
@@ -226,7 +228,7 @@ export default function AddEntryModal({ onClose, onAdd }: AddEntryModalProps) {
               onChange={(e) => setComment(e.target.value)}
               placeholder="Additional details..."
               rows={3}
-              className="w-full px-3 py-2 bg-transparent border border-focus/30 text-txt-primary placeholder-txt-dim rounded-[2px] focus:outline-none focus:ring-2 focus:ring-focus/30 focus:border-focus/30 transition-all"
+              className="w-full px-3 py-2 bg-transparent border border-drip-border text-txt-primary placeholder-txt-dim rounded-md focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/50 transition-all"
               disabled={isSubmitting}
             />
           </div>
@@ -237,11 +239,11 @@ export default function AddEntryModal({ onClose, onAdd }: AddEntryModalProps) {
           </div>
         </form>
 
-        <div className="px-6 py-4 border-t border-focus/20 flex gap-3 justify-end">
+        <div className="px-6 py-4 border-t border-drip-border flex gap-3 justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 bg-transparent border border-focus/20 text-txt-secondary rounded-[2px] hover:bg-focus/5 transition-all"
+            className="px-4 py-2 bg-transparent border border-drip-border text-txt-secondary rounded-md hover:bg-drip-elevated transition-all"
             disabled={isSubmitting}
           >
             Cancel
@@ -249,7 +251,7 @@ export default function AddEntryModal({ onClose, onAdd }: AddEntryModalProps) {
           <button
             type="button"
             onClick={handleSubmit}
-            className="px-4 py-2 text-sm font-medium bg-focus text-drip-bg rounded-[2px] hover:bg-focus/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-4 py-2 text-sm font-medium bg-accent text-on rounded-md hover:brightness-110 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             disabled={isSubmitting}
           >
             {isSubmitting ? 'Adding...' : 'Add Entry'}

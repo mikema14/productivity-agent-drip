@@ -17,7 +17,7 @@ function isEditable(target: EventTarget | null): boolean {
 
 /**
  * Full-window takeover while a kickoff is in its warmup (mockups/Kickoff.dc.html,
- * PHASE4_PLAN.md §2.2). A fixed layer over the rail and every view (K1); the Now
+ * PHASE4_PLAN.md §2.2). A fixed layer over the sidebar and every view (K1); the Now
  * screen keeps rendering its own kickoff state underneath (K3).
  *
  * `esc Stop` is Now's Cancel path — `reset()` + cleared note + cleared task
@@ -92,10 +92,10 @@ export default function KickoffTakeover() {
         <span className="now-label text-focus">Kickoff</span>
         <span
           data-testid="kickoff-raycast"
-          className="flex items-center gap-2 font-display text-[12.5px] text-txt-secondary px-3 py-1.5 border border-drip-border rounded-[2px]"
+          className="flex items-center gap-2 font-display text-[12.5px] text-txt-secondary px-3 py-1.5 border border-drip-border rounded-full"
           style={noDrag}
         >
-          <span className={`w-1.5 h-1.5 ${raycastFocus ? 'bg-focus shadow-led' : 'bg-txt-dim'}`} />
+          <span className={`w-1.5 h-1.5 rounded-full ${raycastFocus ? 'bg-focus shadow-led' : 'bg-txt-dim'}`} />
           {raycastLine(raycastFocus)}
         </span>
       </div>
@@ -103,7 +103,7 @@ export default function KickoffTakeover() {
       {/* Centre: digits, task, progress, copy */}
       <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-7">
         <div
-          className={`now-digits text-[160px] wide:text-[240px] leading-[0.8] tracking-[-5px] wide:tracking-[-8px] transition-colors duration-200 ${
+          className={`now-digits text-[160px] min-[1000px]:text-[240px] leading-[0.8] tracking-[-5px] min-[1000px]:tracking-[-8px] transition-colors duration-200 ${
             isPaused ? 'text-txt-secondary' : 'text-focus'
           }`}
         >
@@ -117,7 +117,7 @@ export default function KickoffTakeover() {
         <div className="flex items-center gap-2.5 text-[18px] text-txt-secondary min-w-0 max-w-full px-4">
           {currentTaskId ? (
             <>
-              <span data-testid="kickoff-task-id" data-task-id={currentTaskId} className="font-mono text-[15px] text-focus bg-focus/10 rounded-[2px] px-2 py-0.5 shrink-0">
+              <span data-testid="kickoff-task-id" data-task-id={currentTaskId} className="font-mono text-[15px] text-accent-tx bg-accent/10 rounded px-2 py-0.5 shrink-0">
                 {currentTaskId}
               </span>
               <span className="truncate">{taskName || intention}</span>
@@ -133,10 +133,10 @@ export default function KickoffTakeover() {
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={pct}
-          className="h-[3px] w-[520px] max-w-full bg-drip-elevated overflow-hidden"
+          className="h-1 w-[520px] max-w-full bg-drip-elevated rounded-full overflow-hidden"
         >
           <div
-            className={`h-full transition-[width] duration-1000 ease-linear ${isPaused ? 'bg-txt-dim' : 'bg-focus'}`}
+            className={`h-full rounded-full transition-[width] duration-1000 ease-linear ${isPaused ? 'bg-txt-dim' : 'bg-focus'}`}
             style={{ width: `${pct}%` }}
           />
         </div>

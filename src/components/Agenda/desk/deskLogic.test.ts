@@ -84,6 +84,7 @@ describe('deskLogic', () => {
     expect(cardStatus(card(1, { state: 'done', source: 'idea' })).label).toBe('Done');
     expect(cardStatus(card(1, { state: 'done', source: 'teams' })).label).toBe('Sent in Teams');
     expect(cardStatus(card(1, { state: 'dismissed' })).label).toBe('Not for me');
+    expect(cardStatus(card(1, { state: 'snoozed', plan: { item_id: 'x', column: 'this_week', title: 't', task_id: null } })).label).toBe('Later, in This week');
     for (const st of ['done', 'answered', 'dismissed', 'snoozed'] as const) expect(cardStatus(card(1, { state: st })).label).not.toBe(st);
     const draft = cardStatus(card(1, { state: 'waiting', draft: { text: 'x', hash: 'h', assignee_id: null, assignee_name: null, status_id: null, status_name: null } }));
     expect(draft.dot).toBe('draft');

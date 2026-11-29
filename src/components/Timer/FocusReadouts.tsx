@@ -39,7 +39,7 @@ export default function FocusReadouts({ todayMinutes, filledSegments, completedS
           style={{ gridTemplateColumns: `repeat(${DAY_BAR_SEGMENTS}, minmax(0, 1fr))` }}
         >
           {Array.from({ length: DAY_BAR_SEGMENTS }, (_, i) => (
-            <span key={i} data-filled={i < filledSegments || undefined} className={`h-1 ${i < filledSegments ? 'bg-focus' : 'bg-drip-border'}`} />
+            <span key={i} data-filled={i < filledSegments || undefined} className={`h-1 rounded-full ${i < filledSegments ? 'bg-accent' : 'bg-drip-border'}`} />
           ))}
         </div>
       </Readout>
@@ -55,7 +55,7 @@ export default function FocusReadouts({ todayMinutes, filledSegments, completedS
                 key={i}
                 data-testid="session-square"
                 data-current={i === completedSessions || undefined}
-                className={`w-2 h-2 ${i === completedSessions ? 'bg-focus shadow-led' : 'bg-txt-muted'}`}
+                className={`w-2 h-2 rounded-sm ${i === completedSessions ? 'bg-accent' : 'bg-txt-muted'}`}
               />
             ))}
           </span>

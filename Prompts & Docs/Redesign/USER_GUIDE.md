@@ -1,58 +1,58 @@
-# Drip — how to use it (v1.1)
+# Drip: how to use it (the one-app version)
 
-Before the redesign, Drip was a set of separate tools reached from a sidebar. It's now one daily loop: **plan** the work in Plan, **do** it on Now, **close** the day in Review. Between those steps the app sends you on (Start on, Review day, End day) and won't let you drift while idle.
+Drip is one app with one sidebar. The loop is the same as before, **decide what to do, do it, log it**, but the first step now starts from your cards and your plan together instead of from two separate screens. Colours follow the Mac: light or dark, switching with System Settings, no restart.
 
-## Monday morning: plan the week
-1. **Open Plan.** Your lists (projects) are on the left. The board has three columns: **Today · This week · Backlog**. "All tasks" shows every list together; clicking a list shows only that project.
-2. **Triage the Backlog.** It's grouped into *New this week*, *Everything else* and *Older than 14 days*, so stale items stand out. Tasks created from Leexi calls show "from call · date".
-3. **Build the week.** Drag tasks, or use the hover arrows, from Backlog into This week, then pull today's handful into Today. There are no caps. Today's column tells you how realistic that is: "Xh / 6h focus".
-4. **Start.** Press **Start on <task>** at the bottom of Today. It takes you to Now with that task already selected. It doesn't start the timer.
+## The sidebar
 
-## Any morning: start the day
-Go straight to **Now**, or to Plan first if Today needs adjusting.
-- **Set an intention** (up to 3 lines), shown at the top. You can now edit it any time, even mid-session.
-- **Pick a task.** Recent tasks are ranked by how often you work on them, with today's minutes and the full project name. `/` searches. Typing a task number and pressing Enter fetches it from Easy8.
-- **Choose a length** (15/25/50/90) and press **Enter** to begin focus.
-- **Not in the mood:** press **Kickoff 2m**. It's a 2-minute start that rolls straight into a full session when it ends.
-- **Your day in one glance:** the right-hand panel shows a 6h focus bar and today's timeline, or switch it to your task lists.
+- **Agenda**: Waiting on you, Running, Today, Later, Overview, History, Log time, For info. Each has a number (History has none).
+- **Time**: Now (shows the running clock while a focus runs) and Review (shows how many entries are still to log).
+- **Bottom**: how fresh Easy8, Teams and mail are, the weekly score of suggestions, Step rules, Refresh, Feedback, Classic (the old Agenda page, one click away), Settings.
+- Below 1,000 px wide the sidebar hides; the button at the top left opens it over the content.
+
+## Start the day: Today
+
+1. Open **Today**. One list for the day in three groups: **Meetings** (from your calendar, read only), **Waiting on you** (the same cards as that view, client first) and **Planned for today** (your Today column of the plan). The header says how much of your 6 h is free after meetings and the focus already done, the running session included.
+2. Press **Focus** on a card or a plan item. The timer starts at once on that task, the session note is the card's title, and the length is the one you used last. When the session is saved it is joined to the card, so the card shows `Focus today` and History counts the time on it. Focus is off while a focus or a break is running, with the reason on the button.
+3. Not a card day? **Now** works as before: pick a task (recent or planned), choose 15 / 25 / 50 / 90, press Enter. **Kickoff 2m** is the gentle start that rolls into a full session.
+
+## Work through the cards
+
+- **Waiting on you** lists what needs you, from Easy8, Teams and mail. Run the suggested step, **Seen, nothing**, **Not for me**, or press **H** for **Later**.
+- **Later** (H, then 1 Today, 2 This week, 3 Backlog) puts the card into your plan as an item and puts the card to sleep. It comes back if the item is deleted, or if a new message arrives. Done in the plan = the card is done. Undo is in the toast.
+- **Running** shows steps the agent is working on, with the live time.
+- **Log time** is cards that are finished and want a time: 30 / 45 / 60 / your own, or **No time**.
+
+## See everything: Overview and Later
+
+- **Later** is what you put off: This week, Backlog and the cards asleep for a day.
+- **Overview** is every open thing once, by list. **List** shows each with its Easy8 task, where it is, the time this week and its last move. **Board** is the plan board you know: Today · This week · Backlog, lists on the left, **Add a task**, **Start on <task>** (it only preselects the task on Now), drag between columns.
+- Both work when the Agenda server is off: you see the plan items and one line that the cards are missing.
 
 ## During the day
-- **During a session:** Now shows one calm block: task and end time, the title, the countdown. Pause, Finish (saves what you did), Cancel (saves nothing; asks first after 5 minutes) and +5 min.
-- **Session ends:** the same pop-up card as before. Write a note, then start a break or the next focus.
-- **During a break (new):** pick the next task and write its note while you rest. When the break ends, one Enter starts it.
-- **Drifting (new):** after **10 min** with nothing running, and you're not in a meeting and the screen isn't locked, a **red nudge** appears. You can Start focus, Kickoff, or Snooze for 15 min, 1 h or the rest of the day. In a call or on a coffee break, pause nudges ahead of time from the menu-bar icon (Pause nudges; turn the icon on in Settings) or resume them from the "Nudges paused until…" line on Now; starting a focus or break clears the pause. Ignore it for **15 more minutes** and Drip takes over: Raycast Focus turns on and a 2-minute kickoff fills the Drip window. **Esc** stops it without saving anything. At 2:00 it asks "keep going?"; if you don't answer, it continues into a full session. The same thing happens if you don't get going after a break ends.
 
-## End of day: close it in Review
-Press **Review day →** at the bottom of Now; it shows how many entries aren't logged yet. Review always opens on today. The main job here is logging, and closing the day is optional.
-1. **Log time.** The bar at the top shows what is still **to log**, how many entries **need a task**, and what is already **logged**.
-   - The list starts on **To log**. Logged entries are one **show** away, in the footer or the **All** / **Logged** filter.
-   - Edit in place:
-     - Click a duration and type `45m`, `1h10` or `1:10`.
-     - The comment field is exactly what Easy8 receives.
-     - **Yes / No** sets billable.
-   - An entry without a task is highlighted, and its checkbox stays off until you **+ Assign task**. The picker searches your recent tasks; a task ID + Enter fetches it.
-   - A calendar event with a task is accepted when you tick it.
-   - Press **Log N to Easy8**, or just Enter. N counts only the ticked entries that have a task. Any failure shows on the row that failed. An invalid API key shows a banner that opens Settings.
-   - **N** or **+ Add entry** adds a manual entry. Hover a row to move it to another day or delete it.
-2. **Close the day (optional).** The right-hand panel works through Plan's Today items:
-   - **Done** marks it complete.
-   - **Carry** leaves it in Today; after two workdays it shows **Carried 2×**.
-   - **Week** moves it back to This week.
-   - **Drop** moves it to Backlog; nothing is deleted.
-   One line shows what tomorrow starts with, its meetings and how much of your 6h is free. Write one line about today, then press **End day**. That saves the reflection and tomorrow's intentions, and the day is locked. Logging never needs End day.
+- **During a session**: one calm card with the task, the countdown, an **Intent** line you can edit, Pause, Finish (saves what you did), Cancel (saves nothing; asks after 5 minutes) and +5 min. **Up next** under it starts the next Today task.
+- **Session ends**: the pop-up card. Write a note, then start a break or the next focus.
+- **Drifting**: after **10 min** with nothing running (and no meeting, screen unlocked) a red nudge appears. Snooze it 15 min, 1 h or the rest of the day, or pause nudges from the menu-bar icon. Ignore it **15 more minutes** and Drip starts a 2-minute kickoff that rolls into a full session. **Esc** stops it without saving anything.
 
-## Friday
-Same close, but **End day plans Monday**, not Saturday. Monday then starts with that plan in place.
+## End of the day: Review
+
+Press **Review day →** at the bottom of Now, or open Review. It always opens on today.
+
+1. **Log time.** The bar shows what is **to log**, what **needs a task**, and what is **logged**. Edit in place (a duration like `45m`, `1h10`, `1:10`; the comment is exactly what Easy8 receives; **Yes / No** is billable). An entry without a task needs **+ Assign task** first. Press **Log N to Easy8** or Enter. N counts only ticked entries that have a task; a failure shows on that row.
+2. **N** or **+ Add entry** adds a manual entry; **Templates** keeps your repeating ones; Esc closes both windows.
+3. **Today** in the right panel: **Done**, **Carry**, **Week**, **Drop** (Drop goes to Backlog, nothing is deleted). It only shows for today, and for a day that was locked earlier.
+
+There is no End day step any more: nothing blocks logging, and no reflection or tomorrow's intentions are asked for. The old data is still in the database.
+
+## Look back: History
+
+**History** is one week at a time: tracked time by day (focus, manual entries, meetings), the cards you closed and how each ended, and the share of suggested steps you ran unchanged. The arrows `‹ Week 23–27 Nov ›` step through weeks, never into the future. Time here is **tracked**, not necessarily **logged to Easy8**; Review is where it gets logged.
 
 ## Changed compared with before
-- Lists moved out of the sidebar into Plan. Plan's Today column drives both **Start on** (Plan → Now) and the review of today's tasks (Now → Review).
-- Nothing carries over automatically. Tasks stay in Today until you move them, and "Carry" just confirms that.
-- Idleness now has consequences: a nudge, then a takeover.
-- The session-end and break pop-ups, posting to Easy8, Templates, Group by task, Move entries to another day, the calendar sync and Settings all work as before.
-- Not built, although the design mockups showed them:
-  - a weekly-review button
-  - week arrows in Plan
-  - ⌘K
-  - triage keyboard shortcuts
 
-  Those belong to the later task-hygiene work.
+- One sidebar replaces the icon rail, the Agenda's own list of views and the Plan item. The Plan board is Overview → Board.
+- Insights is gone; History replaces its weekly numbers. The month calendar, the AI comment, goals and milestones, and task tracking are retired (their data is kept).
+- End day, the daily intention and the Intention row on Now are retired; the session note stays.
+- Subtasks and four unused Settings fields (breaks, session count, rounding) are retired.
+- Everything else works as before: posting to Easy8 only from Review, the pop-ups, Templates, Group by task, Move entries to another day, the calendar sync and Settings.
+- Not built: a weekly-review button, ⌘K outside the Agenda, triage shortcuts.

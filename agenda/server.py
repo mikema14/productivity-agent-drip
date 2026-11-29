@@ -4,7 +4,7 @@
 Drip (electron/agendaServer.ts) starts it on 127.0.0.1:8766 and stops it on quit; it also exits by itself as
 soon as Drip is gone (DRIP_AGENDA_PARENT_PID). Copied from drip-v2-web/server.py (MVP v2, passed 28 Nov).
 
-Cards and click events live in Drip's own DB, only in the new agenda_* tables (additive). A time entry goes
+Cards and click events live in Drip's own DB, only in the new agenda_* tables (additive, agenda_links since Whole Drip C2). A time entry goes
 into the same DB through drip-plan/drip_log.py, exactly as /log does, and reaches Easy8 only from Review.
 Easy8 is written only by drip_v2.py `approve` (issue ids in DATA/config.json), only from Marek's click.
 """
@@ -21,6 +21,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -1044,6 +1045,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(now_payload())
         if self.path == "/api/rules":
             return self._json(step_rules())
+        if self.path.split("?")[0] == "/api/history":  # Whole Drip C11: one week, read only (a read-only connection)
+            raw = (parse_qs(urlparse(self.path).query).get("week") or [None])[0]
+            if raw is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+                return self._json({"ok": False, "error": "week must be a date YYYY-MM-DD"}, 400)
+            out = drip(["history", *(["--week", raw] if raw else [])])
+            return self._json(out, 200 if out.get("ok") else 400 if "week must" in str(out.get("error")) else 500)
         self._json({"error": "not found"}, 404)
 
     def do_POST(self):
@@ -1094,13 +1101,31 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(open_chat(item))
         if p == "/api/act":
             action = body.get("action")
-            if action not in ("dismiss", "snooze", "retry", "notime", "done", "promote", "seen", "restore"):
+            if action not in ("dismiss", "snooze", "retry", "notime", "done", "promote", "seen", "restore", "later", "unlater"):
                 return self._json({"ok": False, "error": "unknown action"}, 400)
+            if action == "later":  # Whole Drip C3: the card becomes a plan item (drip_plan.py, never a direct write)
+                to = body.get("to")
+                if to not in ("today", "this_week", "backlog"):
+                    return self._json({"ok": False, "error": "Later needs a column: today, this_week or backlog."}, 400)
+                args = ["act", "--item", str(item), "--action", "later", "--to", to]
+                lid = stored_add_list()
+                if lid:
+                    args += ["--list-id", lid]
+                return self._json(drip(args, DRIP_AGENDA_PLAN=DRIP_PLAN))
             if action == "retry":  # "Zkusit znovu": a stuck card gets a fresh session (also from an old page)
                 card = find_card(item)
                 if card and card["state"] == "stuck":
                     return self._json(start(item, None))
             return self._json(drip(["act", "--item", str(item), "--action", action]))
+        if p == "/api/link":  # Whole Drip C2: the screen joins a saved focus session to its card (agenda_links only)
+            kind, ref = body.get("kind"), body.get("ref")
+            if kind not in ("plan_item", "focus_session", "time_entry"):
+                return self._json({"ok": False, "error": "unknown link kind"}, 400)
+            if isinstance(ref, int) and not isinstance(ref, bool):
+                ref = str(ref)
+            if not isinstance(ref, str) or not 1 <= len(ref.strip()) <= 80:
+                return self._json({"ok": False, "error": "link ref missing"}, 400)
+            return self._json(drip(["link", "--item", str(item), "--kind", kind, "--ref", ref.strip()]))
         if p == "/api/feedback":
             args = ["act", "--action", "feedback", "--text", " ".join(str(body.get("text") or "").split())]
             if item is not None:

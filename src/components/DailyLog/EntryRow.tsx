@@ -30,8 +30,8 @@ export interface EntryRowProps {
  */
 export const ROW_GRID = 'grid grid-cols-[28px_52px_64px_minmax(140px,180px)_minmax(0,1fr)_76px_52px] gap-3 px-4 items-center';
 
-const CHECKBOX = 'w-4 h-4 m-0 accent-focus';
-const ICON_KEY = 'w-6 h-6 flex items-center justify-center rounded-[2px] text-txt-muted hover:text-txt-primary hover:bg-focus/10 transition-colors';
+const CHECKBOX = 'w-4 h-4 m-0 accent-accent';
+const ICON_KEY = 'w-6 h-6 flex items-center justify-center rounded-md text-txt-muted hover:text-txt-primary hover:bg-accent/10 transition-colors';
 
 /** Dur: a key that becomes an input; `45m`, `1h10`, `1:10` … (R28). */
 function DurationCell({ minutes, text, editable, lockedTitle, onCommit }: {
@@ -66,7 +66,7 @@ function DurationCell({ minutes, text, editable, lockedTitle, onCommit }: {
         onClick={() => { setDraft(text); setInvalid(false); open.current = true; setEditing(true); }}
         aria-label={`Duration ${text}`}
         title="Edit duration"
-        className="justify-self-start h-[30px] px-2 bg-drip-surface border border-drip-border rounded-[2px] font-mono text-[12px] text-txt-primary hover:border-focus/40 transition-colors whitespace-nowrap"
+        className="justify-self-start h-[30px] px-2 bg-drip-surface border border-drip-border rounded-md font-mono text-[12px] text-txt-primary hover:border-txt-dim transition-colors whitespace-nowrap"
       >
         {text}
       </button>
@@ -86,8 +86,8 @@ function DurationCell({ minutes, text, editable, lockedTitle, onCommit }: {
         else if (e.key === 'Escape') { e.preventDefault(); close(); }
       }}
       title="45m, 1h10, 1:10"
-      className={`w-full h-[30px] px-2 bg-drip-surface border rounded-[2px] font-mono text-[12px] text-txt-primary focus:outline-none ${
-        invalid ? 'border-alert' : 'border-focus/40'
+      className={`w-full h-[30px] px-2 bg-drip-surface border rounded-md font-mono text-[12px] text-txt-primary focus:outline-none ${
+        invalid ? 'border-alert' : 'border-accent/50'
       }`}
     />
   );
@@ -141,7 +141,7 @@ function CommentInput({ value, onCommit }: { value: string; onCommit: (comment: 
         if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
         else if (e.key === 'Escape') { e.preventDefault(); skipCommit.current = true; e.currentTarget.blur(); }
       }}
-      className={`block min-w-0 w-full px-2.5 py-[6px] leading-5 resize-none bg-transparent border border-drip-border rounded-[2px] font-display text-sm text-txt-primary placeholder-txt-dim focus:outline-none focus:border-focus/40 transition-colors ${
+      className={`block min-w-0 w-full px-2.5 py-[6px] leading-5 resize-none bg-transparent border border-drip-border rounded-md font-display text-sm text-txt-primary placeholder-txt-dim focus:outline-none focus:border-accent/50 transition-colors ${
         editing ? 'whitespace-pre-wrap break-words overflow-y-auto' : 'whitespace-nowrap overflow-hidden'
       }`}
     />
@@ -207,7 +207,7 @@ function EntryRow(props: EntryRowProps) {
   if (entry.taskId) {
     const content = (
       <>
-        <span data-testid="entry-task-id" data-task-id={entry.taskId} className={`font-mono text-[12px] ${isLogged ? 'text-txt-muted' : 'text-focus'}`}>{entry.taskId}</span>
+        <span data-testid="entry-task-id" data-task-id={entry.taskId} className={`font-mono text-[12px] ${isLogged ? 'text-txt-muted' : 'text-accent-tx'}`}>{entry.taskId}</span>
         {/* max-w-full: Chromium 120 sizes a flex-col <button>'s children to their content, so truncate alone spills into Comment */}
         <span className="max-w-full font-display text-[12px] text-txt-muted truncate">{taskName ?? ' '}</span>
       </>
@@ -224,7 +224,7 @@ function EntryRow(props: EntryRowProps) {
       <button
         type="button"
         onClick={() => setPickerOpen(v => !v)}
-        className="justify-self-start h-8 px-3 border border-dashed border-focus/60 rounded-[2px] font-mono text-[10.5px] font-medium tracking-[1.2px] uppercase text-focus hover:bg-focus/10 transition-colors whitespace-nowrap"
+        className="justify-self-start h-8 px-3 border border-dashed border-accent/60 rounded-md font-mono text-[10.5px] font-medium tracking-[1.2px] uppercase text-accent-tx hover:bg-accent/10 transition-colors whitespace-nowrap"
       >
         + Assign task
       </button>
@@ -238,7 +238,7 @@ function EntryRow(props: EntryRowProps) {
     <div
       data-testid="entry-row"
       data-kind={model.kind}
-      className={`group border-b border-drip-elevated ${needsTask ? 'bg-focus/[0.05]' : 'hover:bg-focus/[0.03]'} ${isLogged ? 'text-txt-muted opacity-70' : 'text-txt-primary'}`}
+      className={`group border-b border-drip-elevated ${needsTask ? 'bg-accent/[0.06]' : 'hover:bg-drip-elevated/50'} ${isLogged ? 'text-txt-muted opacity-70' : 'text-txt-primary'}`}
     >
       <div className={`${ROW_GRID} min-h-[56px]`}>
         <span className="flex items-center">{select}</span>
@@ -268,7 +268,7 @@ function EntryRow(props: EntryRowProps) {
             <CommentInput value={sentComment(entry)} onCommit={comment => onUpdate(entry.id, { comment })} />
           )}
           {entry.isMerged && (
-            <span className="shrink-0 font-mono text-[10.5px] text-txt-muted border border-drip-border rounded-[2px] px-1.5 leading-4">
+            <span className="shrink-0 font-mono text-[10.5px] text-txt-muted border border-drip-border rounded-md px-1.5 leading-4">
               {entry.sourceCount} sessions
             </span>
           )}

@@ -25,7 +25,7 @@ type Lookup =
 
 const NO_RECENTS: TaskCache[] = [];
 const SUGGESTIONS = 6;
-const INPUT = 'w-full px-3 py-2 bg-transparent border border-drip-border rounded-[2px] text-sm text-txt-primary placeholder:text-txt-muted focus:outline-none focus:border-focus/40 transition-colors';
+const INPUT = 'w-full px-3 py-2 bg-transparent border border-drip-border rounded-md text-sm text-txt-primary placeholder:text-txt-muted focus:outline-none focus:border-accent/50 transition-colors';
 
 /**
  * Plan's add form: a title, and optionally an Easy8 task — searched in the task
@@ -133,7 +133,7 @@ export default function AddItemInline({ listId, defaultBillable = true, lists, c
           value={targetListId}
           onChange={e => changeList(e.target.value)}
           aria-label="Add to list"
-          className="w-full h-8 px-2 bg-drip-bg border border-drip-border rounded-[2px] text-sm text-txt-primary focus:outline-none focus:border-focus/40"
+          className="w-full h-8 px-2 bg-drip-bg border border-drip-border rounded-md text-sm text-txt-primary focus:outline-none focus:border-accent/50"
         >
           {lists.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select>
@@ -165,7 +165,7 @@ export default function AddItemInline({ listId, defaultBillable = true, lists, c
           className={`${INPUT} font-mono disabled:opacity-60 disabled:cursor-not-allowed`}
         />
         {suggestions.length > 0 && (
-          <div role="listbox" aria-label="Matching tasks" className="absolute z-20 left-0 right-0 mt-1 bg-drip-elevated border border-drip-border rounded-[2px] py-1 max-h-56 overflow-auto">
+          <div role="listbox" aria-label="Matching tasks" className="absolute z-20 left-0 right-0 mt-1 bg-drip-elevated border border-drip-border rounded-md py-1 max-h-56 overflow-auto">
             {suggestions.map((task, i) => (
               <div
                 key={task.task_id}
@@ -173,9 +173,9 @@ export default function AddItemInline({ listId, defaultBillable = true, lists, c
                 aria-selected={i === highlighted}
                 onMouseEnter={() => setHighlighted(i)}
                 onMouseDown={(e) => { e.preventDefault(); pick(task); }}
-                className={`flex items-center gap-2 px-2 py-1.5 cursor-pointer ${i === highlighted ? 'bg-focus/10' : ''}`}
+                className={`flex items-center gap-2 px-2 py-1.5 cursor-pointer ${i === highlighted ? 'bg-accent/10' : ''}`}
               >
-                <span data-task-id={task.task_id} className="font-mono text-[12px] text-focus bg-focus/10 rounded-[2px] px-1.5 shrink-0">{task.task_id}</span>
+                <span data-task-id={task.task_id} className="font-mono text-[12px] text-accent-tx bg-accent/10 rounded-md px-1.5 shrink-0">{task.task_id}</span>
                 <span className="text-[13px] text-txt-primary truncate" title={task.title}>{task.title}</span>
               </div>
             ))}
@@ -187,14 +187,14 @@ export default function AddItemInline({ listId, defaultBillable = true, lists, c
       )}
       {!boundTaskId && lookup.state === 'found' && (
         <p className="px-1 text-[11px] text-txt-muted truncate" title={lookup.title}>
-          <span data-task-id={lookup.id} className="font-mono text-focus">{lookup.id}</span> {lookup.title}
+          <span data-task-id={lookup.id} className="font-mono text-accent-tx">{lookup.id}</span> {lookup.title}
         </p>
       )}
       {!boundTaskId && lookup.state === 'error' && (
         <p role="alert" className="px-1 text-[11px] text-alert">{lookup.message}</p>
       )}
       <div className="flex items-center gap-1.5 pt-0.5">
-        <KeyButton variant="amber" size="sm" onClick={() => void handleSubmit()} disabled={!title.trim()} title={title.trim() ? undefined : 'Name the task first'}>
+        <KeyButton variant="accent" size="sm" onClick={() => void handleSubmit()} disabled={!title.trim()} title={title.trim() ? undefined : 'Name the task first'}>
           Add
         </KeyButton>
         <KeyButton variant="text" size="sm" onClick={onCancel}>Cancel</KeyButton>

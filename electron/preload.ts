@@ -232,6 +232,12 @@ const timerAPI: TimerAPI = {
 };
 
 const logAPI: LogAPI = {
+  getUnloggedCount: async (from: string, to: string): Promise<number> => {
+    const result = await ipcRenderer.invoke('get-unlogged-count', from, to);
+    if (result.success) return result.count;
+    throw new Error(result.error || 'Failed to count rows to log');
+  },
+
   getSessions: async (date: string): Promise<PomodoroSession[]> => {
     const result = await ipcRenderer.invoke('get-sessions', date);
     if (result.success) {
@@ -504,13 +510,6 @@ const dashboardAPI = {
   }
 };
 
-const aiAPI = {
-  callOpenRouter: async (apiKey: string, model: string, systemPrompt: string, userMessage: string) => {
-    const result = await ipcRenderer.invoke('call-openrouter', apiKey, model, systemPrompt, userMessage);
-    return result;
-  }
-};
-
 const listsAPI = {
   getLists: async () => {
     const result = await ipcRenderer.invoke('get-lists');
@@ -582,7 +581,6 @@ const listsAPI = {
 contextBridge.exposeInMainWorld('timerAPI', timerAPI);
 contextBridge.exposeInMainWorld('logAPI', logAPI);
 contextBridge.exposeInMainWorld('dashboardAPI', dashboardAPI);
-contextBridge.exposeInMainWorld('aiAPI', aiAPI);
 contextBridge.exposeInMainWorld('listsAPI', listsAPI);
 contextBridge.exposeInMainWorld('agendaAPI', {
   status: () => ipcRenderer.invoke('agenda:status'),

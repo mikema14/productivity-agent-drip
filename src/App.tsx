@@ -1,22 +1,33 @@
 import { useState, useEffect } from 'react';
-import Rail from './components/Layout/Rail';
+import Sidebar from './components/Layout/Sidebar';
 import type { ViewId } from './components/Layout/views';
 import MainContent from './components/Layout/MainContent';
 import Timer from './components/Timer/Timer';
 import DailyLog from './components/DailyLog/DailyLog';
 import Settings from './components/Settings/Settings';
-import ProgressPage from './components/Progress/ProgressPage';
-import PlanView from './components/Plan/PlanView';
 import AgendaView from './components/Agenda/AgendaView';
 import CreateListModal from './components/Lists/CreateListModal';
 import KickoffTakeover from './components/Kickoff/KickoffTakeover';
 import TaskIdActions from './components/shared/TaskIdActions';
 import { useListsStore } from './stores/listsStore';
+import { useAgendaStore } from './components/Agenda/desk/agendaStore';
 import { loadSessionCount, checkTimerHydration, cleanupTimerIntervals, setupMainTimerListeners } from './stores/timerStore';
 import { useLogStore } from './stores/logStore';
 
 function App() {
-  const [currentView, setCurrentView] = useState<ViewId>('timer');
+  const [currentView, setView] = useState<ViewId>('timer');
+  // Plan is not a screen any more: its old ids (Now's "All today →") open the Overview as a board in the Agenda
+  const setCurrentView = (view: ViewId) => {
+    if (view === 'lists' || view === 'all-lists') {
+      const agenda = useAgendaStore.getState();
+      agenda.setView('overview');
+      agenda.setOverviewMode('board');
+      agenda.sendCommand('view');
+      setView('agenda');
+      return;
+    }
+    setView(view);
+  };
   const [showCreateList, setShowCreateList] = useState(false);
 
   // Load session count and check for stuck timer states on mount
@@ -65,18 +76,13 @@ function App() {
   const renderView = () => {
     switch (currentView) {
       case 'agenda':
-        return <AgendaView onNavigate={setCurrentView} />;
+        return <AgendaView onNavigate={setCurrentView} onCreateList={() => setShowCreateList(true)} />;
       case 'timer':
         return <Timer onNavigate={setCurrentView} />;
       case 'daily-log':
         return <DailyLog onNavigate={setCurrentView} />;
-      case 'progress':
-        return <ProgressPage />;
       case 'settings':
         return <Settings />;
-      case 'lists':
-      case 'all-lists':
-        return <PlanView view={currentView} onNavigate={setCurrentView} onCreateList={() => setShowCreateList(true)} />;
       default:
         return <Timer onNavigate={setCurrentView} />;
     }
@@ -84,7 +90,7 @@ function App() {
 
   return (
     <div className="flex h-screen overflow-hidden">
-      <Rail view={currentView} onNavigate={setCurrentView} />
+      <Sidebar view={currentView} onNavigate={setCurrentView} />
       <MainContent>{renderView()}</MainContent>
       <KickoffTakeover />
       <TaskIdActions />

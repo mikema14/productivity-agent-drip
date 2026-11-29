@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AgendaDesk from './AgendaDesk';
+import { renderDesk } from './deskTestKit';
 import { useAgendaStore } from './agendaStore';
 import { fixtureNow } from './testData';
 import type { AgendaNow, StepRules } from './agendaApi';
@@ -46,7 +47,7 @@ describe('AgendaDesk M6: step rules, To card, collector errors, key hints', () =
   it('Step rules opens the read-only list in a dialog, writes one click line, desk keys stand still, Esc closes', async () => {
     const user = userEvent.setup();
     const srv = server();
-    render(<AgendaDesk onClassic={vi.fn()} />);
+    renderDesk(<AgendaDesk />);
     await screen.findByRole('group', { name: 'Client' });
     await settle();
     await user.click(screen.getByRole('button', { name: /Step rules · 2/ }));
@@ -68,7 +69,7 @@ describe('AgendaDesk M6: step rules, To card, collector errors, key hints', () =
   it('To card sends one click line and one act promote, and the item moves to the cards', async () => {
     const user = userEvent.setup();
     const srv = server();
-    render(<AgendaDesk onClassic={vi.fn()} />);
+    renderDesk(<AgendaDesk />);
     await screen.findByRole('group', { name: 'Client' });
     await settle();
     await user.click(screen.getByRole('button', { name: /^For info/ }));
@@ -82,7 +83,7 @@ describe('AgendaDesk M6: step rules, To card, collector errors, key hints', () =
   it('after To card the list and detail follow: Waiting on you, the promoted card selected and shown', async () => {
     const user = userEvent.setup();
     server();
-    render(<AgendaDesk onClassic={vi.fn()} />);
+    renderDesk(<AgendaDesk />);
     await screen.findByRole('group', { name: 'Client' });
     await settle();
     await user.click(screen.getByRole('button', { name: /^For info/ }));
@@ -95,19 +96,19 @@ describe('AgendaDesk M6: step rules, To card, collector errors, key hints', () =
 
   it('the footer shows the weekly suggestions and the collector errors, or the server notice when there are none', async () => {
     server({ scores: { good: 6, total: 8 }, server: { last_errors: ['Mail: Outlook did not answer', 'Teams: timeout'] } });
-    const first = render(<AgendaDesk onClassic={vi.fn()} />);
+    const first = renderDesk(<AgendaDesk />);
     expect(await screen.findByText('Suggestions this week: 6 of 8')).toBeInTheDocument();
     expect(screen.getByText('Loading: Mail: Outlook did not answer · Teams: timeout')).toBeInTheDocument();
     first.unmount();
     useAgendaStore.setState({ now: null, rules: null });
     server({ server: { last_errors: [], notice: 'Server restarted' } });
-    render(<AgendaDesk onClassic={vi.fn()} />);
+    renderDesk(<AgendaDesk />);
     expect(await screen.findByText('Server restarted')).toBeInTheDocument();
   });
 
   it('key hints show only while the window has focus', async () => {
     server();
-    render(<AgendaDesk onClassic={vi.fn()} />);
+    renderDesk(<AgendaDesk />);
     await screen.findByRole('group', { name: 'Client' });
     const desk = screen.getByTestId('agenda-desk');
     act(() => { window.dispatchEvent(new Event('blur')); });

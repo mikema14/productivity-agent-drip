@@ -56,12 +56,6 @@
       "mode": "view"
     },
     {
-      "name": "todays-intentions",
-      "title": "Today's Intentions",
-      "description": "View and manage today's intentions",
-      "mode": "view"
-    },
-    {
       "name": "log-entries",
       "title": "Log Unlogged Entries",
       "description": "Post unlogged time entries to Easy Project",

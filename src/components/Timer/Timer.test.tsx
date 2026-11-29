@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event';
 import Timer from './Timer';
 import { makeTasks } from '../../test/fixtures';
 import { setTimer, resetTimer } from '../../test/timerState';
-import { useIntentionsStore } from '../../stores/intentionsStore';
 import { useLogStore } from '../../stores/logStore';
 import { useTimerStore } from '../../stores/timerStore';
 import { useListsStore } from '../../stores/listsStore';
@@ -22,7 +21,7 @@ const today = getCurrentDate();
 
 function makeSession(i: number, overrides: Partial<PomodoroSession> = {}): PomodoroSession {
   return {
-    id: `s${i}`, start_at: `${today}T09:0${i}:00.000Z`, end_at: `${today}T09:3${i}:00.000Z`,
+    id: `s${i}`, start_at: new Date(`${today}T09:0${i}:00`).toISOString(), end_at: new Date(`${today}T09:3${i}:00`).toISOString(),
     duration_minutes: 25, task_id: '600001', source: 'pomodoro', comment: null,
     logged: 0, log_sent_at: null, server_entry_id: null, billable: 1, ...overrides,
   } as PomodoroSession;
@@ -47,16 +46,15 @@ async function selectFirstTask(user: ReturnType<typeof userEvent.setup>) {
 describe('Timer — ready states', () => {
   beforeEach(() => {
     window.logAPI.getRankedRecentTasks = vi.fn(async () => makeTasks(3));
-    useIntentionsStore.setState({ intentions: new Map() });
   });
   afterEach(() => resetTimer());
 
-  it('ready-empty: Begin Focus disabled, Kickoff enabled, picker visible, Set intention key, 44px continue slot', async () => {
+  it('ready-empty: Begin Focus disabled, Kickoff enabled, picker visible, no Set intention key (C1), 44px continue slot', async () => {
     await renderTimer();
     expect(key(/begin focus/i)).toBeDisabled();
     expect(key(/kickoff 2m/i)).toBeEnabled();
     expect(screen.getByRole('listbox')).toBeInTheDocument();
-    expect(key(/set intention/i)).toBeInTheDocument();
+    expect(queryKey(/set intention/i)).toBeNull();
     expect(screen.getByTestId('continue-slot')).toHaveClass('h-[44px]');
     expect(screen.queryByText(/continue previous/i)).toBeNull();
     expect(screen.getByTestId('now-pill')).toHaveTextContent('Ready');
@@ -98,7 +96,7 @@ describe('Timer — ready states', () => {
     expect(window.timerAPI.startMainTimer).toHaveBeenCalledWith(1500, 'focus', 5, '600001', undefined);
   });
 
-  it('Enter is ignored while the note input has focus or SetIntentionModal is open', async () => {
+  it('Enter is ignored while the note input has focus', async () => {
     const { user } = await renderTimer();
     await selectFirstTask(user);
 
@@ -106,12 +104,6 @@ describe('Timer — ready states', () => {
     await user.keyboard('{Enter}');
     expect(window.timerAPI.startMainTimer).not.toHaveBeenCalled();
 
-    (document.activeElement as HTMLElement | null)?.blur();
-    await user.click(key(/set intention/i));
-    expect(screen.getByText("Today's intentions")).toBeInTheDocument();
-    (document.activeElement as HTMLElement | null)?.blur();
-    await user.keyboard('{Enter}');
-    expect(window.timerAPI.startMainTimer).not.toHaveBeenCalled();
   });
 
   it('Kickoff 2m with a selected task starts a 120 s kickoff on that task that rolls into the full session', async () => {
@@ -172,16 +164,6 @@ describe('Timer — ready states', () => {
     expect(useTimerStore.getState().pendingSelection).toEqual({ taskId: '600001', title: 'Do X' });
   });
 
-  it('IntentionRow shows the intention with EDIT, which opens SetIntentionModal', async () => {
-    useIntentionsStore.setState({ intentions: new Map([[today, ['Ship the rail']]]) });
-    window.dashboardAPI.getDailyIntentions = vi.fn(async () => ({ date: today, intentions: ['Ship the rail'] }));
-    const { user } = await renderTimer();
-    expect(screen.getByText('Ship the rail')).toBeInTheDocument();
-    expect(queryKey(/set intention/i)).toBeNull();
-    await user.click(key(/edit/i));
-    expect(screen.getByText("Today's intentions")).toBeInTheDocument();
-  });
-
   it('aside summary counts sessions, focus and unlogged work; REVIEW DAY opens Review for today', async () => {
     window.timerAPI.getSessions = vi.fn(async () => [
       makeSession(1), makeSession(2), makeSession(3, { logged: 1 }), makeSession(4, { source: 'break' }),
@@ -225,7 +207,6 @@ describe('Timer — ready states', () => {
 
 describe('Timer — active states', () => {
   beforeEach(() => {
-    useIntentionsStore.setState({ intentions: new Map() });
   });
   afterEach(() => resetTimer());
 
@@ -327,7 +308,7 @@ describe('Timer — active states', () => {
     const ruler = screen.getByTestId('tick-ruler');
     expect(ruler.querySelectorAll('[data-tick]')).toHaveLength(26);
     expect(ruler.querySelectorAll('[data-lit]')).toHaveLength(10);
-    expect(ruler).not.toHaveClass('opacity-50');
+    expect(ruler).not.toHaveAttribute('data-dimmed');
     await waitFor(() => {
       const progress = parseFloat(ruler.style.getPropertyValue('--progress'));
       expect(progress).toBeGreaterThan(0.39);
@@ -373,7 +354,7 @@ describe('Timer — active states', () => {
     const header = screen.getByTestId('focus-header');
     expect(header).toHaveTextContent(/^Paused600001Ends 12:05$/);
     expect(screen.getByRole('timer')).toHaveClass('text-txt-secondary');
-    expect(screen.getByTestId('tick-ruler')).toHaveClass('opacity-50');
+    expect(screen.getByTestId('tick-ruler')).toHaveAttribute('data-dimmed', 'true');
     expect(screen.getByRole('region', { name: 'Focus' })).toHaveClass('border-t-drip-border');
     expect(screen.getByTestId('now-pill')).toHaveTextContent('Paused');
   });
@@ -410,7 +391,7 @@ describe('Timer — active states', () => {
     expect(key(/^pause$/i)).toBeInTheDocument();
     expect(queryKey(/kickoff/i)).toBeNull();
     expect(screen.getByRole('listbox')).toBeInTheDocument();
-    expect(key(/set intention/i)).toBeInTheDocument();
+    expect(queryKey(/set intention/i)).toBeNull();
     expect(screen.getByRole('group', { name: 'Duration in minutes' })).toBeInTheDocument();
     expect(screen.getByTestId('now-pill')).toHaveTextContent('Break');
     expect(screen.getByText(/^BREAK ·/)).toBeInTheDocument();
@@ -484,7 +465,7 @@ describe('Timer — active states', () => {
     setTimer({ status: 'idle', pendingBreakMinutes: null });
     await renderTimer();
     expect(queryKey(/start break/i)).toBeNull();
-    expect(key(/begin focus/i)).toHaveAttribute('data-variant', 'amber');
+    expect(key(/begin focus/i)).toHaveAttribute('data-variant', 'accent');
     expect(screen.getByTestId('now-pill')).toHaveTextContent('Ready');
   });
 
@@ -556,42 +537,11 @@ describe('Timer — active states', () => {
     expect(labels).toEqual(['00', '01', '02']);
   });
 
-  it('running with an intention: the daily intention row is hidden while the card runs (Q16)', async () => {
-    useIntentionsStore.setState({ intentions: new Map([[today, ['Ship the rail']]]) });
-    window.dashboardAPI.getDailyIntentions = vi.fn(async () => ({ date: today, intentions: ['Ship the rail'] }));
-    setTimer({ status: 'focus', isPaused: false, sessionStartTime: new Date(), totalDuration: 1500, remainingSeconds: 1200, intervalId: 1 });
-    await renderTimer();
-    expect(screen.queryByRole('group', { name: "Today's intention: Ship the rail" })).toBeNull();
-    expect(queryKey(/^edit$/i)).toBeNull();
-  });
-
-  it('Set intention → type → Done saves it for the local day and the row shows it', async () => {
-    window.dashboardAPI.setDailyIntentions = vi.fn(async () => undefined);
-    const { user } = await renderTimer();
-    await user.click(key(/set intention/i));
-    await user.type(screen.getByPlaceholderText(/what will you focus on today/i), 'Ship GDI scope');
-    await user.click(key(/^done$/i));
-    expect(window.dashboardAPI.setDailyIntentions).toHaveBeenCalledWith(today, ['Ship GDI scope']);
-    expect(screen.queryByText("Today's intentions")).toBeNull();
-    expect(screen.getByRole('group', { name: "Today's intention: Ship GDI scope" })).toBeInTheDocument();
-    expect(key(/^edit$/i)).toBeInTheDocument();
-  });
-
-  it('paused: no SET INTENTION key either; the card keeps its INTENT line (Q16)', async () => {
+  it('paused: the card keeps its INTENT line, the session note (Q16)', async () => {
     setTimer({ status: 'focus', isPaused: true, sessionStartTime: new Date(), totalDuration: 1500, remainingSeconds: 1200, intervalId: 1 });
     await renderTimer();
     expect(queryKey(/set intention/i)).toBeNull();
     expect(screen.getByTestId('intent-line')).toBeInTheDocument();
-  });
-
-  it('break with an intention: the row shows it with EDIT, which opens the modal', async () => {
-    useIntentionsStore.setState({ intentions: new Map([[today, ['Ship the rail']]]) });
-    window.dashboardAPI.getDailyIntentions = vi.fn(async () => ({ date: today, intentions: ['Ship the rail'] }));
-    setTimer({ status: 'break', isPaused: false, sessionStartTime: new Date(), totalDuration: 300, remainingSeconds: 200, intervalId: 1 });
-    const { user } = await renderTimer();
-    expect(screen.getByText('Ship the rail')).toBeInTheDocument();
-    await user.click(key(/^edit$/i));
-    expect(screen.getByText("Today's intentions")).toBeInTheDocument();
   });
 
   it('ready and break keep the split layout with the session counter', async () => {
@@ -618,7 +568,6 @@ describe('Timer — Planned picker', () => {
     localStorage.removeItem('now_pickerSource');
     window.logAPI.getRankedRecentTasks = vi.fn(async () => makeTasks(3));
     window.logAPI.getCachedTask = vi.fn(async () => null);
-    useIntentionsStore.setState({ intentions: new Map() });
     useListsStore.setState({
       lists: [planList] as never,
       items: [planItem('p1', { task_id: '662962', title: 'Scope finalasing' }), planItem('p2', { title: 'Share skills', column: 'this_week' })] as never,
@@ -659,7 +608,6 @@ describe('Timer — Up next (running)', () => {
   });
 
   beforeEach(() => {
-    useIntentionsStore.setState({ intentions: new Map() });
     useListsStore.setState({
       lists: [planList] as never,
       items: [

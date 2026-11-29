@@ -95,7 +95,7 @@ export default function TaskCardWithPicker({
         className="shrink-0 flex flex-col gap-1 cursor-pointer group"
       >
         <span className="now-label text-txt-muted flex items-center gap-2">
-          <span data-task-id={task.task_id} className="text-focus normal-case tracking-normal font-mono text-[12px]">{task.task_id}</span>
+          <span data-task-id={task.task_id} className="text-accent-tx normal-case tracking-normal font-mono text-[12px]">{task.task_id}</span>
           {task.project_name && <span className="truncate">— {task.project_name}</span>}
           <span
             className="ml-auto text-txt-muted group-hover:text-txt-primary transition-transform"
@@ -111,8 +111,8 @@ export default function TaskCardWithPicker({
 
       {pickerOpen ? (
         /* Expanded: search + shared scrollable list */
-        <div className="flex-1 min-h-0 flex flex-col border border-drip-elevated p-2 overflow-hidden">
-          <div className="shrink-0 flex items-center gap-2.5 px-3 h-10 rounded-[2px] bg-drip-surface">
+        <div className="flex-1 min-h-0 flex flex-col border border-drip-border bg-drip-surface rounded-lg p-2 overflow-hidden">
+          <div className="shrink-0 flex items-center gap-2.5 px-3 h-10 rounded-md bg-drip-bg border border-drip-border">
             <SearchIcon />
             <input
               ref={inputRef}
@@ -132,7 +132,7 @@ export default function TaskCardWithPicker({
             <span className="w-14 shrink-0 text-right text-[11px] text-txt-muted animate-pulse" aria-hidden={!nav.isFetching}>
               {nav.isFetching ? 'Fetching…' : ''}
             </span>
-            <kbd aria-hidden className="font-mono text-[11px] text-txt-secondary border border-drip-border rounded-[2px] px-1.5 leading-4">/</kbd>
+            <kbd aria-hidden className="font-mono text-[11px] text-txt-secondary border border-drip-border rounded px-1.5 leading-4">/</kbd>
           </div>
 
           <TaskResultList
@@ -159,7 +159,7 @@ export default function TaskCardWithPicker({
             onChange={e => onNoteChange(e.target.value)}
             placeholder="Session note (optional)"
             aria-label="Session note"
-            className="w-full h-9 px-3 bg-transparent border border-drip-border text-[13px] text-txt-primary placeholder:text-txt-muted focus:outline-none focus:border-focus/40"
+            className="w-full h-9 px-3 bg-drip-bg border border-drip-border rounded-md text-[13px] text-txt-primary placeholder:text-txt-muted focus:outline-none focus:border-accent"
           />
           <div className="flex items-center justify-end font-mono text-[11px] text-txt-muted">
             <span>

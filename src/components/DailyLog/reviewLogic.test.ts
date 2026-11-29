@@ -1,11 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildEPLink, carriedDays, dateLabel, errorHint, filterEntries, formatMinutesPadded, formatTimeOfDay, isLoggable,
-  logSummary, nextWorkday, parseDuration, rowModel, sentComment, shiftDate, tomorrowCalendar, tomorrowLabel,
+  logSummary, parseDuration, rowModel, sentComment, shiftDate,
 } from './reviewLogic';
-import { DAY_TARGET_MINUTES } from '../Timer/TimerDayTimeline';
 import { makeEntry, asMerged, FIXTURE_DATE } from '../../test/logFixtures';
-import type { CalendarProposal } from '../../types';
 
 describe('reviewLogic.logSummary', () => {
   const day = [
@@ -113,43 +111,17 @@ describe('reviewLogic dates', () => {
     expect(shiftDate('2026-12-31', 1)).toBe('2027-01-01');
     expect(shiftDate('2026-01-01', -1)).toBe('2025-12-31');
   });
-
-  it('nextWorkday skips weekends', () => {
-    expect(nextWorkday('2026-09-25')).toBe('2026-09-28'); // Fri → Mon
-    expect(nextWorkday('2026-09-26')).toBe('2026-09-28'); // Sat → Mon
-    expect(nextWorkday('2026-09-27')).toBe('2026-09-28'); // Sun → Mon
-    expect(nextWorkday('2026-09-28')).toBe('2026-09-29'); // Mon → Tue
-    expect(nextWorkday('2026-09-24')).toBe('2026-09-25'); // Thu → Fri
-  });
-
-  it('tomorrowLabel reads `Mon 28 Sep` from a Friday', () => {
-    expect(tomorrowLabel('2026-09-25')).toBe('Mon 28 Sep');
-  });
-});
-
-describe('reviewLogic.tomorrowCalendar', () => {
-  const p = (minutes: number, dismissed: 0 | 1 = 0): CalendarProposal => ({
-    id: `p${minutes}`, event_uid: 'u', title: 'M', start_at: '', end_at: '', duration_minutes: minutes, date: FIXTURE_DATE,
-    accepted: 0, dismissed, task_id: null, comment: null, logged: 0,
-  });
-
-  it('counts non-dismissed meetings and floors free time at 0 using DAY_TARGET_MINUTES', () => {
-    expect(DAY_TARGET_MINUTES).toBe(360);
-    expect(tomorrowCalendar([p(60), p(30), p(45, 1)])).toEqual({ meetings: 2, meetingMinutes: 90, freeMinutes: 270 });
-    expect(tomorrowCalendar([p(300), p(120)])).toEqual({ meetings: 2, meetingMinutes: 420, freeMinutes: 0 });
-    expect(tomorrowCalendar([])).toEqual({ meetings: 0, meetingMinutes: 0, freeMinutes: 360 });
-  });
 });
 
 describe('reviewLogic.rowModel', () => {
   it('open pomodoro row: amber dot, local time, compact duration', () => {
     expect(rowModel(asMerged(makeEntry('pomodoro', { startTime: `${FIXTURE_DATE}T09:05:00`, durationMinutes: 85 })))).toEqual({
-      kind: 'open', dotClass: 'bg-focus', timeText: '09:05', durText: '1h 25m', billable: true,
+      kind: 'open', dotClass: 'bg-accent', timeText: '09:05', durText: '1h 25m', billable: true,
     });
   });
 
   it('calendar rows use the blue dot; kinds follow proposal / logged / break', () => {
-    expect(rowModel(asMerged(makeEntry('calendar'))).dotClass).toBe('bg-blue-400');
+    expect(rowModel(asMerged(makeEntry('calendar'))).dotClass).toBe('bg-txt-secondary');
     expect(rowModel(asMerged(makeEntry('proposal'))).kind).toBe('proposal');
     expect(rowModel(asMerged(makeEntry('logged', { billable: false })))).toMatchObject({ kind: 'logged', billable: false });
     expect(rowModel(asMerged(makeEntry('break', { startTime: null })))).toMatchObject({ kind: 'break', dotClass: 'bg-break', timeText: '--:--', durText: '5m' });

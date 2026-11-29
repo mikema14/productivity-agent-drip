@@ -1,3 +1,4 @@
+import { listColorVars } from '../../utils/listColors';
 import { useEffect } from 'react';
 import { useListsStore } from '../../stores/listsStore';
 import { listSubtitle } from '../Plan/boardLogic';
@@ -9,9 +10,9 @@ interface ListsPanelProps {
   onCreateList: () => void;
 }
 
-const ROW = 'w-full flex items-center gap-2.5 px-2.5 rounded-[2px] text-left font-display transition-colors duration-150';
-const ROW_IDLE = 'text-txt-primary hover:bg-focus/5';
-const ROW_ACTIVE = 'bg-focus/10 text-focus';
+const ROW = 'w-full flex items-center gap-2.5 px-2.5 rounded-md text-left font-display transition-colors duration-150';
+const ROW_IDLE = 'text-txt-primary hover:bg-drip-elevated';
+const ROW_ACTIVE = 'bg-accent/10 text-accent-tx';
 
 /**
  * Plan's left aside (mockup Plan.dc.html:64-94): All tasks, one row per list
@@ -46,7 +47,7 @@ export default function ListsPanel({ view, onNavigate, onCreateList }: ListsPane
           onClick={() => onCreateList()}
           aria-label="New list"
           title="Create list"
-          className="w-6 h-6 flex items-center justify-center border border-drip-border rounded-[2px] text-txt-secondary hover:text-txt-primary hover:bg-focus/5 transition-colors"
+          className="w-6 h-6 flex items-center justify-center border border-drip-border rounded-md text-txt-secondary hover:text-txt-primary hover:bg-drip-elevated transition-colors"
         >
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5">
             <line x1="6" y1="2" x2="6" y2="10" />
@@ -79,10 +80,10 @@ export default function ListsPanel({ view, onNavigate, onCreateList }: ListsPane
               aria-pressed={active}
               className={`${ROW} min-h-[44px] py-1.5 ${active ? ROW_ACTIVE : ROW_IDLE}`}
             >
-              <span data-testid="list-color" className="w-2 h-2 rounded-full shrink-0 mx-[3px]" style={{ backgroundColor: list.color }} />
+              <span data-testid="list-color" className="w-2 h-2 rounded-full shrink-0 mx-[3px] list-color-bg" style={listColorVars(list.color)} />
               <span className="flex-1 min-w-0 flex flex-col gap-px">
                 <span className="text-[13.5px] truncate">{list.name}</span>
-                <span data-task-id={list.task_id || undefined} className={`text-[11px] truncate ${active ? 'text-focus/70' : 'text-txt-muted'} ${list.task_id ? 'font-mono text-[10.5px]' : ''}`}>
+                <span data-task-id={list.task_id || undefined} className={`text-[11px] truncate ${active ? 'text-accent-tx' : 'text-txt-muted'} ${list.task_id ? 'font-mono text-[10.5px]' : ''}`}>
                   {listSubtitle(list)}
                 </span>
               </span>

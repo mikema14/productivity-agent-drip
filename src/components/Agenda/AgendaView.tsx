@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { AgendaStatus } from '../../types';
 import type { ViewId } from '../Layout/views';
 import KeyButton from '../Timer/KeyButton';
+import { useAgendaStore } from './desk/agendaStore';
 import { useLogStore } from '../../stores/logStore';
 import { todayString } from '../DailyLog/reviewLogic';
 import AgendaDesk from './desk/AgendaDesk';
@@ -11,6 +12,8 @@ export const AGENDA_ORIGIN = 'http://127.0.0.1:8766';
 
 interface Props {
   onNavigate: (view: ViewId) => void;
+  /** Overview's Board is Plan's board: its "new list" opens the window the app holds. */
+  onCreateList?: () => void;
 }
 
 /** Which look of the Agenda opens: the new desk (default since M6) or the classic page in the iframe (frozen, behind a link until Marek's verdict). */
@@ -28,10 +31,17 @@ const writeLook = (look: Look) => {
  * (electron/agendaServer.ts); the page is mounted only while Agenda is open, so each visit loads it fresh
  * and the page logs the visit (R37 „používáš to“).
  */
-export default function AgendaView({ onNavigate }: Props) {
+export default function AgendaView({ onNavigate, onCreateList }: Props) {
   const [status, setStatus] = useState<AgendaStatus | null>(null);
   const [look, setLook] = useState<Look>(readLook);
   const chooseLook = (next: Look) => { writeLook(next); setLook(next); };
+
+  // The sidebar's Classic link, and its views / Step rules / Feedback (which need the desk): switch the look, once.
+  const command = useAgendaStore(s => s.command);
+  useEffect(() => {
+    if (!command) return;
+    if (command.kind === 'classic') { useAgendaStore.getState().clearCommand(); chooseLook('classic'); } else if (look === 'classic') chooseLook('desk');
+  }, [command, look]);
 
   // Review on today (R1), like Now's „Review day →“: used by the classic page's message and the new desk's Open Review.
   const openReview = useCallback(() => {
@@ -85,8 +95,10 @@ export default function AgendaView({ onNavigate }: Props) {
     setTimeout(wait, POLL_MS);
   };
 
-  if (status?.state === 'ready' && look === 'desk') {
-    return <AgendaDesk onClassic={() => chooseLook('classic')} onReview={openReview} />;
+  // Today, Later and Overview (with its Board) are made of the plan too, which never needed the Agenda server: they open whatever the server is doing and show the plan items, and the cards when the server answers.
+  const planViewOpen = useAgendaStore(s => s.view === 'overview' || s.view === 'later' || s.view === 'today');
+  if ((status?.state === 'ready' || planViewOpen) && look === 'desk') {
+    return <AgendaDesk onReview={openReview} onNavigate={onNavigate} onCreateList={onCreateList} />;
   }
 
   if (status?.state === 'ready') {

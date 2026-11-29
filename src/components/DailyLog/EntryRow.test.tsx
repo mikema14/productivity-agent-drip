@@ -39,7 +39,7 @@ describe('EntryRow — select', () => {
 
   it('a row without a task: amber tint, disabled checkbox, dashed + Assign task (R22)', () => {
     const { row } = renderRow(asMerged(makeEntry('adhoc', { taskId: null })));
-    expect(row.className).toContain('bg-focus/[0.05]');
+    expect(row.className).toContain('bg-accent/[0.06]');
     const box = screen.getByRole('checkbox', { name: 'Log this entry (needs a task)' });
     expect(box).toBeDisabled();
     expect(box).toHaveAttribute('title', 'Needs a task');
@@ -261,8 +261,8 @@ describe('EntryRow — actions and errors', () => {
     expect(screen.queryByRole('button', { name: 'Open Settings' })).toBeNull();
   });
 
-  it('calendar rows keep the blue dot, focus rows the amber one', () => {
+  it('calendar rows keep a neutral dot, focus rows the accent one', () => {
     renderRow(asMerged(makeEntry('calendar')));
-    expect(screen.getByTestId('entry-dot')).toHaveClass('bg-blue-400');
+    expect(screen.getByTestId('entry-dot')).toHaveClass('bg-txt-secondary');
   });
 });

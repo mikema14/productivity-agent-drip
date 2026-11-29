@@ -124,21 +124,21 @@ export default function TimelineView({ entries }: TimelineViewProps) {
   // Block styling based on entry type/source
   const getBlockClasses = (entry: LogEntry) => {
     const isBreak = entry.source === 'break';
-    if (isBreak) return 'bg-break/10 border-break/40';
+    if (isBreak) return 'bg-break/5 border-break/40';
     if (entry.type === 'calendar') {
-      if (entry.isProposal) return 'bg-blue-500/5 border-blue-500/40 border-dashed';
-      return 'bg-blue-500/15 border-blue-500/40';
+      if (entry.isProposal) return 'bg-transparent border-txt-dim border-dashed';
+      return 'bg-drip-elevated border-txt-dim';
     }
-    if (entry.type === 'adhoc') return 'bg-focus/5 border-focus/30 border-dashed';
-    if (entry.logged) return 'bg-focus/15 border-focus/40';
-    return 'bg-focus/10 border-focus/30';
+    if (entry.type === 'adhoc') return 'bg-accent/5 border-accent/30 border-dashed';
+    if (entry.logged) return 'bg-accent/15 border-accent/40';
+    return 'bg-accent/10 border-accent/30';
   };
 
   // Text color for duration label
   const getDurationColor = (entry: LogEntry) => {
     if (entry.source === 'break') return 'text-break';
-    if (entry.type === 'calendar') return 'text-blue-400';
-    return 'text-focus';
+    if (entry.type === 'calendar') return 'text-txt-secondary';
+    return 'text-accent-tx';
   };
 
   return (
@@ -156,7 +156,7 @@ export default function TimelineView({ entries }: TimelineViewProps) {
                   <span className="w-12 text-right pr-2 text-xs text-txt-dim font-mono -mt-2">
                     {hour.toString().padStart(2, '0')}:00
                   </span>
-                  <div className="flex-1 border-t border-dashed border-focus/10" />
+                  <div className="flex-1 border-t border-dashed border-drip-border" />
                 </div>
               </div>
             );
@@ -195,7 +195,7 @@ export default function TimelineView({ entries }: TimelineViewProps) {
               return (
                 <div
                   key={id}
-                  className={`absolute left-14 right-4 rounded-[2px] border transition-colors overflow-hidden ${getBlockClasses(entry)}`}
+                  className={`absolute left-14 right-4 rounded-md border transition-colors overflow-hidden ${getBlockClasses(entry)}`}
                   style={{ top, height }}
                 >
                   <div className="px-2 py-1 flex items-center gap-2 h-full">
@@ -203,19 +203,19 @@ export default function TimelineView({ entries }: TimelineViewProps) {
                       {entry.durationMinutes}m
                     </span>
                     {isBreak && (
-                      <span className="text-xs text-break/70">Break</span>
+                      <span className="text-xs text-break">Break</span>
                     )}
                     {!isBreak && entry.taskId && (
                       <span data-task-id={entry.taskId} className="text-xs font-mono text-txt-muted">{entry.taskId}</span>
                     )}
                     {!isBreak && entry.type === 'calendar' && (
-                      <span className="text-xs text-blue-400/70 truncate">{entry.title}</span>
+                      <span className="text-xs text-txt-secondary truncate">{entry.title}</span>
                     )}
                     {!isBreak && entry.type !== 'calendar' && entry.comment && height > 30 && (
-                      <span className="text-xs text-txt-dim truncate">{entry.comment}</span>
+                      <span className="text-xs text-txt-secondary truncate">{entry.comment}</span>
                     )}
                     {!isBreak && entry.logged && (
-                      <span className="text-xs text-focus ml-auto">&#10003;</span>
+                      <span className="text-xs text-accent-tx ml-auto">&#10003;</span>
                     )}
                   </div>
                 </div>
@@ -233,7 +233,7 @@ export default function TimelineView({ entries }: TimelineViewProps) {
 
             return (
               <div
-                className="absolute left-14 right-4 rounded-[2px] border border-focus/40 hatched-pattern bg-focus/5 overflow-hidden"
+                className="absolute left-14 right-4 rounded-md border border-focus/40 hatched-pattern bg-focus/5 overflow-hidden"
                 style={{ top: Math.max(0, top), height }}
               >
                 <div className="px-2 py-1 flex items-center gap-2 h-full">
@@ -244,9 +244,9 @@ export default function TimelineView({ entries }: TimelineViewProps) {
                     <span data-task-id={currentTaskId} className="text-xs font-mono text-txt-muted">{currentTaskId}</span>
                   )}
                   {intention && height > 30 && (
-                    <span className="text-xs text-txt-dim truncate">{intention}</span>
+                    <span className="text-xs text-txt-secondary truncate">{intention}</span>
                   )}
-                  <span className="text-xs text-focus/60 ml-auto font-mono animate-pulse-subtle">
+                  <span className="text-xs text-focus ml-auto font-mono animate-pulse-subtle">
                     In progress...
                   </span>
                 </div>
@@ -264,13 +264,13 @@ export default function TimelineView({ entries }: TimelineViewProps) {
 
             return (
               <div
-                className="absolute left-14 right-4 rounded-[2px] border border-break/40 hatched-pattern-break bg-break/5 overflow-hidden"
+                className="absolute left-14 right-4 rounded-md border border-break/40 hatched-pattern-break bg-break/5 overflow-hidden"
                 style={{ top: Math.max(0, top), height }}
               >
                 <div className="px-2 py-1 flex items-center gap-2 h-full">
                   <span className="text-xs font-mono text-break font-medium">{elapsedMin}m</span>
-                  <span className="text-xs text-break/70">Break</span>
-                  <span className="text-xs text-break/60 ml-auto font-mono animate-pulse-subtle">
+                  <span className="text-xs text-break">Break</span>
+                  <span className="text-xs text-break ml-auto font-mono animate-pulse-subtle">
                     On break...
                   </span>
                 </div>
@@ -282,9 +282,9 @@ export default function TimelineView({ entries }: TimelineViewProps) {
           {isToday && currentTimeTop >= 0 && currentTimeTop <= totalHours * HOUR_HEIGHT && (
             <div className="absolute left-12 right-4 pointer-events-none" style={{ top: currentTimeTop }}>
               <div className="flex items-center gap-1.5 -translate-y-1/2">
-                <span className="w-[7px] h-[7px] bg-focus -ml-[3px]" />
-                <span className="flex-1 border-t border-focus" />
-                <span className="font-mono text-[10px] font-semibold tracking-[0.5px] text-drip-bg bg-focus px-1.5 leading-4">
+                <span className="w-[7px] h-[7px] bg-accent -ml-[3px]" />
+                <span className="flex-1 border-t border-accent" />
+                <span className="font-mono text-[10px] font-semibold tracking-[0.5px] text-on bg-accent rounded px-1.5 leading-4">
                   NOW {currentTime.getHours().toString().padStart(2, '0')}:{currentTime.getMinutes().toString().padStart(2, '0')}
                 </span>
               </div>
@@ -303,7 +303,7 @@ export default function TimelineView({ entries }: TimelineViewProps) {
             {unscheduledEntries.map((entry) => (
               <div
                 key={entry.id}
-                className={`rounded-[2px] border px-2 py-1.5 text-xs ${getBlockClasses(entry)}`}
+                className={`rounded-md border px-2 py-1.5 text-xs ${getBlockClasses(entry)}`}
               >
                 <div className="flex items-center gap-2">
                   <span className={`font-mono font-medium ${getDurationColor(entry)}`}>
@@ -314,7 +314,7 @@ export default function TimelineView({ entries }: TimelineViewProps) {
                   )}
                   <span className="text-txt-primary truncate">{entry.title}</span>
                   {entry.logged && (
-                    <span className="text-focus ml-auto">&#10003;</span>
+                    <span className="text-accent-tx ml-auto">&#10003;</span>
                   )}
                 </div>
               </div>

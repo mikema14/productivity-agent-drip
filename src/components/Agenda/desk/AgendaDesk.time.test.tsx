@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AgendaDesk from './AgendaDesk';
+import { renderDesk } from './deskTestKit';
+import Sidebar from '../../Layout/Sidebar';
 import AgendaView from '../AgendaView';
 import { useAgendaStore } from './agendaStore';
 import { useLogStore } from '../../../stores/logStore';
@@ -54,7 +56,7 @@ afterEach(() => { useAgendaStore.getState().stopPolling(); });
 async function openLog(opts: Parameters<typeof fakeServer>[0] = {}, onReview?: () => void) {
   const user = userEvent.setup();
   const srv = fakeServer(opts);
-  render(<AgendaDesk onClassic={vi.fn()} onReview={onReview} />);
+  renderDesk(<AgendaDesk onReview={onReview} />);
   await screen.findByRole('group', { name: 'Client' });
   await settle();
   await user.click(screen.getByRole('button', { name: /^Log time/ }));
@@ -249,7 +251,7 @@ describe('AgendaView: Open Review', () => {
     fakeServer();
     window.agendaAPI = { ...window.agendaAPI!, status: vi.fn(async () => ({ state: 'ready' as const, url: 'http://127.0.0.1:8766/?from=drip' })) };
     useLogStore.getState().setSelectedDate('2020-01-01');
-    render(<AgendaView onNavigate={onNavigate} />);
+    render(<><Sidebar view="agenda" onNavigate={onNavigate} /><AgendaView onNavigate={onNavigate} /></>);
     await screen.findByRole('group', { name: 'Client' });
     await settle();
     await user.click(screen.getByRole('button', { name: /^Log time/ }));

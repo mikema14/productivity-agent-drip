@@ -62,12 +62,6 @@ export interface CalendarProposal {
   task_id: string | null;
 }
 
-export interface DailyIntention {
-  text: string;
-  completed: boolean;
-  taskId?: string;
-}
-
 export interface WeeklySummary {
   week_start: string;
   total_minutes: number;

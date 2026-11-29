@@ -74,6 +74,16 @@ describe('agenda:request (allow-list and target)', () => {
     }
   });
 
+  it('lets History through with an optional week and nothing else (C11)', async () => {
+    for (const p of ['/api/history', '/api/history?week=2026-11-23']) expect(isAllowedAgendaRequest('GET', p), p).toBe(true);
+    for (const p of ['/api/history?week=x', '/api/history?week=2026-11-23&x=1', '/api/history?x=1', '/api/history/', '/api/history?week=2026-11-23 ', '/api/historyx']) {
+      expect(isAllowedAgendaRequest('GET', p), p).toBe(false);
+    }
+    const send = ok();
+    await agendaRequest('GET', '/api/history?week=2026-11-23', undefined, { send, fixture: true });
+    expect(send.mock.calls[0][0]).toMatchObject({ method: 'GET', path: '/api/history?week=2026-11-23' });
+  });
+
   it('refuses a method that does not belong to the path, or an unknown method', async () => {
     const send = ok();
     for (const [m, p] of [['POST', '/api/now'], ['GET', '/api/act'], ['PUT', '/api/now'], ['DELETE', '/api/act'], [undefined, '/api/now']] as const) {
@@ -82,6 +92,9 @@ describe('agenda:request (allow-list and target)', () => {
     expect(send).not.toHaveBeenCalled();
     expect(isAllowedAgendaRequest('GET', '/api/rules')).toBe(true);
     expect(isAllowedAgendaRequest('POST', '/api/time')).toBe(true);
+    expect(isAllowedAgendaRequest('POST', '/api/link')).toBe(true);
+    expect(isAllowedAgendaRequest('GET', '/api/link')).toBe(false);
+    expect(isAllowedAgendaRequest('POST', '/api/history')).toBe(false);
   });
 
   it('sends allowed requests to 127.0.0.1 with X-Drip, on the fixture port in fixture mode', async () => {

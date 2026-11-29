@@ -59,10 +59,27 @@ export interface AgendaCard {
   step_source: string | null;
   facts: Record<string, unknown> | null;
   last_time: string | null;
+  /** Focus saved today on this card (sessions joined to it by `agenda_links`); the running one is not in it yet. */
+  focus_minutes_today?: number;
+  focus_sessions_today?: number;
   /** The background session of the card, when it has one. */
   session?: { id: string; state: string | null; label: string | null; name?: string | null } | null;
   /** Made-up card (fixture or test task). */
   is_test?: boolean;
+  /** Later (C3): the open plan item this card is joined to, else null. */
+  plan?: AgendaPlan | null;
+  /** A card Later put in the plan sleeps with an empty date; a plain snooze has one. */
+  snooze_until?: string | null;
+}
+
+export type PlanColumn = 'today' | 'this_week' | 'backlog';
+
+export interface AgendaPlan {
+  item_id: string;
+  column: PlanColumn;
+  title: string;
+  list?: string;
+  task_id: number | null;
 }
 
 export interface AgendaLogged {
@@ -79,6 +96,8 @@ export interface AgendaNow {
   info: AgendaCard[];
   to_log: AgendaCard[];
   logged: AgendaLogged[];
+  /** C10: cards that sleep: Later put them in the plan (empty `snooze_until`, they carry `plan`) or Snooze until a day. */
+  later?: AgendaCard[];
   counts: { waiting: number; cards: number; info: number; to_log: number };
   sources: Record<'easy8' | 'teams' | 'mail', { fetched_at: string | null }>;
   cursor: unknown;
@@ -139,7 +158,34 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: Record<strin
   }
 }
 
+/** Answer of /api/history (C11): one week, read only. `next` is null for this week and later ones; a week with nothing in it is zeros and an empty list. */
+export interface HistoryDay { date: string; minutes: number; focus?: number; manual?: number; meetings?: number }
+export interface HistoryClosed {
+  id: number;
+  title: string | null;
+  source: AgendaCard['source'];
+  task_id: number | null;
+  state: 'done' | 'approved' | 'answered' | 'dismissed';
+  /** The way it ended, in words (`Approved, posted to Easy8`, `Focus, 3 sessions`, `Not for me`). */
+  outcome: string;
+  minutes: number;
+  closed_at: string;
+  waited?: boolean;
+}
+export interface AgendaHistory {
+  ok: boolean;
+  week: string;
+  prev: string;
+  next: string | null;
+  totals: { logged_minutes: number; cards_closed: number; steps_run_unchanged: { good: number; total: number }; waited_over_day: number };
+  days: HistoryDay[];
+  sources: { focus: number; manual: number; meetings: number };
+  closed: HistoryClosed[];
+}
+
 export const agendaGet = <T>(path: '/api/now' | '/api/rules') => call<T>('GET', path);
+/** One read of a week of History (`week` = its Monday, YYYY-MM-DD; none = this week). */
+export const agendaHistory = (week?: string | null) => call<AgendaHistory>('GET', week ? `/api/history?week=${week}` : '/api/history');
 export const agendaPost = <T = unknown>(path: string, body: Record<string, unknown> = {}) => call<T>('POST', path, body);
 
 /** The same click line the classic page writes: what was clicked and on which card (null = the page itself). */
