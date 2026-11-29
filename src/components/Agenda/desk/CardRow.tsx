@@ -50,6 +50,7 @@ export default function CardRow({ item, selected, onSelect, focusing }: Props) {
         {c.is_test ? <span className="ad-tag">Test</span> : null}
         {focusing ? <span className="ad-or" data-testid="focus-tag"><FocusClock /></span> : <FocusTag cardId={c.id} />}
         {step ? <span className="ad-step">{step}</span> : c.state === 'new' && !c.suggested_step && c.step_source !== 'pending' ? <span>no step</span> : null}
+        {c.state === 'new' && c.shadow?.draft ? <span className="ad-tag" data-testid="shadow-ready" title="A draft is ready inside the card">draft ready</span> : null}
         {c.state !== 'new' ? <span className={tone}>{st.label}</span> : c.step_source === 'pending' ? <span>{st.label}…</span> : null}
       </span>
       {question ? <div className="q">{question}</div> : null}

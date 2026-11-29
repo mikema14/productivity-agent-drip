@@ -35,6 +35,24 @@ class FixtureServer(unittest.TestCase):
     def lines(self):
         return LOG.read_text().splitlines() if LOG.exists() else []
 
+    def test_shadow_drafts_a_flag_and_the_three_choices(self):
+        cards = {c["id"]: c for c in self.get("/api/now")["cards"]}
+        self.assertEqual(sorted(i for i, c in cards.items() if (c.get("shadow") or {}).get("draft")), [9001, 9003, 9004])
+        self.assertTrue(cards[9002]["shadow"]["flag"])
+        self.assertIsNone(cards[9005]["shadow"])
+        before = len(self.lines())
+        try:
+            self.assertEqual(self.post("/api/shadow", {"id": 9004, "choice": "ignore"})[1]["ok"], True)
+            self.assertFalse(self.post("/api/shadow", {"id": 9004, "choice": "use"})[1]["ok"])      # already decided
+            self.assertFalse(self.post("/api/shadow", {"id": 9005, "choice": "use"})[1]["ok"])      # no draft
+            self.assertEqual(len(self.lines()) - before, 3)                                           # one line per POST
+            self.assertIsNone({c["id"]: c for c in self.get("/api/now")["cards"]}[9004]["shadow"])
+            self.assertEqual(self.post("/api/shadow", {"id": 9001, "choice": "use"})[1]["ok"], True)
+            used = {c["id"]: c for c in self.get("/api/now")["cards"]}[9001]
+            self.assertEqual((used["state"], used["shadow"], bool(used["draft"])), ("waiting", None, True))
+        finally:
+            fs.SHADOW_DONE.clear()
+
     def test_now_covers_states_and_sources(self):
         d = self.get("/api/now")
         cards = d["cards"]

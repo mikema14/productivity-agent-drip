@@ -58,6 +58,21 @@ NOT_FOR_EASY8 = re.compile(r"\[\?|smaž před odesláním|pro marka|delete befor
 MAIL_RULE = ("Easy8's company rule needs a human confirmation for the Outlook draft tool (outlook_create_reply_draft). "
              "Confirm it in the Claude app, then approve again.")
 
+# Shadow (pre-work): made-up drafts the "shadow" prepared on its own for three new cards, and one card it left alone because
+# its text looked like it steers an assistant. Use / Edit put the draft on the card (state waiting, with a draft), Ignore hides
+# it; until restart. POST /api/shadow answers like the real one.
+SHADOW_DRAFTS = {
+    9001: {"text": "Rough estimate: **1.5 to 2 MD**.\n\n- Option A: raise the upload limit and stream the file in parts (1.5 MD).\n- Option B: move the export to a background flow with a download link (2 MD).\n\nAssumption: the files stay under 200 MB. I can start once you pick an option.",
+           "kind": "/quick-estimate", "outside": True},
+    9003: {"text": "Dobrý den,\n\nděkuji za nabídku. Webhook projekt rádi potvrdíme, jen bychom chtěli upřesnit, zda cena zahrnuje i testování na produkci. Pokud ano, můžeme začít příští týden.\n\nS pozdravem\nMarek", "kind": "/post", "outside": True},
+    9004: {"text": "Smallest version: one n8n flow that runs on Monday, collects the open client tasks from Easy8 and posts one list to your own Teams chat. About half a day. Next step: pick the day and the chat.",
+           "kind": "research", "outside": False},
+}
+SHADOW_FLAGS = {9002: "tells the assistant to ignore its task and asks to run a command"}
+SHADOW_DONE = {}   # card id -> "use" | "edit" | "ignore"
+SHADOW_COUNTS = {"on": True, "paused": False, "hold": False, "running": 0, "today": 3, "days": 14, "ready": 7, "ready_before_open": 6,
+                 "shown": 6, "used": 2, "edited": 3, "ignored": 1, "flagged": 1, "runs": 8, "failed": 1}
+
 FIXED_RULES = (
     "Drip rules (always added):\n"
     "You may write files in the project folder only. Send nothing to people or outside on your own; prepare it as a "
@@ -126,6 +141,16 @@ def fresh_card(c, now):
     c.setdefault("state_since", c["created_at"])
     c.setdefault("focus_minutes_today", 0)
     c.setdefault("focus_sessions_today", 0)
+    done = SHADOW_DONE.get(c["id"])
+    sh = SHADOW_DRAFTS.get(c["id"])
+    c["shadow"] = None
+    if sh and not done and c.get("state") == "new":
+        c["shadow"] = {"draft": {"text": sh["text"], "kind": sh["kind"], "at": iso(now - timedelta(minutes=c.get("created_ago_min", 0) // 2 + 1)), "outside": sh["outside"]}}
+    elif c["id"] in SHADOW_FLAGS and c.get("state") == "new":
+        c["shadow"] = {"flag": SHADOW_FLAGS[c["id"]]}
+    if sh and done in ("use", "edit"):
+        c["state"] = "waiting"
+        c["draft"] = {"text": sh["text"], "assignee_id": None, "assignee_name": None, "status_id": None, "status_name": None, "version": 1}
     d = c.get("draft")
     if d and c["id"] in DRAFT_EDITS:
         d["text"] = DRAFT_EDITS[c["id"]]["text"]
@@ -205,7 +230,7 @@ def now_payload():
             "counts": {"waiting": sum(c["state"] in ("new", "waiting") for c in cards), "cards": len(cards),
                        "info": len(info), "to_log": len(to_log)},
             "sources": {s: {"fetched_at": stamp} for s in ("easy8", "teams", "mail")},
-            "cursor": None, "scores": data["scores"],
+            "cursor": None, "scores": data["scores"], "shadow": dict(SHADOW_COUNTS),
             "server": {"collecting": False, "last_collect": stamp, "last_errors": ["Mail: Outlook did not answer"] if SHOW_ERRORS else [], "last_counts": None,
                        "next_collect": iso(now + timedelta(minutes=12)), "notice": "Made-up notice from the server" if SHOW_ERRORS else "",
                        "version": "fixture", "fixture": True}}
@@ -315,6 +340,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path == "/api/feedback":
             return self._json({"ok": True})
+        if path == "/api/shadow":
+            choice = body.get("choice")
+            if choice not in ("use", "edit", "ignore", "shown") or item not in SHADOW_DRAFTS or item in SHADOW_DONE:
+                return self._json({"ok": False, "error": "The card has no shadow draft (it changed meanwhile). Reload the page."})
+            if choice != "shown":
+                SHADOW_DONE[item] = choice
+            return self._json({"ok": True, "item": item, "choice": choice, "logged": True, "fixture": True})
         if path not in ("/api/preview", "/api/start", "/api/open", "/api/act", "/api/approve", "/api/draft", "/api/time", "/api/link"):
             return self._json({"error": "not found"}, 404)
         if item is None:

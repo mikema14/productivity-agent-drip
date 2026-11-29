@@ -15,6 +15,7 @@ export default function Settings() {
     sessionEndOverlay: true,
     raycastFocusEnabled: true,
     idleNudgeEnabled: true,
+    shadowEnabled: false,
   });
 
   const [isSaving, setIsSaving] = useState(false);
@@ -40,6 +41,7 @@ export default function Settings() {
       const sessionEndOverlay = (await window.timerAPI.getSettings('sessionEndOverlay') || 'true') === 'true';
       const raycastFocusEnabled = (await window.timerAPI.getSettings('raycastFocusEnabled') || 'true') === 'true';
       const idleNudgeEnabled = (await window.timerAPI.getSettings('idleNudgeEnabled') || 'true') === 'true';
+      const shadowEnabled = (await window.timerAPI.getSettings('shadowEnabled') || 'false') === 'true';
 
       setSettings({
         apiBaseUrl,
@@ -55,6 +57,7 @@ export default function Settings() {
         sessionEndOverlay,
         raycastFocusEnabled,
         idleNudgeEnabled,
+        shadowEnabled,
       });
     } catch (error) {
       console.error('Failed to load settings:', error);
@@ -81,6 +84,7 @@ export default function Settings() {
       await window.timerAPI.setOverlayEnabled(settings.sessionEndOverlay);
       await window.timerAPI.saveSettings('raycastFocusEnabled', settings.raycastFocusEnabled.toString());
       await window.timerAPI.saveSettings('idleNudgeEnabled', settings.idleNudgeEnabled.toString());
+      await window.timerAPI.saveSettings('shadowEnabled', settings.shadowEnabled.toString());
 
       setSaveMessage({ type: 'success', text: 'Settings saved successfully!' });
       setTimeout(() => setSaveMessage(null), 3000);
@@ -378,6 +382,33 @@ export default function Settings() {
               <p className="text-xs text-txt-dim">
                 Each focus session starts a matching Raycast Focus session, and pausing, stopping or finishing
                 in Drip ends it. Starting a session replaces any Focus session started in Raycast.
+              </p>
+            </div>
+          </section>
+
+          {/* Shadow */}
+          <section>
+            <h2 className="text-lg font-display font-semibold text-txt-primary mb-4">Shadow</h2>
+            <div className="space-y-4 bg-transparent border border-drip-border rounded-md p-6">
+              <div className="flex items-center">
+                <input
+                  type="checkbox"
+                  id="shadowEnabled"
+                  checked={settings.shadowEnabled}
+                  onChange={(e) => setSettings({ ...settings, shadowEnabled: e.target.checked })}
+                  className="w-4 h-4 accent-accent border-drip-border bg-transparent rounded focus:ring-accent/30"
+                />
+                <label htmlFor="shadowEnabled" className="ml-2 text-sm font-medium text-txt-secondary">
+                  Prepare a first draft for new cards in Waiting on you
+                </label>
+              </div>
+              <p className="text-xs text-txt-dim">
+                Off by default. Only for cards that arrive after you switch it on, and only for small kinds of step
+                (an estimate, a short reply, a look into what is going on). It works while Drip is open: at most 2
+                runs at once, 8 a day, 15 minutes each. The draft waits inside the card (Use, Edit or Ignore); it never
+                sends or posts anything. Text from other people is handled without any tools, and a card whose text
+                tries to steer the assistant is left for your click. After 3 failed runs in a row it pauses: switch it
+                off and on again to resume.
               </p>
             </div>
           </section>

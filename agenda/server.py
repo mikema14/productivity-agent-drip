@@ -27,6 +27,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import drip_v2 as dv  # noqa: E402  pure helpers only (folders, test-task prefix); writes still go through the CLI
 import session_tools as session_tools_cfg  # noqa: E402
+import shadow as sh  # noqa: E402
 import step_agent  # noqa: E402
 HOST, PORT = "127.0.0.1", int(os.environ.get("DRIP_AGENDA_PORT", "8766"))
 WORK = Path("/Users/marekmikesz/Documents/Claude workplace/Work")
@@ -95,7 +96,7 @@ def env(**extra) -> dict:
 
 
 def drip(args: list[str], stdin: str | None = None, **extra) -> dict:
-    if args and args[0] in ("approve", "time", "suggest", "idea", "score", "lessons"):
+    if args and args[0] in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow"):
         extra["DRIP_V2_SERVER_KEY"] = SERVER_KEY
     with lock:
         try:
@@ -488,6 +489,133 @@ def suggest_pending():
         if c.get("step_source") == "pending" and c["id"] not in agent_inflight:
             agent_inflight.add(c["id"])
             threading.Thread(target=run_step_agent, args=(c,), daemon=True).start()
+
+
+# ---------- shadow: automatic pre-work (switch in Settings, off by default) ----------
+# A card that reaches Waiting on you gets one small automatic run (agenda/shadow.py decides which, and how many); the
+# result is only a draft text that waits inside the card (Use / Edit / Ignore). Nothing here sends or posts anything:
+# a run has an explicit tool list (an empty one for text from outside), no connector, no Bash, and its answer is
+# written to the drafts folder by this server. It runs only while this server runs (Drip open).
+
+shadow_lock = threading.Lock()
+shadow_runs: set = set()          # run ids this process is working on (an open run not in here lost its process)
+shadow_clock = time.time          # tests replace these three
+shadow_sleep = time.sleep
+shadow_popen = None
+
+
+def shadow_spawn(fn, *args):
+    threading.Thread(target=fn, args=args, daemon=True).start()
+
+
+def shadow_setting() -> bool:
+    """Drip's Settings switch `shadowEnabled` (the settings table, read only here). Missing = off."""
+    try:
+        conn = sqlite3.connect(f"file:{ITEMS_DB}?mode=ro", uri=True)
+        row = conn.execute("SELECT value FROM settings WHERE key = 'shadowEnabled'").fetchone()
+        conn.close()
+    except sqlite3.Error:
+        return False
+    return bool(row) and row[0] == "true"
+
+
+def shadow_notice(sm: dict, hold: bool):
+    mine = ("Shadow paused", "Shadow on hold")
+    msg = (f"Shadow paused after {sh.FAIL_PAUSE} failed runs in a row. Switch it off and on in Settings to resume." if sm["paused"]
+           else "Shadow on hold until the Claude usage limit resets." if hold else "")
+    if msg:
+        status["notice"] = msg
+    elif str(status.get("notice") or "").startswith(mine):
+        status["notice"] = ""
+
+
+def shadow_reap(st: dict, now: datetime):
+    """A run that is open in the log but not in this process (the server restarted) is closed as lost, so it does not
+    hold a slot for ever."""
+    sm = sh.summarize(st["events"], now, st.get("hold_until"))
+    for e in sm["open"]:
+        began = sh._t(e["at"])
+        if e["id"] not in shadow_runs and began and (now - began).total_seconds() > sh.LOST_AFTER_S:
+            drip(["shadow", "--phase", "end", "--item", str(e["item"])], stdin=json.dumps({"run": e["id"], "outcome": "lost"}))
+            st["events"].append({"id": -e["id"], "item": e["item"], "phase": "end", "at": iso(now), "outcome": "lost", "run": e["id"]})
+
+
+def prework_pending():
+    """Beside suggest_pending(): every 20 s decide, from the stored log, which waiting card gets its one automatic run.
+    The 'already ran' mark is a row in agenda_events written BEFORE the process starts (a restart never doubles a run)."""
+    on = shadow_setting()
+    with shadow_lock:
+        st = drip(["shadow", "--phase", "state"])
+        if not st.get("ok"):
+            return
+        if on != bool(st.get("on")):
+            drip(["shadow", "--phase", "switch"], stdin=json.dumps({"on": on}))
+            st = drip(["shadow", "--phase", "state"])
+        if not on:
+            shadow_notice({"paused": False}, False)
+            return
+        now = utcnow()
+        shadow_reap(st, now)
+        sm = sh.summarize(st["events"], now, st.get("hold_until"))
+        shadow_notice(sm, sm["hold"])
+        for c in drip(["now"]).get("cards", []):
+            act, info = sh.decide(c, {"on": on}, sm, st.get("since"))
+            if act == "flag":
+                drip(["shadow", "--phase", "flag", "--item", str(c["id"])], stdin=json.dumps({"reasons": info}))
+                sm["tried"].add(c["id"])
+            elif act == "run":
+                folder = card_folder(c)
+                if not folder:
+                    info["tools"] = []        # nothing to read: the run is text only
+                rec = drip(["shadow", "--phase", "start", "--item", str(c["id"])],
+                           stdin=json.dumps({"kind": info["kind"], "outside": info["outside"], "tools": info["tools"]}))
+                if not rec.get("ok"):
+                    continue
+                sm["tried"].add(c["id"])
+                sm["today"] += 1
+                sm["open"].append({"id": rec["id"], "item": c["id"], "phase": "start"})
+                shadow_runs.add(rec["id"])
+                shadow_spawn(run_shadow, c, info, rec["id"], folder)
+            elif act in ("refuse", "wait"):
+                break
+
+
+def run_shadow(card: dict, spec: dict, run_id: int, folder: str | None):
+    """One automatic run: `claude -p` with the explicit tool list of its kind, stopped at 15 minutes. The answer is the draft
+    (written to the drafts folder here, never by the run); then an `end` row says how it ended."""
+    outcome, error, text, seconds = "failed", None, None, 0.0
+    try:
+        project = step_agent.project_extract(folder)
+        prompt = sh.build_prompt(card, spec["kind"], project)
+        tools = spec["tools"]
+        settings = session_tools(card, folder)["settings"] if tools else None
+        res = sh.run_process(sh.command_line(CLAUDE, prompt, tools, settings), cwd=folder if tools else str(DATA), env=env(),
+                             now=shadow_clock, sleep=shadow_sleep, popen=shadow_popen)
+        seconds = res["seconds"]
+        if res["outcome"] == "timeout":
+            outcome, error = "timeout", f"stopped at {sh.LIMIT_S // 60} minutes"
+        elif res["outcome"] == "start_failed":
+            error = res["stderr"][:200]
+        else:
+            got = sh.parse(res["stdout"]) if res["returncode"] == 0 else \
+                {"ok": False, "outcome": "limit" if sh.LIMIT_RE.search(res["stdout"] + res["stderr"]) else "failed",
+                 "error": f"exit {res['returncode']}: {(res['stderr'] or res['stdout'])[-160:]}"}
+            if got["ok"]:
+                text = got["text"]
+                (DRAFTS / f"shadow-{card['id']}.md").write_text(text, encoding="utf-8")
+                drip(["shadow", "--phase", "draft", "--item", str(card["id"])], stdin=json.dumps(
+                    {"run": run_id, "kind": spec["kind"], "outside": spec["outside"], "text": text, "seconds": seconds}))
+                outcome = "ok"
+            else:
+                outcome, error = got["outcome"], got.get("error")
+    except Exception as e:  # noqa: BLE001 - a run that crashes is a failed run, never a dead loop
+        outcome, error = "failed", f"{type(e).__name__}: {e}"
+    finally:
+        body = {"run": run_id, "outcome": outcome, "seconds": seconds, "error": error}
+        if outcome == "limit":
+            body["hold_until"] = iso(utcnow() + timedelta(seconds=sh.HOLD_S))
+        drip(["shadow", "--phase", "end", "--item", str(card["id"])], stdin=json.dumps(body))
+        shadow_runs.discard(run_id)
 
 
 # ---------- sessions ----------
@@ -977,6 +1105,7 @@ def scheduler():
                 threading.Thread(target=collect, daemon=True).start()
             watch_sessions()
             suggest_pending()
+            prework_pending()
         except Exception as e:  # keep the loop alive; show the error on the page
             status["notice"] = f"Background error: {e}"
         time.sleep(20)
@@ -1082,6 +1211,11 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/click":
             what = " ".join(str(body.get("what") or "").split())[:80]
             return self._json(log_click(item, what or "?"))
+        if p == "/api/shadow":  # Use / Edit / Ignore on a shadow draft (and `shown`): exactly one counted event per click
+            choice = body.get("choice")
+            if choice not in ("use", "edit", "ignore", "shown") or item is None:
+                return self._json({"ok": False, "error": "unknown choice"}, 400)
+            return self._json(drip(["shadow", "--phase", choice, "--item", str(item)]))
         if p == "/api/idea":
             where = body.get("to")
             if where not in ("now", "backlog"):

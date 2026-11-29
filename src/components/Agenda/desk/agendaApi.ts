@@ -31,6 +31,19 @@ export interface AgendaDraft {
   version?: number;
 }
 
+/** Shadow (pre-work): a draft the server prepared on its own, or the reason it left the card alone. Only on a card that waits (state new). */
+export interface ShadowInfo {
+  draft?: { text: string; kind: string | null; at: string; outside: boolean };
+  flag?: string;
+}
+
+/** The shadow's numbers for the last 14 days (the two-week verdict counts these). */
+export interface ShadowSummary {
+  on: boolean; paused: boolean; hold: boolean; running: number; today: number; days: number;
+  ready: number; ready_before_open: number; shown: number; used: number; edited: number; ignored: number;
+  flagged: number; runs: number; failed: number;
+}
+
 export interface AgendaCard {
   id: number;
   source: 'easy8' | 'teams' | 'mail' | 'idea';
@@ -70,6 +83,8 @@ export interface AgendaCard {
   plan?: AgendaPlan | null;
   /** A card Later put in the plan sleeps with an empty date; a plain snooze has one. */
   snooze_until?: string | null;
+  /** The shadow's prepared draft (Use / Edit / Ignore), or why it did not work on the card; null = nothing to show. */
+  shadow?: ShadowInfo | null;
 }
 
 export type PlanColumn = 'today' | 'this_week' | 'backlog';
@@ -102,6 +117,7 @@ export interface AgendaNow {
   sources: Record<'easy8' | 'teams' | 'mail', { fetched_at: string | null }>;
   cursor: unknown;
   scores: unknown;
+  shadow?: ShadowSummary;
   server?: { collecting?: boolean; last_collect?: string | null; next_collect?: string | null; notice?: string; last_errors?: string[]; version?: string; fixture?: boolean };
 }
 
