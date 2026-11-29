@@ -15,7 +15,7 @@ real port 8766.
 C2: POST /api/link {id, kind, ref} is answered like the real one (answers `added` once per card, kind and ref; nothing stored
 beyond this process) and every card carries `focus_minutes_today` / `focus_sessions_today` (0 unless made up).
 C0 (phase "Whole Drip", additive only): /api/now also carries one card with focus today (`focus_minutes_today`, in `cards`)
-and `later` = two deferred cards (state snoozed, empty `snooze_until`) each linked to a plan item (`plan`); GET /api/history
+and `later` = two deferred cards (state snoozed, empty `snooze_until`) each linked to a plan item (`plan`) and (C10) one card that sleeps until a day (`snooze_until`, no plan); GET /api/history
 answers for one populated week (the week before the current one) with 5 closed cards, any other week with zeros.
 """
 import hashlib
@@ -87,6 +87,8 @@ LATER_CARDS = [
            created_ago_min=4320, state="snoozed", snooze_until="",
            plan={"item_id": "fixture-li-2", "column": "backlog", "title": "Fixture: Petr wants a short demo of the new workflow", "task_id": None}),
 ]
+# C10: one card that sleeps until a day (Snooze), no plan item; `snooze_until` is set when the payload is made (two days on).
+SLEEPING_CARD = _extra(id=9052, title="Fixture: Check the Acme invoice export next week", task_id=990005, created_ago_min=1440, state="snoozed", snooze_until="")
 # C0: one populated week for GET /api/history; closed cards (state done / approved / answered / dismissed) with outcome and minutes.
 HISTORY_DAY_MINUTES = (95, 120, 150, 60, 140, 0, 0)              # Mon..Sun
 HISTORY_SOURCE_MINUTES = {"focus": 330, "manual": 175, "meetings": 60}  # same total as the days
@@ -195,6 +197,9 @@ def now_payload():
         logged.append(r)
     stamp = iso(now - timedelta(minutes=3))
     later = [fresh_card(c, now) for c in LATER_CARDS]
+    sleeping = fresh_card(SLEEPING_CARD, now)
+    sleeping["snooze_until"] = (now + timedelta(days=2)).date().isoformat()
+    later.append(sleeping)
     return {"cards": cards, "info": info, "to_log": to_log, "logged": logged, "later": later,
             "counts": {"waiting": sum(c["state"] in ("new", "waiting") for c in cards), "cards": len(cards),
                        "info": len(info), "to_log": len(to_log)},

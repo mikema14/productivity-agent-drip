@@ -23,16 +23,22 @@ export function pollDelay(now: AgendaNow | null, open: boolean): number {
 /** After a refresh: keep the selected card (also one shown under Log time or For info); if it vanished, take the next one in the list order (or the last). */
 export function keepSelection(prev: AgendaNow | null, next: AgendaNow, id: number | null): number | null {
   if (id === null || next.cards.some(c => c.id === id)) return id;
-  if ((next.info ?? []).some(c => c.id === id) || (next.to_log ?? []).some(c => c.id === id) || (next.logged ?? []).some(c => c.id === id)) return id;
+  if ((next.info ?? []).some(c => c.id === id) || (next.later ?? []).some(c => c.id === id) || (next.to_log ?? []).some(c => c.id === id) || (next.logged ?? []).some(c => c.id === id)) return id;
   const idx = prev ? prev.cards.findIndex(c => c.id === id) : -1;
   if (idx < 0 || next.cards.length === 0) return next.cards[0]?.id ?? null;
   const after = prev!.cards.slice(idx + 1).find(c => next.cards.some(n => n.id === c.id));
   return after?.id ?? next.cards[next.cards.length - 1].id;
 }
 
-export type DeskView = 'waiting' | 'running' | 'today' | 'log' | 'info';
-/** The views that list only Agenda cards (Today also lists meetings and plan items). */
-export type CardView = Exclude<DeskView, 'today'>;
+export type DeskView = 'waiting' | 'running' | 'today' | 'later' | 'overview' | 'log' | 'info';
+/** The views built of rows that may be plan items as well as cards (C9, C10); their selection is `todayKey`. */
+export type RowView = 'today' | 'later' | 'overview';
+/** The views that list only Agenda cards. */
+export type CardView = Exclude<DeskView, RowView>;
+export const isRowView = (v: DeskView): v is RowView => v === 'today' || v === 'later' || v === 'overview';
+
+/** Overview shows a list (default) or today's Plan board with its lists. */
+export type OverviewMode = 'list' | 'board';
 
 /** What the sidebar asks the Agenda to do (it lives outside the desk): consumed once by AgendaDesk (`view`, `feedback`, `rules`); AgendaView also switches to the desk for those and handles `classic`. */
 export type AgendaCommandKind = 'view' | 'feedback' | 'rules' | 'classic';
@@ -44,9 +50,14 @@ interface AgendaStoreState {
   view: DeskView;
   search: string;
   setView: (view: DeskView) => void;
-  /** Today (C9): the selected row by key (`card:<id>`, `plan:<item id>`, `meeting:<proposal id>`); a card row also selects that card, any other row selects no card. */
+  /** Today, Later and Overview (C9, C10): the selected row by key (`card:<id>`, `plan:<item id>`, `meeting:<proposal id>`); a card row also selects that card, any other row selects no card. */
   todayKey: string | null;
   selectToday: (key: string | null) => void;
+  /** Overview (C10): List or Board, and the groups folded away (kept here so they survive switching views). */
+  overviewMode: OverviewMode;
+  setOverviewMode: (mode: OverviewMode) => void;
+  overviewCollapsed: string[];
+  toggleOverviewGroup: (key: string) => void;
   setSearch: (search: string) => void;
   command: AgendaCommand | null;
   sendCommand: (kind: AgendaCommandKind) => void;
@@ -87,6 +98,10 @@ export const useAgendaStore = create<AgendaStoreState>((set, get) => {
     setView: view => set({ view }),
     todayKey: null,
     selectToday: key => set({ todayKey: key, selectedId: key && key.startsWith('card:') ? Number(key.slice(5)) : null }),
+    overviewMode: 'list',
+    setOverviewMode: overviewMode => set({ overviewMode }),
+    overviewCollapsed: [],
+    toggleOverviewGroup: key => set(s => ({ overviewCollapsed: s.overviewCollapsed.includes(key) ? s.overviewCollapsed.filter(k => k !== key) : [...s.overviewCollapsed, key] })),
     setSearch: search => set({ search }),
     command: null,
     sendCommand: kind => set(s => ({ command: { kind, n: (s.command?.n ?? 0) + 1 } })),

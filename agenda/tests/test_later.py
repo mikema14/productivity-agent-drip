@@ -205,6 +205,17 @@ class Later(LaterBase):
         self.cli("now")
         self.assertEqual((self.card(a)["state"], self.card(b)["state"]), ("new", "snoozed"))
 
+    def test_c10_now_lists_the_sleeping_cards_with_their_plan_item_and_date(self):
+        a, b = self.two_cards()
+        self.later(a, "this_week")
+        self.cli("act", "--item", str(b), "--action", "snooze")
+        n = self.cli("now")
+        later = {c["id"]: c for c in n["later"]}
+        self.assertEqual(sorted(later), sorted([a, b]))
+        self.assertEqual(later[a]["plan"]["column"], "this_week"); self.assertFalse(later[a]["snooze_until"])
+        self.assertIsNone(later[b]["plan"]); self.assertTrue(later[b]["snooze_until"])
+        self.assertEqual({c["id"] for c in n["cards"]} & set(later), set(), "a sleeping card is never also a card")
+
     def test_the_list_item_columns_are_untouched(self):
         a, _ = self.two_cards()
         self.later(a, "today")

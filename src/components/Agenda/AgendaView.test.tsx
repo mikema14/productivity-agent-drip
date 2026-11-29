@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import AgendaView from './AgendaView';
 import type { AgendaStatus } from '../../types';
 import { useLogStore } from '../../stores/logStore';
+import { useAgendaStore } from './desk/agendaStore';
 import { todayString } from '../DailyLog/reviewLogic';
 
 const URL = 'http://127.0.0.1:8766/?from=drip';
@@ -59,5 +60,15 @@ describe('AgendaView', () => {
     window.dispatchEvent(new MessageEvent('message', { origin: 'http://127.0.0.1:8766', data: { type: 'drip:navigate', view: 'review' } }));
     expect(onNavigate).toHaveBeenCalledWith('daily-log');
     expect(useLogStore.getState().selectedDate).toBe(todayString());
+  });
+
+  it('the Overview\'s Board (Plan\'s board) opens even when the Agenda server is not running', async () => {
+    localStorage.removeItem('drip.agenda.look');
+    useAgendaStore.setState({ view: 'overview', overviewMode: 'board' });
+    window.agendaAPI = { status: vi.fn(async (): Promise<AgendaStatus> => ({ state: 'failed', url: URL, error: 'Agenda server stopped (exit 1)' })), restart: vi.fn() };
+    render(<AgendaView onNavigate={vi.fn()} />);
+    expect(await screen.findByTestId('plan-subheader')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Restart Agenda' })).toBeNull();
+    useAgendaStore.setState({ view: 'waiting', overviewMode: 'list' });
   });
 });

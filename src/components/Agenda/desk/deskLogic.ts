@@ -1,5 +1,5 @@
 import type { AgendaCard, AgendaLogged, AgendaNow } from './agendaApi';
-import type { CardView, DeskView } from './agendaStore';
+import { isRowView, type CardView, type DeskView } from './agendaStore';
 
 /** Pure logic of the desk screen: which card is in which view and group, search, next/previous, wording. */
 
@@ -16,7 +16,7 @@ export interface DeskGroup {
 /** States that ask for Marek's own act (same list as the classic page). */
 const WAITING_STATES = ['new', 'waiting', 'stuck', 'approve_failed'];
 
-export const VIEW_LABEL: Record<DeskView, string> = { waiting: 'Waiting on you', running: 'Running', today: 'Today', log: 'Log time', info: 'For info' };
+export const VIEW_LABEL: Record<DeskView, string> = { waiting: 'Waiting on you', running: 'Running', today: 'Today', later: 'Later', overview: 'Overview', log: 'Log time', info: 'For info' };
 
 const PLAN_WORD: Record<string, string> = { today: 'Today', this_week: 'This week', backlog: 'Backlog' };
 
@@ -37,7 +37,7 @@ export const titleOf = (x: { title?: string | null }): string => (x.title ?? '')
  */
 export const waitingCount = (now: AgendaNow | null): number => (now?.cards ?? []).filter(isWaiting).length;
 
-/** Today's number is not here: it also counts meetings and plan items (`todayLogic.todayCount`). */
+/** The numbers of Today, Later and Overview are not here: they also count plan items (`todayLogic.todayCount`, `laterLogic.laterCount`, `overviewLogic.overviewCount`). */
 export function viewCounts(now: AgendaNow | null): Record<CardView, number> {
   const cards = now?.cards ?? [];
   return {
@@ -74,7 +74,7 @@ function matches(item: DeskItem, query: string): boolean {
 
 /** Groups of a view in the order /api/now returns the cards: Client, Other, Running (Waiting on you), one group (the rest). */
 export function buildGroups(now: AgendaNow | null, view: DeskView, query = ''): DeskGroup[] {
-  if (!now || view === 'today') return []; // Today is built by `todayLogic.buildToday`
+  if (!now || isRowView(view)) return []; // Today, Later and Overview are built of rows (`todayLogic`, `laterLogic`, `overviewLogic`)
   const cards = now.cards;
   const group = (key: DeskGroup['key'], label: string, items: DeskItem[]): DeskGroup => ({ key, label, items: items.filter(i => matches(i, query)) });
   let groups: DeskGroup[];
@@ -108,7 +108,7 @@ export function headerCount(view: DeskView, groups: DeskGroup[]): number {
 /** Any item of the data by id (cards, log time, info, logged). */
 export function findItem(now: AgendaNow | null, id: number | null): DeskItem | null {
   if (!now || id === null) return null;
-  const card = [...now.cards, ...now.to_log, ...now.info].find(c => c.id === id);
+  const card = [...now.cards, ...now.to_log, ...now.info, ...(now.later ?? [])].find(c => c.id === id);
   if (card) return asCard(card);
   const logged = now.logged.find(l => l.id === id);
   return logged ? { kind: 'logged', id, logged } : null;

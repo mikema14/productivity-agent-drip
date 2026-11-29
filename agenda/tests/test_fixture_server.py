@@ -152,14 +152,16 @@ class FixtureServer(unittest.TestCase):
 
     def test_c0_later_focus_and_history_additions(self):
         d = self.get("/api/now")
-        later = d["later"]                                                  # 2 deferred cards, each with a plan item
+        sleeping = [c for c in d["later"] if not c.get("plan")]             # C10: one card sleeps until a day, no plan item
+        self.assertEqual([c["id"] for c in sleeping], [9052]); self.assertRegex(sleeping[0]["snooze_until"], r"^\d{4}-\d\d-\d\d$")
+        later = [c for c in d["later"] if c.get("plan")]                    # 2 deferred cards, each with a plan item
         self.assertEqual(len(later), 2)
         for c in later:
             self.assertEqual(c["state"], "snoozed"); self.assertEqual(c["snooze_until"], "")
             self.assertTrue(c["plan"]["item_id"] and c["plan"]["column"] in ("today", "this_week", "backlog"))
             self.assertIn("state_since", c)
         self.assertEqual(sorted(bool(c["task_id"]) for c in later), [False, True])
-        self.assertTrue({c["id"] for c in later}.isdisjoint(c["id"] for c in d["cards"]))
+        self.assertTrue({c["id"] for c in d["later"]}.isdisjoint(c["id"] for c in d["cards"]))
         focus = [c for c in d["cards"] if c.get("focus_minutes_today")]     # exactly 1 card with focus today
         self.assertEqual(len(focus), 1); self.assertEqual(focus[0]["task_id"], 704221)
         self.assertGreater(focus[0]["focus_minutes_today"], 0)

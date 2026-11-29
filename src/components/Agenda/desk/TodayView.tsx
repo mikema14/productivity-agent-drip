@@ -14,7 +14,7 @@ interface Props {
 
 const DATE_FORMAT: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short' };
 
-function useScrollTo(selected: boolean) {
+export function useScrollTo(selected: boolean) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { if (selected) ref.current?.scrollIntoView({ block: 'nearest' }); }, [selected]);
   return ref;
@@ -36,7 +36,8 @@ function Meeting({ row, selected, onSelect }: { row: MeetingRow; selected: boole
   );
 }
 
-function Plan({ row, selected, onSelect }: { row: PlanRow; selected: boolean; onSelect: (key: string) => void }) {
+/** A plan item's row: title, task id, list, `from card`, days carried; shared by Today and Later. */
+export function PlanListRow({ row, selected, onSelect }: { row: PlanRow; selected: boolean; onSelect: (key: string) => void }) {
   const ref = useScrollTo(selected);
   const { item } = row;
   return (
@@ -73,7 +74,7 @@ function Focus({ row, selected, onSelect }: { row: FocusRow; selected: boolean; 
 function Row({ row, selected, onSelect }: { row: TodayRow; selected: boolean; onSelect: (key: string) => void }) {
   if (row.kind === 'meeting') return <Meeting row={row} selected={selected} onSelect={onSelect} />;
   if (row.kind === 'focus') return <Focus row={row} selected={selected} onSelect={onSelect} />;
-  if (row.kind === 'plan') return <Plan row={row} selected={selected} onSelect={onSelect} />;
+  if (row.kind === 'plan') return <PlanListRow row={row} selected={selected} onSelect={onSelect} />;
   return <CardRow item={{ kind: 'card', id: row.id, card: row.card }} selected={selected} focusing={row.focusing} onSelect={() => onSelect(row.key)} />;
 }
 

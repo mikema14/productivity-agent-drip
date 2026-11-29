@@ -41,6 +41,7 @@ const ONLY_NOW = arg('only', '') === 'now'; // C6: just the four Now states (rea
 const ONLY_REVIEW = arg('only', '') === 'review'; // C7: Review list, timeline, new entry, templates
 const ONLY_C8 = arg('only', '') === 'c8'; // C8: Settings, Plan board (all, one list), new-list window
 const ONLY_C9 = arg('only', '') === 'c9'; // C9: Today (a meeting, then a plan item selected)
+const ONLY_C10 = arg('only', '') === 'c10'; // C10: Later, Overview (list, one group folded, board)
 const SIZES = arg('sizes', '1200x800,800x600').split(',').map(s => s.split('x').map(Number));
 
 function fail(msg) {
@@ -119,6 +120,9 @@ function bridgeInit() {
     item('i7', 'l3', 'Estimate the webhook project', null, 'backlog', 1, { description: 'From Leexi call: Webhook project (2026-11-20)' }),
     item('i8', 'l1', 'Archive of old exports', '990005', 'backlog', 2),
     item('i9', 'l2', 'Done earlier', null, 'today', 3, { completed: 1, completed_at: at(9, 0) }),
+    // the plan items of the fixture server's two deferred cards (agenda/tests/fixture_server.py LATER_CARDS)
+    item('fixture-li-1', 'l1', 'Acme pricing update', '990010', 'this_week', 2),
+    item('fixture-li-2', 'l2', 'Fixture: Petr wants a short demo of the new workflow', null, 'backlog', 3),
   ];
   const settings = {
     apiBaseUrl: 'https://example.test', apiKey: 'test-key', pomodoroFocus: '25', defaultBillable: 'true',
@@ -153,7 +157,7 @@ function bridgeInit() {
     getRecentTasks: async () => tasks,
     getRankedRecentTasks: async () => rank,
     searchTasks: async () => tasks,
-    getTaskMinutesByRange: async () => ({ 990001: 75, 990002: 25 }),
+    getTaskMinutesByRange: async () => ({ 990001: 75, 990002: 25, 990010: 40 }),
     getTemplates: async () => [
       { id: 't1', name: 'Weekly sync', task_id: '990003', default_duration: 30, billable: 1, comment: 'Weekly sync with the client', created_at: at(7, 0) },
     ],
@@ -287,12 +291,35 @@ async function main() {
           await nav.getByRole('button', { name: label }).click();
         };
 
-        if (!ONLY_NOW && !ONLY_REVIEW && !ONLY_C8 && !ONLY_C9) {
+        if (!ONLY_NOW && !ONLY_REVIEW && !ONLY_C8 && !ONLY_C9 && !ONLY_C10) {
           await go('Waiting on you');
           await page.getByText('Fixture: Acme export fails on large files').first().waitFor({ timeout: 20_000 });
           await measure('agenda');
         }
 
+        // C10: Plan is the Overview's Board now
+        const openBoard = async () => {
+          await go('Overview');
+          await page.getByRole('button', { name: 'Board', exact: true }).click();
+          await page.getByTestId('plan-subheader').waitFor();
+        };
+
+        if (ONLY_C10) {
+          // C10: Later, then the Overview as a list, with one group folded, then as a board; only rows are selected, groups folded and the switch pressed (nothing is moved, dropped or started).
+          await go('Later');
+          await page.getByRole('group', { name: 'Sleeping' }).waitFor({ timeout: 20_000 });
+          await measure('c10-later');
+          await go('Overview');
+          await page.getByRole('group', { name: 'Acme Corp' }).waitFor({ timeout: 20_000 });
+          await measure('c10-overview-list');
+          await page.getByRole('button', { name: /^Internal/ }).click();
+          await measure('c10-overview-folded');
+          await page.getByRole('button', { name: 'Board', exact: true }).click();
+          await page.getByTestId('plan-subheader').waitFor();
+          await measure('c10-overview-board');
+          await ctx.close();
+          continue;
+        }
         if (ONLY_C9) {
           // C9: Today on stubbed bridges and the fixture cards; only rows are selected, no button of a detail is pressed.
           await go('Today');
@@ -309,8 +336,7 @@ async function main() {
           await go('Settings');
           await page.getByRole('heading', { name: 'Settings' }).waitFor();
           await measure('c8-settings');
-          await go('Plan');
-          await page.getByTestId('plan-subheader').waitFor();
+          await openBoard();
           await measure('c8-plan-all');
           await page.getByRole('button', { name: 'Acme Corp' }).first().click();
           await page.getByRole('button', { name: 'Archive list' }).waitFor();
@@ -374,8 +400,7 @@ async function main() {
         await nav.or(showNav).waitFor({ timeout: 30_000 });
         await page.addScriptTag({ path: AXE_JS });
 
-        await go('Plan');
-        await page.getByTestId('plan-subheader').waitFor();
+        await openBoard();
         await measure('plan');
 
         await go('Review');

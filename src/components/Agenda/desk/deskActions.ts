@@ -37,6 +37,7 @@ export const LABEL = {
   toCard: 'To card',
   stepRules: 'Step rules',
   focus: 'Focus',
+  drop: 'Drop',
 } as const;
 
 export type ActKind = 'seen' | 'dismiss' | 'ignore' | 'done' | 'sent' | 'notime' | 'promote';

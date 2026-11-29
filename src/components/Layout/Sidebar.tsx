@@ -4,6 +4,7 @@ import '../../theme/agendaTokens.css';
 import { useAgendaStore, type DeskView } from '../Agenda/desk/agendaStore';
 import { VIEW_LABEL, agoText, viewCounts, type DotKind } from '../Agenda/desk/deskLogic';
 import { useToday, useTodayLoader } from '../Agenda/desk/useTodayData';
+import { useLater, useOverview } from '../Agenda/desk/useRowViews';
 import { LABEL } from '../Agenda/desk/deskActions';
 import { agendaPost, logClick } from '../Agenda/desk/agendaApi';
 import { useTimerStore } from '../../stores/timerStore';
@@ -32,6 +33,8 @@ const AGENDA_VIEWS: Array<{ id: DeskView; dot: DotKind }> = [
   { id: 'waiting', dot: 'new' },
   { id: 'running', dot: 'run' },
   { id: 'today', dot: 'sq' },
+  { id: 'later', dot: 'new' },
+  { id: 'overview', dot: 'sq' },
   { id: 'log', dot: 'done' },
   { id: 'info', dot: 'info' },
 ];
@@ -132,6 +135,8 @@ export default function Sidebar({ view, onNavigate }: SidebarProps) {
 
   useTodayLoader();
   const todayCount = useToday().count;
+  const laterCount = useLater().count;
+  const overviewCount = useOverview().count;
   const counts = now ? viewCounts(now) : null;
   const srv = now?.server;
   const sc = (now?.scores ?? {}) as { good?: number; total?: number };
@@ -223,7 +228,7 @@ export default function Sidebar({ view, onNavigate }: SidebarProps) {
           <Item key={v.id} active={view === 'agenda' && deskView === v.id} onClick={() => pickView(v.id)}>
             <span className={`ad-st ${v.dot}`} aria-hidden="true" />
             {VIEW_LABEL[v.id]}
-            {counts && <span className="c">{v.id === 'today' ? todayCount : counts[v.id]}</span>}
+            {counts && <span className="c">{v.id === 'today' ? todayCount : v.id === 'later' ? laterCount : v.id === 'overview' ? overviewCount : counts[v.id]}</span>}
           </Item>
         ))}
 

@@ -96,6 +96,8 @@ export interface AgendaNow {
   info: AgendaCard[];
   to_log: AgendaCard[];
   logged: AgendaLogged[];
+  /** C10: cards that sleep: Later put them in the plan (empty `snooze_until`, they carry `plan`) or Snooze until a day. */
+  later?: AgendaCard[];
   counts: { waiting: number; cards: number; info: number; to_log: number };
   sources: Record<'easy8' | 'teams' | 'mail', { fetched_at: string | null }>;
   cursor: unknown;

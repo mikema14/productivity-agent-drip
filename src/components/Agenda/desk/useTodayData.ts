@@ -17,6 +17,8 @@ interface DayState {
   date: string;
   proposals: CalendarProposal[];
   focusMinutes: number;
+  /** The lists and plan items were read at least once (Later and Overview choose their first row only then). */
+  planLoaded: boolean;
   load: () => Promise<void>;
 }
 
@@ -27,6 +29,7 @@ export const useDayStore = create<DayState>(set => ({
   date: '',
   proposals: [],
   focusMinutes: 0,
+  planLoaded: false,
   load: () => {
     if (inflight) return inflight;
     inflight = (async () => {
@@ -53,10 +56,8 @@ export function useTodayLoader(): void {
   const planSignature = useMemo(() => (now ? [...now.cards, ...now.info, ...now.to_log] : []).filter(c => c.plan).map(c => `${c.id}:${c.plan?.item_id}:${c.plan?.column}`).join('|'), [now]);
   useEffect(() => {
     const lists = useListsStore.getState();
-    if (lists.lists.length === 0) void lists.loadLists();
-  }, []);
-  useEffect(() => {
-    void useListsStore.getState().loadItems();
+    const listsRead = lists.lists.length === 0 ? lists.loadLists() : Promise.resolve();
+    void Promise.all([listsRead, lists.loadItems()]).then(() => useDayStore.setState({ planLoaded: true }));
   }, [planSignature]);
   useEffect(() => {
     void useDayStore.getState().load();

@@ -561,7 +561,9 @@ async function main() {
 
       if (Date.now() - nowStart > NOW_BUDGET_MS) throw new Error(`Now sequence exceeded ${NOW_BUDGET_MS} ms`);
 
-      await go('Plan');
+      // C10: Plan is the Overview's Board (it opens with the Agenda server off, as in this run)
+      await go('Overview');
+      await page.getByRole('button', { name: 'Board', exact: true }).click();
       await planWalk(page, shot);
       await go('Review');
       await reviewWalk(page, shot);

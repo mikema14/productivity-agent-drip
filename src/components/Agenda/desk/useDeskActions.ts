@@ -7,7 +7,7 @@ import type { ToastState } from './Toast';
 import { useDeskTime } from './useDeskTime';
 import { startCardFocus, startPlanFocus } from './focusLink';
 import { useListsStore } from '../../../stores/listsStore';
-import { MOVE_TARGETS, type PlanRow } from './todayLogic';
+import { moveLabel, type PlanRow } from './todayLogic';
 import type { ListItemColumn } from '../../../types';
 
 interface Reply { ok?: boolean; error?: string; message?: string; reason?: string | null; item?: unknown; list?: string; link?: string | null; already_open?: boolean; hash?: string }
@@ -107,11 +107,17 @@ export function useDeskActions(onUndone: (id: number) => void) {
     await reload();
   }), [once, say]);
 
+  /** Drop (Later, Overview): card id -> the plan item that left the plan with it, for Undo. */
+  const dropped = useRef(new Map<number, string>());
+
   /** Undo in the toast: a hidden card (Not for me, Seen, nothing) comes back with `restore`; a card Later put in the plan with `unlater`. */
   const undo = useCallback((id: number, action: 'restore' | 'unlater' = 'restore') => once(`undo${id}`, id, async () => {
     await logClick(id, LABEL.undo);
     const err = problem(await agendaPost<Reply>('/api/act', { id, action }), 'The card could not be brought back.');
     if (err) { say(err, { error: true }); return; }
+    // Undo of Drop: the plan item the drop archived is open again
+    const droppedItem = dropped.current.get(id);
+    if (droppedItem) { dropped.current.delete(id); await useListsStore.getState().updateItem(droppedItem, { archived: 0 }); }
     say('The card is back.');
     await reload();
     onUndone(id);
@@ -170,13 +176,25 @@ export function useDeskActions(onUndone: (id: number) => void) {
   }), [once, say]);
 
   /** Today: Move to This week / Backlog, the same `moveItem` call Plan's board makes (it goes to the end of that column). One click line with the button's name. */
-  const moveItem = useCallback((row: PlanRow, to: Exclude<ListItemColumn, 'today'>) => once(`moveitem${row.item.id}`, null, async () => {
-    const target = MOVE_TARGETS.find(t => t.to === to);
-    await logClick(row.card?.id ?? null, target?.label ?? 'Move');
+  const moveItem = useCallback((row: PlanRow, to: ListItemColumn) => once(`moveitem${row.item.id}`, null, async () => {
+    await logClick(row.card?.id ?? null, moveLabel(to));
     const lists = useListsStore.getState();
     const order = lists.items.filter(i => i.column === to && !i.archived && !i.completed).length;
     await lists.moveItem(row.item.id, to, order);
-    say(`Moved to ${to === 'backlog' ? 'Backlog' : 'This week'}.`);
+    say(`Moved to ${to === 'backlog' ? 'Backlog' : to === 'today' ? 'Today' : 'This week'}.`);
+  }), [once, say]);
+
+  /** Later and Overview, Drop on a card that was put off: the card is Not for me (`dismiss`) and its plan item leaves the plan (archived, never deleted); Undo brings both back. */
+  const dropCard = useCallback((card: AgendaCard, itemId: string | null) => once(`act${card.id}`, card.id, async () => {
+    await logClick(card.id, LABEL.drop);
+    const err = problem(await agendaPost<Reply>('/api/act', { id: card.id, action: 'dismiss' }), 'That did not work.');
+    if (err) { say(err, { error: true }); return; }
+    if (itemId) {
+      await useListsStore.getState().updateItem(itemId, { archived: 1 });
+      dropped.current.set(card.id, itemId);
+    }
+    say(itemId ? 'Dropped. The card and its plan item are gone.' : 'Dropped. The card is gone.', { undoId: card.id });
+    await reload();
   }), [once, say]);
 
   /** Today: Done, the same `updateItem` call as Plan's tick. */
@@ -331,7 +349,7 @@ export function useDeskActions(onUndone: (id: number) => void) {
   return {
     toast, launch, feedback, busyIds, mode, texts, notices, setMode, setText,
     laterFor, toggleLater, closeLater, later,
-    act, undo, focus, focusItem, moveItem, doneItem, openLaunch, startRun, closeLaunch, addIdea, collect, openFeedback, closeFeedback, sendFeedback,
+    act, undo, focus, focusItem, moveItem, doneItem, dropCard, openLaunch, startRun, closeLaunch, addIdea, collect, openFeedback, closeFeedback, sendFeedback,
     approve, saveDraft, cancelEdit, reply, openChat, copy, timeOf, setTime, logTime,
   };
 }

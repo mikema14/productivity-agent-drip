@@ -49,9 +49,9 @@ export const GROUP_LABEL: Record<TodayGroup['key'], string> = { meetings: 'Meeti
 
 export const keyOf = { card: (id: number) => `card:${id}`, plan: (id: string) => `plan:${id}`, meeting: (id: string) => `meeting:${id}` };
 
-/** Every card the Agenda holds, whatever its list (a deferred card is snoozed, so it is outside Waiting on you). */
-function allCards(now: AgendaNow | null): AgendaCard[] {
-  return now ? [...now.cards, ...now.info, ...now.to_log] : [];
+/** Every card the Agenda holds, whatever its list (a deferred card is snoozed, so it is outside Waiting on you: it comes in `later`). */
+export function allCards(now: AgendaNow | null): AgendaCard[] {
+  return now ? [...now.cards, ...now.info, ...now.to_log, ...(now.later ?? [])] : [];
 }
 
 /** The open items of the Today column, in plan order (the order Plan's column shows). */
@@ -106,7 +106,7 @@ export const flatRows = (groups: TodayGroup[]): TodayRow[] => groups.flatMap(g =
 export const todayCount = (groups: TodayGroup[]): number => flatRows(groups).length;
 
 /** J / K over every row across the groups; a key that is not in the list starts at the first row. */
-export function stepToday(rows: TodayRow[], key: string | null, dir: 1 | -1): string | null {
+export function stepToday(rows: Array<{ key: string }>, key: string | null, dir: 1 | -1): string | null {
   if (rows.length === 0) return key;
   const idx = key === null ? -1 : rows.findIndex(r => r.key === key);
   if (idx < 0) return rows[0].key;
@@ -114,7 +114,7 @@ export function stepToday(rows: TodayRow[], key: string | null, dir: 1 | -1): st
 }
 
 /** The selected key when it is still on screen, else the first row. */
-export function ensureToday(rows: TodayRow[], key: string | null): string | null {
+export function ensureToday(rows: Array<{ key: string }>, key: string | null): string | null {
   return key !== null && rows.some(r => r.key === key) ? key : rows[0]?.key ?? null;
 }
 
@@ -149,8 +149,18 @@ export function clockOf(iso: string): string {
   return Number.isNaN(d.getTime()) ? '' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-/** Where a plan item can go from Today: the two other columns, named as Plan names its card moves. */
-export const MOVE_TARGETS: ReadonlyArray<{ to: Exclude<ListItemColumn, 'today'>; label: string }> = [
+/** Every move of a plan item, named as Plan names its card moves (P22). */
+const ALL_MOVES: ReadonlyArray<{ to: ListItemColumn; label: string }> = [
+  { to: 'today', label: 'Move to Today' },
   { to: 'this_week', label: 'Move to This week' },
   { to: 'backlog', label: 'Move to Backlog' },
 ];
+
+/** Where a plan item can go from a column: the two other columns. */
+export const moveTargetsFor = (column: ListItemColumn): ReadonlyArray<{ to: ListItemColumn; label: string }> => ALL_MOVES.filter(m => m.to !== column);
+
+/** From Today: This week and Backlog. */
+export const MOVE_TARGETS = moveTargetsFor('today');
+
+/** The label of one move, for the click line. */
+export const moveLabel = (to: ListItemColumn): string => ALL_MOVES.find(m => m.to === to)?.label ?? 'Move';

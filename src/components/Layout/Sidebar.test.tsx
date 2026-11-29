@@ -7,7 +7,7 @@ import { useAgendaStore } from '../Agenda/desk/agendaStore';
 import { shiftDate, todayString } from '../DailyLog/reviewLogic';
 import { resetTimer, setTimer } from '../../test/timerState';
 
-const ORDER = ['Waiting on you', 'Running', 'Log time', 'For info', 'Now', 'Review', 'Plan', 'Insights', 'Settings'];
+const ORDER = ['Waiting on you', 'Running', 'Later', 'Overview', 'Log time', 'For info', 'Now', 'Review', 'Insights', 'Settings'];
 /** Visible button names without the numbers, in order; Refresh, Feedback, Classic and the hide toggle are tools, not places. */
 const names = (buttons: HTMLElement[]) => buttons.map(b => (b.getAttribute('aria-label') ?? b.textContent ?? '').replace(/\s*(\d+|\d\d:\d\d|\d+ to log)$/, '')).filter(n => ORDER.includes(n));
 
@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 describe('Sidebar', () => {
-  it('renders Waiting on you, Running, Log time, For info, Now, Review, Plan, Insights, Settings in order with aria-current on the active one only', () => {
+  it('renders Waiting on you, Running, Later, Overview, Log time, For info, Now, Review, Insights, Settings in order (no Plan) with aria-current on the active one only', () => {
     const { buttons } = renderSidebar('timer');
     expect(names(buttons)).toEqual(ORDER);
     const current = buttons.filter(b => b.hasAttribute('aria-current'));
@@ -54,7 +54,7 @@ describe('Sidebar', () => {
     const user = userEvent.setup();
     const { onNavigate, nav } = renderSidebar();
     for (const n of ORDER) await user.click(placeOf(nav, n));
-    expect(onNavigate.mock.calls.map(c => c[0])).toEqual(['agenda', 'agenda', 'agenda', 'agenda', 'timer', 'daily-log', 'all-lists', 'progress', 'settings']);
+    expect(onNavigate.mock.calls.map(c => c[0])).toEqual(['agenda', 'agenda', 'agenda', 'agenda', 'agenda', 'agenda', 'timer', 'daily-log', 'progress', 'settings']);
   });
 
   it('an Agenda view item sets the view in the store', async () => {
@@ -63,15 +63,6 @@ describe('Sidebar', () => {
     await user.click(placeOf(nav, 'Log time'));
     expect(useAgendaStore.getState().view).toBe('log');
     expect(useAgendaStore.getState().command?.kind).toBe('view');
-  });
-
-  it('Plan is active for both lists views', () => {
-    for (const view of ['lists', 'all-lists'] as const) {
-      const { nav, unmount } = renderSidebar(view);
-      expect(placeOf(nav, 'Plan')).toHaveAttribute('aria-current', 'page');
-      expect(placeOf(nav, 'Now')).not.toHaveAttribute('aria-current');
-      unmount();
-    }
   });
 
   it('on the Agenda exactly the open view is current, nothing else', () => {

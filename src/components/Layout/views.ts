@@ -1,11 +1,12 @@
 /**
+ * `lists` and `all-lists` are the ids of Plan's board; no screen has them any more (App sends them to the Agenda's Overview).
  * View ids are unchanged from the sidebar era so nothing persisted or
  * deep-linked breaks; the sidebar only relabels and regroups them.
  */
 export type ViewId = 'agenda' | 'timer' | 'daily-log' | 'progress' | 'settings' | 'lists' | 'all-lists';
 
 export interface NavItem {
-  id: 'timer' | 'review' | 'plan' | 'insights' | 'settings';
+  id: 'timer' | 'review' | 'insights' | 'settings';
   label: string;
   /** The view a click navigates to. */
   target: ViewId;
@@ -19,9 +20,8 @@ export const TIME_ITEMS: NavItem[] = [
   { id: 'review', label: 'Review', target: 'daily-log' },
 ];
 
-/** Items that stay until their views move into the Agenda (Plan in C10, Insights in C11). */
+/** Items that stay until their view moves into the Agenda (Insights in C11). Plan went in C10: its board is the Overview's second view. */
 export const MORE_ITEMS: NavItem[] = [
-  { id: 'plan', label: 'Plan', target: 'all-lists', matches: ['all-lists', 'lists'] },
   { id: 'insights', label: 'Insights', target: 'progress' },
 ];
 

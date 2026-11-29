@@ -1574,6 +1574,7 @@ def card_out(conn, r) -> dict:
            "state_since": state_since(conn, r)}
     out["focus_minutes_today"], out["focus_sessions_today"] = focus_today(conn, r["id"])
     out["plan"] = plan_of(conn, r["id"])
+    out["snooze_until"] = r["snooze_until"] if "snooze_until" in r.keys() else None
     if r["draft_text"] is not None and r["state"] in ("waiting", "approving", "approve_failed"):
         out["draft"] = {"text": r["draft_text"], "hash": r["draft_hash"],
                         "assignee_id": r["draft_assignee_id"], "assignee_name": r["draft_assignee_name"],
@@ -1622,8 +1623,11 @@ def now_view(conn, cfg: dict) -> dict:
         t = (json.loads(r["detail"] or "{}") or {}).get("time") or {}
         logged.append({"id": r["id"], "title": r["title"], "source": r["source"], "at": r["at"],
                        "minutes": t.get("minutes"), "task": t.get("task")})
+    # Whole Drip C10: cards that sleep (Later put them in the plan, or Snooze until a day), for the Later and Overview views
+    later = [card_out(conn, r) for r in conn.execute(
+        "SELECT * FROM agenda_items WHERE state = 'snoozed' ORDER BY last_event_at DESC, id DESC").fetchall()]
     sources = meta_get(conn, "sources", {})
-    return {"cards": cards, "info": info, "to_log": to_log, "logged": logged,
+    return {"cards": cards, "info": info, "to_log": to_log, "logged": logged, "later": later,
             "counts": {"waiting": sum(c["state"] in WAITING_STATES for c in cards), "cards": len(cards),
                        "info": len(info), "to_log": len(to_log)},
             "sources": {"easy8": sources.get("easy8", {"fetched_at": None}),

@@ -12,6 +12,8 @@ export const AGENDA_ORIGIN = 'http://127.0.0.1:8766';
 
 interface Props {
   onNavigate: (view: ViewId) => void;
+  /** Overview's Board is Plan's board: its "new list" opens the window the app holds. */
+  onCreateList?: () => void;
 }
 
 /** Which look of the Agenda opens: the new desk (default since M6) or the classic page in the iframe (frozen, behind a link until Marek's verdict). */
@@ -29,7 +31,7 @@ const writeLook = (look: Look) => {
  * (electron/agendaServer.ts); the page is mounted only while Agenda is open, so each visit loads it fresh
  * and the page logs the visit (R37 „používáš to“).
  */
-export default function AgendaView({ onNavigate }: Props) {
+export default function AgendaView({ onNavigate, onCreateList }: Props) {
   const [status, setStatus] = useState<AgendaStatus | null>(null);
   const [look, setLook] = useState<Look>(readLook);
   const chooseLook = (next: Look) => { writeLook(next); setLook(next); };
@@ -93,8 +95,10 @@ export default function AgendaView({ onNavigate }: Props) {
     setTimeout(wait, POLL_MS);
   };
 
-  if (status?.state === 'ready' && look === 'desk') {
-    return <AgendaDesk onReview={openReview} />;
+  // The Overview's Board is Plan's board, which never needed the Agenda server: it opens whatever the server is doing.
+  const boardOpen = useAgendaStore(s => s.view === 'overview' && s.overviewMode === 'board');
+  if ((status?.state === 'ready' || boardOpen) && look === 'desk') {
+    return <AgendaDesk onReview={openReview} onNavigate={onNavigate} onCreateList={onCreateList} />;
   }
 
   if (status?.state === 'ready') {
