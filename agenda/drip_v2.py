@@ -37,6 +37,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import shadow as sh  # the pure part of the shadow (pre-work): allow-list, governor, scanner
+
 HERE = Path(__file__).resolve().parent
 DB_PATH = Path.home() / "Library/Application Support/drip/productivity.db"
 WORK_ROOT = Path("/Users/marekmikesz/Documents/Claude workplace/Work")
@@ -1765,6 +1767,7 @@ def card_out(conn, r) -> dict:
     out["focus_minutes_today"], out["focus_sessions_today"] = focus_today(conn, r["id"])
     out["plan"] = plan_of(conn, r["id"])
     out["snooze_until"] = r["snooze_until"] if "snooze_until" in r.keys() else None
+    out["shadow"] = shadow_of(conn, r)
     if r["draft_text"] is not None and r["state"] in ("waiting", "approving", "approve_failed"):
         out["draft"] = {"text": r["draft_text"], "hash": r["draft_hash"],
                         "assignee_id": r["draft_assignee_id"], "assignee_name": r["draft_assignee_name"],
@@ -1823,7 +1826,7 @@ def now_view(conn, cfg: dict) -> dict:
             "sources": {"easy8": sources.get("easy8", {"fetched_at": None}),
                         "teams": sources.get("teams", {"fetched_at": None}),
                         "mail": sources.get("mail", {"fetched_at": None})},
-            "cursor": meta_get(conn, "cursor"), "scores": week_scores(conn)}
+            "cursor": meta_get(conn, "cursor"), "scores": week_scores(conn), "shadow": shadow_summary(conn)}
 
 
 # ---------- links (Whole Drip C2) ----------
@@ -2208,6 +2211,139 @@ def save_draft(conn, item_id, text_file: Path, assignee_id=None, assignee_name=N
         conn.execute("ROLLBACK")
         raise
     return {"ok": True, "item": item_id, "state": "waiting", "hash": h}
+
+
+# ---------- shadow (pre-work): events, drafts, choices ----------
+# Rows live in agenda_events kind='shadow' (no new table): detail {"phase": start|end|flag|draft|choice|shown|switch|reset, ...}.
+# Only the Agenda server writes them (key), and a session can never reach this command.
+
+def shadow_since_days(days: int) -> str:
+    return iso(now_utc() - timedelta(days=days))
+
+
+def shadow_events(conn, days: int = 30) -> list[dict]:
+    out = []
+    for r in conn.execute("SELECT id, item_id, at, detail FROM agenda_events WHERE kind = 'shadow' AND at >= ? ORDER BY id",
+                          (shadow_since_days(days),)).fetchall():
+        d = json.loads(r["detail"] or "{}")
+        out.append({"id": r["id"], "item": r["item_id"], "phase": d.get("phase"), "at": r["at"], "outcome": d.get("outcome"),
+                    "run": d.get("run"), "kind": d.get("kind"), "choice": d.get("choice")})
+    return out
+
+
+def _shadow_insert(conn, item_id, detail: dict) -> int:
+    conn.execute("INSERT INTO agenda_events(item_id, kind, from_state, to_state, at, detail) VALUES (?, 'shadow', NULL, NULL, ?, ?)",
+                 (item_id, iso(now_utc()), json.dumps(detail, ensure_ascii=False)))
+    return conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+
+
+def shadow_state(conn) -> dict:
+    """Everything the server's governor needs, in one read."""
+    return {"ok": True, "on": bool(meta_get(conn, "shadow_on", False)), "since": meta_get(conn, "shadow_since"),
+            "hold_until": meta_get(conn, "shadow_hold_until"), "events": shadow_events(conn)}
+
+
+def shadow_switch(conn, on: bool) -> dict:
+    """The server saw the Settings switch (Drip's settings table). Turning it on starts the clock: only cards that
+    arrive after it are pre-worked. Turning it off ends a failure streak (the way to resume after a pause)."""
+    was = bool(meta_get(conn, "shadow_on", False))
+    if on and not was:
+        meta_set(conn, "shadow_since", iso(now_utc()))
+        _shadow_insert(conn, None, {"phase": "switch", "on": True})
+    if was and not on:
+        _shadow_insert(conn, None, {"phase": "reset"})
+    meta_set(conn, "shadow_on", bool(on))
+    return {"ok": True, "on": bool(on), "changed": on != was}
+
+
+def shadow_record(conn, item_id, phase: str, detail: dict) -> dict:
+    """start / end / flag / draft, written by the server only. A usage-limit end also sets the hold."""
+    if phase not in ("start", "end", "flag", "draft"):
+        raise Fail(f"unknown shadow phase {phase}")
+    get_item(conn, item_id)
+    detail = {k: v for k, v in (detail or {}).items() if k in
+              ("kind", "outside", "tools", "run", "outcome", "seconds", "error", "reasons", "text", "hold_until")}
+    row_id = _shadow_insert(conn, item_id, {"phase": phase, **detail})
+    if phase == "end" and detail.get("outcome") == "limit":
+        meta_set(conn, "shadow_hold_until", detail.get("hold_until") or iso(now_utc() + timedelta(seconds=sh.HOLD_S)))
+    return {"ok": True, "id": row_id}
+
+
+def shadow_of(conn, r) -> dict | None:
+    """What the card detail shows: the newest draft that Marek has not decided on yet, or the reason a card was not
+    pre-worked. Only on a card that waits (state new); None otherwise (the section is then not drawn at all)."""
+    if r["state"] != "new":
+        return None
+    rows = conn.execute("SELECT id, at, detail FROM agenda_events WHERE item_id = ? AND kind = 'shadow' ORDER BY id",
+                        (r["id"],)).fetchall()
+    draft, flag, decided = None, None, 0
+    for e in rows:
+        d = json.loads(e["detail"] or "{}")
+        if d.get("phase") == "draft":
+            draft, decided = (e, d), 0
+        elif d.get("phase") == "choice":
+            decided = e["id"]
+        elif d.get("phase") == "flag":
+            flag = d
+    if draft and not decided:
+        e, d = draft
+        return {"draft": {"text": d.get("text") or "", "kind": d.get("kind"), "at": e["at"], "outside": bool(d.get("outside"))}}
+    if flag and not draft:
+        return {"flag": "; ".join(flag.get("reasons") or []) or "suspicious text"}
+    return None
+
+
+SHADOW_CHOICES = ("use", "edit", "ignore", "shown")
+
+
+def shadow_choice(conn, item_id, choice: str) -> dict:
+    """Marek's click on a shadow draft: use / edit put the draft on the card (it still needs his Approve; nothing is sent),
+    ignore hides it. Exactly one 'choice' event per click is the count behind the two-week verdict; 'shown' is logged
+    once per draft, the first time the card detail drew it."""
+    if choice not in SHADOW_CHOICES:
+        raise Fail(f"unknown shadow choice {choice}")
+    item = get_item(conn, item_id)
+    seen = shadow_of(conn, item)
+    if not seen or "draft" not in seen:
+        raise Fail("The card has no shadow draft (it changed meanwhile). Reload the page.", 1)
+    if choice == "shown":
+        last_draft = max(e["id"] for e in shadow_events(conn) if e["item"] == item_id and e["phase"] == "draft")
+        if any(e["item"] == item_id and e["phase"] == "shown" and e["id"] > last_draft for e in shadow_events(conn)):
+            return {"ok": True, "item": item_id, "logged": False}
+    if choice in ("use", "edit"):
+        f = DRAFTS / f"card-{item_id}-shadow.md"
+        f.write_text(seen["draft"]["text"], encoding="utf-8")
+        save_draft(conn, item_id, f)  # the same path as an agent's draft: hash, state waiting, Approve needs Marek's click
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        _shadow_insert(conn, item_id, {"phase": "shown" if choice == "shown" else "choice", "choice": choice})
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return {"ok": True, "item": item_id, "choice": choice, "logged": True}
+
+
+def shadow_summary(conn, days: int = 14) -> dict:
+    """The page's numbers and the verdict's: drafts ready, shown, used / edited / ignored, flagged, runs and failures,
+    drafts that were ready before Marek first touched the card (his first click on it), pause and hold."""
+    ev = shadow_events(conn, days)
+    now = now_utc()
+    sm = sh.summarize(shadow_events(conn, 30), now, meta_get(conn, "shadow_hold_until"))
+    drafts = [e for e in ev if e["phase"] == "draft"]
+    first_click = {}
+    for r in conn.execute("SELECT item_id, MIN(at) AS at FROM agenda_events WHERE kind = 'click' AND item_id IS NOT NULL GROUP BY item_id"):
+        first_click[r["item_id"]] = r["at"]
+    before = [d for d in drafts if not first_click.get(d["item"]) or first_click[d["item"]] >= d["at"]]
+    chosen = lambda c: sum(1 for e in ev if e["phase"] == "choice" and e["choice"] == c)
+    return {"on": bool(meta_get(conn, "shadow_on", False)), "paused": sm["paused"], "hold": sm["hold"],
+            "running": len(sm["open"]), "today": sm["today"], "days": days,
+            "ready": len(drafts), "ready_before_open": len(before),
+            "shown": len({e["item"] for e in ev if e["phase"] == "shown"}),
+            "used": chosen("use"), "edited": chosen("edit"), "ignored": chosen("ignore"),
+            "flagged": sum(1 for e in ev if e["phase"] == "flag"),
+            "runs": sum(1 for e in ev if e["phase"] == "start"),
+            "failed": sum(1 for e in ev if e["phase"] == "end" and e["outcome"] in sh.FAIL_OUTCOMES)}
 
 
 # ---------- approve ----------
@@ -2744,6 +2880,9 @@ def main(argv=None) -> int:
     s.add_argument("--rollback-check", action="store_true")
     s = sub.add_parser("idea", parents=[common])
     s.add_argument("--text", required=True)
+    s = sub.add_parser("shadow", parents=[common])
+    s.add_argument("--phase", required=True, choices=["state", "switch", "start", "end", "flag", "draft", "use", "edit", "ignore", "shown"])
+    s.add_argument("--item", type=int)
     s = sub.add_parser("lock", parents=[common])
     s.add_argument("--owner", required=True)
     s.add_argument("--release", action="store_true")
@@ -2756,14 +2895,14 @@ def main(argv=None) -> int:
         return int(e.code or 0)
     try:
         cfg = load_config()
-        if a.cmd in ("draft", "act", "link"):
+        if a.cmd in ("draft", "act", "link", "shadow"):
             # Cards and drafts go only into the database the Agenda server runs on (DATA/items-db) = Drip's
             # real DB in the installed app (R38), its agenda_* tables only. Any other --db is refused.
             pinned = DATA / "items-db"
             target = Path(pinned.read_text().strip()) if pinned.exists() else None
             if target is None or Path(a.db).resolve() != target.resolve():
                 raise Fail("draft/act/link run only on the database of the Drip v2 page's server", 1)
-        if a.cmd in ("approve", "time", "suggest", "idea", "score", "lessons"):  # only the Agenda server
+        if a.cmd in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow"):  # only the Agenda server
             key_file = DATA / ".server-key"
             given = os.environ.get("DRIP_V2_SERVER_KEY", "")
             if not given or not key_file.exists() or given != key_file.read_text().strip():
@@ -2828,6 +2967,20 @@ def main(argv=None) -> int:
                     out = check_rollback(conn, cfg)
                 else:
                     out = propose_lessons(conn, json.loads(sys.stdin.read() or "[]"), cfg)
+            elif a.cmd == "shadow":
+                body = json.loads(sys.stdin.read() or "{}") if a.phase in ("switch", "start", "end", "flag", "draft") else {}
+                if a.phase == "state":
+                    out = shadow_state(conn)
+                elif a.phase == "switch":
+                    out = shadow_switch(conn, bool(body.get("on")))
+                elif a.phase in ("use", "edit", "ignore", "shown"):
+                    if a.item is None:
+                        raise Fail("shadow choice needs --item")
+                    out = shadow_choice(conn, a.item, a.phase)
+                else:
+                    if a.item is None:
+                        raise Fail("shadow needs --item")
+                    out = shadow_record(conn, a.item, a.phase, body)
             elif a.cmd == "time":
                 out = log_time(conn, a.db, a.item, a.minutes, a.comment, a.task, a.billable)
             elif a.cmd == "suggest":

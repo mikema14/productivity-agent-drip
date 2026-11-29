@@ -94,6 +94,8 @@ describe('agenda:request (allow-list and target)', () => {
     expect(isAllowedAgendaRequest('POST', '/api/time')).toBe(true);
     expect(isAllowedAgendaRequest('POST', '/api/link')).toBe(true);
     expect(isAllowedAgendaRequest('GET', '/api/link')).toBe(false);
+    expect(isAllowedAgendaRequest('POST', '/api/shadow')).toBe(true);
+    expect(isAllowedAgendaRequest('GET', '/api/shadow')).toBe(false);
     expect(isAllowedAgendaRequest('POST', '/api/history')).toBe(false);
   });
 
