@@ -162,6 +162,7 @@ nav[aria-label='Primary'] :focus-visible { outline: 2px solid var(--b-acc); outl
 .ad-why .ad-fb { margin: 0; padding: 8px 10px; }
 .ad-palfind { width: 100%; margin-bottom: 6px; border: 1px solid var(--b-line); border-radius: 7px; background: var(--b-panel); color: var(--b-fg); font: inherit; font-size: 13px; padding: 5px 9px; }
 .ad-palfind::placeholder { color: var(--b-3); } .ad-palfind:focus { outline: none; border-color: var(--b-acc); }
+.ad-palpath { display: flex; gap: 6px; align-items: flex-start; } .ad-palpath .ad-palfind { margin-bottom: 0; flex: 1; min-width: 0; } .ad-palpath .ad-btn { flex: none; }
 .ad-palwhy { margin-top: 12px; display: grid; gap: 4px; }
 .ad-palwhy .k span { color: var(--b-3); font-weight: 400; }
 .ad-palwhy input { border: 1px solid var(--b-line); border-radius: 7px; background: var(--b-panel); color: var(--b-fg); font: inherit; font-size: 13px; padding: 5px 9px; }

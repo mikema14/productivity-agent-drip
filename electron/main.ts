@@ -1,5 +1,6 @@
 import { postBlocked, POST_BLOCKED_MESSAGE } from './postGuard';
-import { app, BrowserWindow, ipcMain, Notification, net, shell, screen, clipboard, Menu } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Notification, net, shell, screen, clipboard, Menu } from 'electron';
+import { homedir } from 'os';
 import { isTaskId, taskUrl, type TaskIdAction } from '../src/utils/taskLink';
 import { join } from 'path';
 import { readFileSync, statSync, writeFileSync } from 'fs';
@@ -340,6 +341,15 @@ app.on('before-quit', () => {
 
 ipcMain.handle('agenda:status', () => getAgendaStatus());
 ipcMain.handle('agenda:restart', () => restartAgenda());
+// "Choose folder…" in the launch panel: the macOS folder dialog opens in Work/; the server then checks the folder (/api/folder).
+ipcMain.handle('agenda:choose-folder', async (): Promise<{ path: string | null }> => {
+  const options: Electron.OpenDialogOptions = {
+    title: 'Choose the project folder', properties: ['openDirectory'], buttonLabel: 'Choose folder',
+    defaultPath: join(homedir(), 'Documents', 'Claude workplace', 'Work'),
+  };
+  const res = mainWindow && !mainWindow.isDestroyed() ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+  return { path: res.canceled || !res.filePaths[0] ? null : res.filePaths[0] };
+});
 ipcMain.handle('agenda:request', (_e, method: unknown, path: unknown, body?: unknown) => agendaRequest(method, path, body));
 
 // Save pomodoro session

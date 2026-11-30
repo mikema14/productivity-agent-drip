@@ -140,6 +140,8 @@ export interface LaunchPreview {
   folder: string | null;
   folder_label: string | null;
   folders: Array<{ path: string; label: string }>;
+  /** Folders whose name the card's title or project contains, when Drip found no single folder. */
+  suggested?: Array<{ path: string; label: string }>;
   tools?: {
     deny?: Array<{ label: string; tools: string[] }>;
     verbs?: string[];
@@ -206,6 +208,9 @@ export interface AgendaHistory {
 export const agendaGet = <T>(path: '/api/now' | '/api/rules') => call<T>('GET', path);
 /** One read of a week of History (`week` = its Monday, YYYY-MM-DD; none = this week). */
 export const agendaHistory = (week?: string | null) => call<AgendaHistory>('GET', week ? `/api/history?week=${week}` : '/api/history');
+/** Answer of /api/folder: may a session run in the folder Marek typed or chose? `folder` is the full path when it may. */
+export interface FolderCheck { ok: boolean; folder?: string; label?: string; error?: string }
+export const checkFolder = (path: string) => call<FolderCheck>('POST', '/api/folder', { path });
 export const agendaPost = <T = unknown>(path: string, body: Record<string, unknown> = {}) => call<T>('POST', path, body);
 
 /** The same click line the classic page writes: what was clicked and on which card (null = the page itself). */

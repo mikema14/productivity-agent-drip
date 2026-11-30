@@ -535,6 +535,8 @@ export interface AgendaAPI {
   restart: () => Promise<AgendaStatus>;
   /** Only the Agenda server's own paths (main process refuses everything else without a network request). */
   request?: (method: 'GET' | 'POST', path: string, body?: Record<string, unknown>) => Promise<AgendaResponse>;
+  /** The macOS folder dialog (opens in Work/); `path` is null when it was cancelled. Missing in tests and older preloads. */
+  chooseFolder?: () => Promise<{ path: string | null }>;
 }
 
 declare global {

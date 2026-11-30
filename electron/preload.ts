@@ -587,4 +587,5 @@ contextBridge.exposeInMainWorld('agendaAPI', {
   restart: () => ipcRenderer.invoke('agenda:restart'),
   request: (method: string, path: string, body?: Record<string, unknown>) =>
     ipcRenderer.invoke('agenda:request', method, path, body),
+  chooseFolder: () => ipcRenderer.invoke('agenda:choose-folder'),
 });
