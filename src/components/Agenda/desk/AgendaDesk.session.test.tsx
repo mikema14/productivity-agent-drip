@@ -132,8 +132,8 @@ describe('Session on a Backlog item', () => {
   it('with no folder the panel says why and lists the name matches first', async () => {
     const { dlg } = await openItem('Think about pricing');
     expect(within(dlg).getByText(/Drip could not tell the project from the task; pick, type or choose a folder/)).toBeInTheDocument();
-    const opts = within(within(dlg).getByLabelText('Folder')).getAllByRole('option').map(o => o.textContent);
-    expect(opts.slice(0, 3)).toEqual(['Pick a project folder…', 'Consulting/Internal/Hubspot sync', 'Consulting/Clients/Acme Corp']);
+    const opts = within(within(dlg).getByRole('listbox')).getAllByRole('option').map(o => o.textContent);
+    expect(opts.slice(0, 2)).toEqual(['Consulting/Internal/Hubspot sync', 'Consulting/Clients/Acme Corp']);
     expect(within(dlg).getByRole('button', { name: /^Run/ })).toBeDisabled();
     expect(within(dlg).queryByRole('button', { name: 'Choose folder…' })).toBeNull();  // no bridge method, no inert button
   });
@@ -149,7 +149,7 @@ describe('Session on a Backlog item', () => {
     await user.clear(field);
     await user.type(field, 'Consulting/Plain folder{Enter}');
     await within(dlg).findByText('Using Consulting/Plain folder');
-    expect(within(dlg).getByLabelText('Folder')).toHaveValue('/fx/Consulting/Plain folder');
+    expect(within(dlg).getByTestId('folder-picked')).toHaveTextContent('Consulting/Plain folder');
     expect(run).toBeEnabled();
     await user.click(run);
     await waitFor(() => expect(srv.of('/api/start')).toHaveLength(1));
@@ -169,7 +169,7 @@ describe('Session on a Backlog item', () => {
     const chooseFolder = vi.fn(async () => ({ path: null }));
     const { user, dlg } = await openItem('Think about pricing', { chooseFolder });
     await user.click(within(dlg).getByRole('button', { name: 'Choose folder…' }));
-    expect(within(dlg).getByLabelText('Folder')).toHaveValue('');
+    expect(within(dlg).getByTestId('folder-picked')).toHaveTextContent('None picked yet');
     expect(within(dlg).getByRole('button', { name: /^Run/ })).toBeDisabled();
   });
 
