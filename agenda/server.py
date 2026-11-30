@@ -1053,6 +1053,16 @@ def fixed_rules(card: dict) -> str:
         "--action waiting --text \"<question>\"",
         f"- you are stuck (missing access or data): {cmd.replace(' --db', ' act --db', 1)} --item {card['id']} "
         "--action stuck --text \"<reason>\"",
+        "",
+        "Closing the card (Marek 30 Nov: what he says at the end counts, in Drip and in this chat alike): when Marek says "
+        "/finish, optionally with a time (\"/finish, log 2h\" = 120 minutes), or Drip sends you exactly that, run the /finish "
+        "steps, then close the card with this command, on its own as the very last one: "
+        f"{cmd.replace(' --db', ' finish --db', 1)} --item {card['id']} [--minutes <minutes> --comment \"<what was done: at most 8 "
+        "words, verb first, English, no card number>\"]. Give --minutes only when he named a time. This command is the only "
+        "place this card's time is logged (it writes one Review row on the card's Easy8 task and nothing goes to Easy8; if Drip "
+        "already logged it, it says so and writes nothing): do not log time any other way and do not ask him how long, he "
+        "said it. Also when your step chain ends with /finish and nothing waits for Marek, run /finish and close the card "
+        "without --minutes.",
     ]
     return "\n".join(lines)
 
@@ -1283,7 +1293,10 @@ def _start(item_id: int, custom: str | None, reply: bool = False, text: str | No
     if not card:
         return {"ok": False, "error": "Card not found."}
     retry = card["state"] == "stuck"  # "Zkusit znovu" on a stuck card = a fresh session
-    chk = {} if retry else drip(["act", "--item", str(item_id), "--action", "start", "--check"])
+    # B check 4: Marek may answer a card whose session is running but no longer working (waiting in chat); that is `running`
+    # again, not a second `start`, and the same conversation goes on (never a second session)
+    running_reply = reply and card["state"] == "running"
+    chk = {} if retry else drip(["act", "--item", str(item_id), "--action", "running" if running_reply else "start", "--check"])
     if chk.get("error"):
         return {"ok": False, "error": chk.get("message") or chk["error"]}
     # R48: a session runs in the project folder of its type of work, never in Work/ itself
@@ -1320,6 +1333,8 @@ def _start(item_id: int, custom: str | None, reply: bool = False, text: str | No
             "--", prompt]
     prev = (card.get("session_id") or "")[3:]
     row = next((r for r in agents(force=True) if r.get("id") == prev and r.get("kind") == "background"), None) if prev else None
+    if running_reply and row and not is_quiet(row):
+        return {"ok": False, "error": "The session is still working. Send your answer when it hands over (usually within a minute)."}
     if row and row.get("state") not in ("done", "failed", "stopped"):
         # a new step replaces the card's previous session: stop it if it is still alive
         subprocess.run([CLAUDE, "stop", prev], capture_output=True, text=True, timeout=30, env=env())
@@ -1349,6 +1364,8 @@ def _start(item_id: int, custom: str | None, reply: bool = False, text: str | No
     sid = m.group(1)
     if retry:
         drip(["act", "--item", str(item_id), "--action", "retry"])
+        out = drip(["act", "--item", str(item_id), "--action", "running", "--session-id", f"bg:{sid}"])
+    elif running_reply:
         out = drip(["act", "--item", str(item_id), "--action", "running", "--session-id", f"bg:{sid}"])
     else:
         out = drip(["act", "--item", str(item_id), "--action", "start", "--session-id", f"bg:{sid}"])
@@ -1430,6 +1447,12 @@ def open_chat(item_id: int) -> dict:
     return {"ok": True}
 
 
+def is_quiet(row: dict) -> bool:
+    """The session is not working on a turn now: it ended, or finished its turn and waits in chat (a finished turn still
+    says "working" with status idle)."""
+    return row.get("state") != "working" or row.get("status") == "idle"
+
+
 def watch_sessions():
     """A background session that ended while its card still says 'running' never reported: mark it stuck."""
     now = drip(["now"])
@@ -1441,7 +1464,7 @@ def watch_sessions():
         r = rows.get(c["session_id"][3:])
         if not r:
             continue
-        quiet = r.get("state") != "working" or r.get("status") == "idle"  # a finished turn still says "working"
+        quiet = is_quiet(r)  # a finished turn still says "working"
         idle_long = quiet and time.time() * 1000 - (r.get("startedAt") or 0) > 180_000
         if r.get("state") in ("done", "failed", "stopped") or idle_long:
             time.sleep(3)  # let a report written in the last second land first
@@ -1482,6 +1505,153 @@ def log_click(item, what: str) -> dict:
     return {"ok": True}
 
 
+# ---------- the session's latest answer, as 2-3 bullets (B check 4) ----------
+
+_summary_cache: dict = {}
+
+
+def projects_dir() -> Path:
+    return Path(os.environ.get("DRIP_CLAUDE_PROJECTS") or Path.home() / ".claude" / "projects")
+
+
+def transcript_path(session_id: str) -> Path | None:
+    if not re.fullmatch(r"[0-9a-f-]{8,64}", session_id or ""):
+        return None
+    for p in projects_dir().glob(f"*/{session_id}.jsonl"):
+        return p
+    return None
+
+
+def last_answer(path: Path) -> str:
+    """The text of the session's last assistant message that has text (read from the end of the file only)."""
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as f:
+            f.seek(max(0, size - 400_000))
+            data = f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+    for ln in reversed(data.splitlines()):
+        try:
+            j = json.loads(ln)
+        except ValueError:
+            continue
+        if j.get("type") != "assistant":
+            continue
+        content = (j.get("message") or {}).get("content")
+        parts = [b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"] if isinstance(content, list) \
+            else [content] if isinstance(content, str) else []
+        text = "\n".join(x for x in parts if x and x.strip()).strip()
+        if text:
+            return text
+    return ""
+
+
+BULLET_LINE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+(.*\S)")
+
+
+def clean_md(t: str) -> str:
+    t = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", t)
+    t = re.sub(r"[*_`#>]+", "", t)
+    return " ".join(t.split())
+
+
+def bullets_of(text: str, n: int = 3, width: int = 160) -> list[str]:
+    """At most n short lines from an answer: its own list items when it has them, else its first sentences."""
+    items = [clean_md(m.group(1)) for ln in text.splitlines() for m in [BULLET_LINE.match(ln)] if m]
+    if not items:
+        flat = clean_md(" ".join(ln for ln in text.splitlines() if not ln.lstrip().startswith(("```", "|"))))
+        items = [x for x in re.split(r"(?<=[.!?])\s+", flat) if len(x) > 3]
+    out = [x if len(x) <= width else x[:width - 1].rstrip() + "…" for x in items if x]
+    return out[:n]
+
+
+def session_summary(session_id: str) -> list[str]:
+    path = transcript_path(session_id)
+    if not path:
+        return []
+    try:
+        mt = path.stat().st_mtime
+    except OSError:
+        return []
+    hit = _summary_cache.get(str(path))
+    if hit and hit[0] == mt:
+        return hit[1]
+    out = bullets_of(last_answer(path))
+    _summary_cache[str(path)] = (mt, out)
+    return out
+
+
+# ---------- close the card from Drip's side: "/finish, log 2h" to the session (B check 3) ----------
+
+def minutes_words(m: int) -> str:
+    h, mm = divmod(int(m), 60)
+    return f"{h}h{mm}m" if h and mm else f"{h}h" if h else f"{mm}m"
+
+
+def send_to_session(card: dict, text: str) -> dict:
+    """The card's session gets `text` as its next message, in the same conversation (--resume): no second session. A
+    session still alive is stopped first, as for an Answer (its conversation is kept). Nothing here changes the card."""
+    sid = card.get("session_id") or ""
+    if not sid.startswith("bg:"):
+        return {"sent": False, "why": "The card has no session."}
+    row = next((r for r in agents(force=True) if r.get("id") == sid[3:] and r.get("kind") == "background"), None)
+    if not row or not row.get("sessionId"):
+        return {"sent": False, "why": "The session is no longer in the list; type /finish in its chat yourself."}
+    home = card_folder(card) or row.get("cwd")
+    if not home:
+        return {"sent": False, "why": "The session's folder is unknown."}
+    tools = session_tools(card, home)
+    name = f"Drip · finish: {card['title']}"[:60]
+    args = [CLAUDE, "--bg", "--resume", row["sessionId"], "-n", name, "--permission-mode", "auto", "--add-dir", str(DRAFTS),
+            "--settings", tools["settings"], "--disallowedTools", *[t for g in tools["deny"] for t in g["tools"]],
+            *tools["own_deny"], "--", text]
+    if row.get("state") not in ("done", "failed", "stopped"):
+        subprocess.run([CLAUDE, "stop", sid[3:]], capture_output=True, text=True, timeout=30, env=env())
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=90, cwd=home, env=env())
+    except subprocess.TimeoutExpired:
+        return {"sent": False, "why": "The session did not start within 90 s."}
+    m = re.search(r"backgrounded\s*·\s*([0-9a-f]{6,})", p.stdout or "")
+    if not m:
+        return {"sent": False, "why": f"The session did not start: {(p.stdout + p.stderr).strip()[:160]}"}
+    try:  # the card follows the conversation to its new background row (Open chat finds it there)
+        conn = sqlite3.connect(str(ITEMS_DB), timeout=5.0)
+        conn.execute("UPDATE agenda_items SET session_id = ? WHERE id = ?", (f"bg:{m.group(1)}", card["id"]))
+        conn.commit()
+        conn.close()
+    except sqlite3.Error:
+        pass
+    agents(force=True)
+    return {"sent": True, "text": text}
+
+
+def close_card(item: int, minutes: int | None, task: str | None, guard=None) -> dict:
+    """Marek closes a card in Drip (Finish, or Log on a finished card): the card is done, with minutes one Review row on its task
+    joined to the card, and the card's session gets "/finish, log 2h" (once). Asked twice, nothing is doubled."""
+    with time_lock:
+        card = find_card(item)
+        if not card:
+            return {"ok": False, "error": "Card not found."}
+        if guard and not guard(card):
+            return {"ok": False, "error": "The time for this card is already logged or the card is not finished."}
+        args = ["finish", "--item", str(item), "--by", "drip", "--comment", card["title"]]
+        if minutes:
+            args += ["--minutes", str(minutes)]
+        if task:
+            args += ["--task", task]
+        out = drip(args, DRIP_V2_LOG_DB=ITEMS_DB)
+        if out.get("ok") and out.get("needs_task"):
+            return {"ok": False, "error": "The card has no Easy8 task. Type its number in the field next to the time buttons."}
+        if not out.get("ok"):
+            if "no Easy8 task" in str(out.get("error")):
+                out["error"] = "The card has no Easy8 task. Type its number in the field next to the time buttons."
+            return out
+        if out.get("first_finish"):
+            out["session"] = send_to_session(card, "/finish" + (f", log {minutes_words(minutes)}" if minutes else ""))
+        return out
+
+
 STATE_LABEL = {"working": "working", "blocked": "waiting in chat", "done": "finished", "failed": "crashed",
                "stopped": "stopped", "idle": "idle"}
 
@@ -1494,7 +1664,7 @@ def now_payload() -> dict:
         if sid.startswith("bg:") and sid[3:] in rows:
             r = rows[sid[3:]]
             c["session"] = {"id": sid[3:], "state": r.get("state"), "label": STATE_LABEL.get(r.get("state"), r.get("state")),
-                            "name": r.get("name")}
+                            "name": r.get("name"), "quiet": is_quiet(r), "summary": session_summary(r.get("sessionId") or "")}
     # Ask for time only where Drip did the work (a session ran or Marek approved here); a Teams message he
     # answered himself outside Drip is not a time entry.
     out["to_log"] = [c for c in out.get("to_log", []) if c.get("session_id") or c["state"] in ("approved", "done")]
@@ -1620,6 +1790,14 @@ class Handler(BaseHTTPRequestHandler):
                 card = find_card(item)
                 if card and card["state"] == "stuck":
                     return self._json(start(item, None))
+            if action in ("done", "notime"):  # closing a card that has a session closes the session too (decision 4)
+                card = find_card(item)
+                out = drip(["act", "--item", str(item), "--action", action])
+                if out.get("ok") and card and (card.get("session_id") or "").startswith("bg:"):
+                    fin = drip(["finish", "--item", str(item), "--by", "drip"])
+                    if fin.get("ok") and fin.get("first_finish"):
+                        out["session"] = send_to_session(card, "/finish")
+                return self._json(out)
             return self._json(drip(["act", "--item", str(item), "--action", action]))
         if p == "/api/link":  # Whole Drip C2: the screen joins a saved focus session to its card (agenda_links only)
             kind, ref = body.get("kind"), body.get("ref")
@@ -1656,6 +1834,15 @@ class Handler(BaseHTTPRequestHandler):
             if d.get("status_id"):
                 args += ["--status-id", str(d["status_id"]), "--status-name", d.get("status_name") or ""]
             return self._json(drip(args))
+        if p == "/api/finish":  # Finish: close the card here and tell its session (B check 3, 5)
+            m = body.get("minutes")
+            if m is not None and (not isinstance(m, int) or isinstance(m, bool) or not 1 <= m <= 600):
+                return self._json({"ok": False, "error": "The duration must be 1 to 600 minutes."}, 400)
+            task = body.get("task")
+            task = str(task).strip() if task not in (None, "") else None
+            if task is not None and not re.fullmatch(r"[0-9]{1,9}", task):
+                return self._json({"ok": False, "error": "The Easy8 task number must be digits only."}, 400)
+            return self._json(close_card(item, m, task, guard=lambda c: c["state"] not in ("approving", "dismissed")))
         if p == "/api/time":
             m = body.get("minutes")
             if not isinstance(m, int) or isinstance(m, bool) or not 1 <= m <= 600:
@@ -1664,17 +1851,7 @@ class Handler(BaseHTTPRequestHandler):
             task = str(task).strip() if task not in (None, "") else None
             if task is not None and not re.fullmatch(r"[0-9]{1,9}", task):
                 return self._json({"ok": False, "error": "The Easy8 task number must be digits only."}, 400)
-            with time_lock:
-                card = find_card(item)
-                if not card or item not in [c["id"] for c in drip(["now"]).get("to_log", [])]:
-                    return self._json({"ok": False, "error": "The time for this card is already logged or the card is not finished."})
-                args = ["time", "--item", str(item), "--minutes", str(m), "--comment", card["title"]]
-                if task:
-                    args += ["--task", task]
-                out = drip(args, DRIP_V2_LOG_DB=ITEMS_DB)
-                if not out.get("ok") and "no Easy8 task" in str(out.get("error")):
-                    out["error"] = "The card has no Easy8 task. Type its number in the field next to the time buttons."
-                return self._json(out)
+            return self._json(close_card(item, m, task, guard=lambda c: item in [x["id"] for x in drip(["now"]).get("to_log", [])]))
         self._json({"error": "not found"}, 404)
 
 

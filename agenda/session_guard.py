@@ -156,7 +156,7 @@ def script_with_http(cmd: str, cwd: str | None, depth: int = 0) -> str | None:
 
 
 def own_report(cmd: str) -> bool:
-    """The one shell command a session needs from Drip: `python3 '<…>/agenda/drip_v2.py' draft|act --db … --item N …`,
+    """The one shell command a session needs from Drip: `python3 '<…>/agenda/drip_v2.py' draft|act|finish --db … --item N …`,
     alone (no ;, &&, |, redirection or substitution outside quotes)."""
     import shlex
     try:
@@ -170,7 +170,7 @@ def own_report(cmd: str) -> bool:
     if any(tok and set(tok) <= set(";&|<>()") for tok in tokens):
         return False
     return (len(tokens) >= 6 and tokens[0] == "python3" and tokens[1].endswith("/agenda/drip_v2.py")
-            and tokens[2] in ("draft", "act") and tokens[3] == "--db" and tokens[4].endswith("/productivity.db")
+            and tokens[2] in ("draft", "act", "finish") and tokens[3] == "--db" and tokens[4].endswith("/productivity.db")
             and "--item" in tokens and not ({"approve", "time"} & set(tokens[2:3])))
 
 

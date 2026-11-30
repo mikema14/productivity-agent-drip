@@ -11,6 +11,7 @@ Errors print {"ok": false, "error": "..."} and exit non-zero.
   act --item ID --action dismiss|snooze|start|running|done|notime|promote|stuck|retry|waiting|seen|feedback
       [--session-id S] [--text T] [--check]   (--check: only say whether it is allowed now)        (feedback without --item = panel-level note)
   link --item ID --kind plan_item|focus_session|time_entry --ref R [--detail JSON]   one row in agenda_links, never twice
+  finish --item ID [--minutes M] [--comment C] [--by session|drip]   close the card; with minutes one Review row on its task, never two
   act --action later --to today|this_week|backlog [--list-id L]   Whole Drip C3: the card becomes a plan item (via drip_plan.py)
   act --action unlater                   Undo of the latest Later: the card is back, the item it made is removed / moved back
   draft --item ID --text-file F [--assignee-id N --assignee-name S] [--status-id N --status-name S]
@@ -49,7 +50,7 @@ DATA = Path(os.environ.get("DRIP_AGENDA_DATA") or Path.home() / "Library/Applica
 DRAFTS = Path(os.environ.get("DRIP_AGENDA_DRAFTS") or WORK_ROOT / "Drip/productivity-agent-drip/agenda/data/drafts")
 FEEDBACK_FILE = WORK_ROOT / "Drip/Drip v2 - zpětná vazba.md"
 SHOTS_DIR = WORK_ROOT / "Drip/Drip v2 - feedback screenshots"
-DRIP_LOG = WORK_ROOT / "Drip/productivity-agent-drip/drip-plan/drip_log.py"
+DRIP_LOG = Path(os.environ.get("DRIP_V2_DRIP_LOG") or WORK_ROOT / "Drip/productivity-agent-drip/drip-plan/drip_log.py")
 # Whole Drip C3: Later writes to Drip's plan only through drip_plan.py (like the idea of R57); Drip.app ships only agenda/
 DRIP_PLAN = WORK_ROOT / "Drip/productivity-agent-drip/drip-plan/drip_plan.py"
 PLAN_COLUMNS = ("today", "this_week", "backlog")
@@ -2982,7 +2983,12 @@ def finish_approve(conn, item_id, n: int, posted: bool, recovered: bool, now_fie
                 key = f"easy8:{item['issue_id']}:{now_fields['journal_id']}"
                 merged = json.loads(item["merged_keys"] or "[]")
                 extra["merged_keys"] = json.dumps(merged + ([key] if key not in merged else []))
-            set_state(conn, item, "approved", {"posted": posted, "recovered": recovered}, reason=None, **extra)
+            if (now_fields or {}).get("journal_id") is not None and item["url"] and "/issues/" in item["url"]:
+                # B47: the card links to the comment Drip posted (Redmine puts the journal id in the anchor)
+                extra["out_link"] = f"{re.sub(r'[#?].*$', '', item['url'])}#change-{now_fields['journal_id']}"
+            set_state(conn, item, "approved", {"posted": posted, "recovered": recovered,
+                                               **({"journal_id": now_fields["journal_id"]} if (now_fields or {}).get("journal_id") is not None else {})},
+                      reason=None, **extra)
         state, reason = "approved", None
     else:
         reason = mismatch or (f"marker found {n} times" if n > 1 else
@@ -3233,9 +3239,27 @@ def billable_for(conn, folder: str | None, task: str, fmap: dict) -> int:
     return 0
 
 
-def log_time(conn, db: Path, item_id, minutes: int, comment: str, task=None, billable=None) -> dict:
+ENTRY_ID = re.compile(r"^(?:new entry|session)\s+(\S+?):")
+
+
+def adoptable_entry(conn, task: str, minutes: int, day: str) -> str | None:
+    """A Review row that a session's own /log wrote for exactly this time, not yet joined to any card: the finish command takes
+    it over instead of writing a second one ("never two rows", B check 3)."""
+    if "adhoc_entries" not in existing_tables(conn):
+        return None
+    r = conn.execute(
+        """SELECT e.id FROM adhoc_entries e WHERE e.task_id = ? AND e.date = ? AND e.duration_minutes = ?
+             AND COALESCE(e.logged, 0) = 0 AND COALESCE(e.marked_to_log, 0) = 1 AND COALESCE(e.is_todo, 0) = 0
+             AND TRIM(COALESCE(e.comment, '')) != ''
+             AND NOT EXISTS (SELECT 1 FROM agenda_links l WHERE l.kind = 'time_entry' AND l.ref = e.id)
+           ORDER BY e.start_time DESC LIMIT 1""", (task, day, minutes)).fetchone()
+    return r["id"] if r else None
+
+
+def log_time(conn, db: Path, item_id, minutes: int, comment: str, task=None, billable=None, adopt=False) -> dict:
     item = get_item(conn, item_id)
     fmap = folder_map(conn)
+    conn.commit()  # a refreshed folder map is a write: let go of the lock before drip_log writes the same file
     if not task:
         task = item["issue_id"]
         if not task and item["folder"]:
@@ -3253,6 +3277,20 @@ def log_time(conn, db: Path, item_id, minutes: int, comment: str, task=None, bil
     # MVP v2: items live on a copy of Drip's DB, the time entry goes to the DB named by DRIP_V2_LOG_DB
     # (Drip's real one), exactly as /log writes it. Without the variable it stays on --db.
     db = Path(os.environ.get("DRIP_V2_LOG_DB") or db)
+    if adopt:
+        taken = adoptable_entry(conn, task, minutes, local_today().isoformat())
+        if taken:
+            lines = [f"adopted entry {taken}: {minutes}m"]
+            conn.execute("BEGIN IMMEDIATE")
+            item = get_item(conn, item_id)
+            detail = {"time": {"task": task, "minutes": minutes, "billable": billable, "comment": comment, "out": lines, "adopted": taken}}
+            if item["state"] != "done":
+                set_state(conn, item, "done", detail)
+            add_event(conn, item_id, "done", "done", detail, kind="time")
+            add_link(conn, item_id, "time_entry", taken)
+            conn.execute("COMMIT")
+            return {"ok": True, "item": item_id, "task": task, "minutes": minutes, "billable": billable,
+                    "comment": comment, "state": "done", "drip_log": lines}
     plan = subprocess.run([sys.executable, str(DRIP_LOG), "plan", "--task", task, "--minutes", str(minutes),
                            "--db", str(db)], capture_output=True, text=True, timeout=60)
     if plan.returncode != 0:
@@ -3272,9 +3310,68 @@ def log_time(conn, db: Path, item_id, minutes: int, comment: str, task=None, bil
     if item["state"] != "done":
         set_state(conn, item, "done", detail)
     add_event(conn, item_id, "done", "done", detail, kind="time")
+    for ln in lines:  # B check 3: every Review row this wrote is joined to the card
+        m = ENTRY_ID.match(ln)
+        if m:
+            add_link(conn, item_id, "time_entry", m.group(1))
     conn.execute("COMMIT")
     return {"ok": True, "item": item_id, "task": task, "minutes": minutes, "billable": billable,
             "comment": comment, "state": "done", "drip_log": lines}
+
+
+def card_minutes(conn, item_id) -> int:
+    """Minutes Marek already logged on the card (its 'time' events, as the History counts them)."""
+    total = 0
+    for r in conn.execute("SELECT detail FROM agenda_events WHERE item_id = ? AND kind = 'time'", (item_id,)):
+        total += int(((json.loads(r["detail"] or "{}") or {}).get("time") or {}).get("minutes") or 0)
+    return total
+
+
+def finish_card(conn, db: Path, item_id, minutes: int | None = None, comment: str | None = None, by: str = "session",
+                task: str | None = None) -> dict:
+    """The one way a card is closed from either side (Marek 30 Nov, "/finish, log 2h"): the session's finish command
+    and Drip's Finish button both end here. The card becomes done; with minutes one Review row (at most 120 min each) is
+    written on the card's task and joined to the card. Asked again it changes nothing: a card that already has logged time
+    answers `already_logged` and writes no second row, so the session and Drip can both say "log 2h" safely. Nothing
+    reaches Easy8: Review's Log sends it."""
+    item = get_item(conn, item_id)
+    if item["state"] == "approving":
+        raise Fail("The comment is still being posted; finish the card when it is posted.", 1)
+    if minutes is not None and not 1 <= int(minutes) <= 600:
+        raise Fail("minutes must be 1 to 600")
+    prior = card_minutes(conn, item_id)
+    first = not conn.execute("SELECT 1 FROM agenda_events WHERE item_id = ? AND kind = 'finish'", (item_id,)).fetchone()
+    out = {"ok": True, "item": item_id, "state": "done", "minutes": prior or None, "already_logged": False, "first_finish": first}
+    if minutes is not None and prior:
+        out["already_logged"] = True
+    elif minutes is not None:
+        text = " ".join((comment or "").split())[:200] or " ".join((item["title"] or "Work on the card").split())[:200]
+        try:
+            res = log_time(conn, db, item_id, int(minutes), text, task=task, adopt=(by == "session"))
+            out.update(minutes=int(minutes), task=res["task"], billable=res["billable"], comment=text, drip_log=res["drip_log"])
+        except Fail as e:
+            if "no Easy8 task" not in str(e):
+                raise
+            # no task to log on: the card is still closed; it waits in Log time until Marek types the task
+            out["needs_task"] = True
+            if item["state"] != "done":
+                conn.execute("BEGIN IMMEDIATE")
+                set_state(conn, get_item(conn, item_id), "done", {"action": "finish", "by": by, "needs_task": True})
+                conn.execute("COMMIT")
+    elif item["state"] != "done":
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            set_state(conn, get_item(conn, item_id), "done", {"action": "finish", "by": by})
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+    conn.execute("BEGIN IMMEDIATE")
+    add_event(conn, item_id, "done", "done", {"finish": {"by": by, "minutes": out["minutes"], "already_logged": out["already_logged"]}}, kind="finish")
+    conn.execute("COMMIT")
+    if item["source"] in ("drip", "plan"):
+        feedback_item_done(conn, item_id)
+    return out
 
 
 # ---------- lock ----------
@@ -3345,6 +3442,12 @@ def main(argv=None) -> int:
     s.add_argument("--comment", required=True)
     s.add_argument("--task")
     s.add_argument("--billable", type=int, choices=[0, 1])
+    s = sub.add_parser("finish", parents=[common])
+    s.add_argument("--item", type=int, required=True)
+    s.add_argument("--minutes", type=int)
+    s.add_argument("--comment")
+    s.add_argument("--by", choices=["session", "drip"], default="session")
+    s.add_argument("--task")
     s = sub.add_parser("suggest", parents=[common])
     s.add_argument("--item", type=int, required=True)
     s = sub.add_parser("score", parents=[common])
@@ -3375,7 +3478,7 @@ def main(argv=None) -> int:
         return int(e.code or 0)
     try:
         cfg = load_config()
-        if a.cmd in ("draft", "act", "link", "shadow", "feedback-prep", "plan-session"):
+        if a.cmd in ("draft", "act", "link", "finish", "shadow", "feedback-prep", "plan-session"):
             # Cards and drafts go only into the database the Agenda server runs on (DATA/items-db) = Drip's
             # real DB in the installed app (R38), its agenda_* tables only. Any other --db is refused.
             pinned = DATA / "items-db"
@@ -3471,6 +3574,8 @@ def main(argv=None) -> int:
                 out = plan_session(conn, a.item, cfg)
             elif a.cmd == "feedback-prep":
                 out = feedback_prep(conn, cfg, a.now)
+            elif a.cmd == "finish":
+                out = finish_card(conn, a.db, a.item, a.minutes, a.comment, a.by, a.task)
             elif a.cmd == "time":
                 out = log_time(conn, a.db, a.item, a.minutes, a.comment, a.task, a.billable)
             elif a.cmd == "suggest":
