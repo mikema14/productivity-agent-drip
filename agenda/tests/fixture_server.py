@@ -343,7 +343,7 @@ class Handler(BaseHTTPRequestHandler):
             if not str(body.get("text") or "").strip():
                 return self._json({"ok": False, "error": "Write the idea first."})
             return self._json({"ok": True})
-        if path == "/api/feedback":
+        if path in ("/api/feedback", "/api/reason"):
             return self._json({"ok": True})
         if path == "/api/shadow":
             choice = body.get("choice")

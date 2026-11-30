@@ -48,6 +48,7 @@ DATA = Path(os.environ.get("DRIP_AGENDA_DATA") or Path.home() / "Library/Applica
 # Drafts sit under Work/ because a session may only be given (--add-dir) a folder Marek trusts.
 DRAFTS = Path(os.environ.get("DRIP_AGENDA_DRAFTS") or WORK_ROOT / "Drip/productivity-agent-drip/agenda/data/drafts")
 FEEDBACK_FILE = WORK_ROOT / "Drip/Drip v2 - zpětná vazba.md"
+SHOTS_DIR = WORK_ROOT / "Drip/Drip v2 - feedback screenshots"
 DRIP_LOG = WORK_ROOT / "Drip/productivity-agent-drip/drip-plan/drip_log.py"
 # Whole Drip C3: Later writes to Drip's plan only through drip_plan.py (like the idea of R57); Drip.app ships only agenda/
 DRIP_PLAN = WORK_ROOT / "Drip/productivity-agent-drip/drip-plan/drip_plan.py"
@@ -1573,6 +1574,8 @@ def agent_examples(conn, item_id, limit: int = 5, days: int = 60) -> list[str]:
         how = {"alt": "chose another step", "edited": "kept the step but edited the prompt",
                "seen": "marked it „nothing, seen“"}.get(d.get("how"), d.get("how"))
         ex = f"{what} → suggested {d.get('suggested')} → Marek {how}: {d.get('chose')}"
+        if d.get("reason"):
+            ex += f" because: \"{snippet(d['reason'], 300)}\""
         if d.get("prompt_diff"):
             added = [ln[1:].strip() for ln in d["prompt_diff"].splitlines() if ln.startswith("+") and not ln.startswith("+++")]
             if added:
@@ -1638,6 +1641,38 @@ def propose_lessons(conn, lessons: list[str], cfg: dict) -> dict:
             conn.execute("ROLLBACK")
         raise
     return {"ok": True, "item": cur.lastrowid, "hash": h}
+
+
+DAILY_HOUR = 7
+
+
+def daily_gather(conn, cfg: dict) -> dict:
+    """The daily lessons run, step one (the server calls it on a poll): due once per local day, from 07:00, only
+    while config agent_lessons is on. Returns what is new since the last run (-1 cards with a reason, card notes); the
+    day is marked done at once, with or without anything new, so a day never runs twice."""
+    if not lessons_on(cfg):
+        return {"ok": True, "due": False, "why": "agent lessons are off"}
+    now = now_utc()
+    today = local_today().isoformat()
+    if now.astimezone().hour < DAILY_HOUR or meta_get(conn, "daily_lessons_day") == today:
+        return {"ok": True, "due": False}
+    since = meta_get(conn, "daily_lessons_at") or iso(now - timedelta(days=1))
+    cards, notes = [], []
+    for r in conn.execute("""SELECT e.kind, e.detail, i.title, i.card_facts FROM agenda_events e JOIN agenda_items i ON i.id = e.item_id
+                             WHERE e.at > ? AND e.kind IN ('score', 'state') ORDER BY e.id""", (since,)):
+        d = json.loads(r["detail"] or "{}")
+        if r["kind"] == "score" and d.get("score", 0) < 0 and d.get("reason"):
+            f = json.loads(r["card_facts"] or "{}")
+            cards.append({"card": f"{f.get('source')}, {f.get('sender') or '?'}: \"{snippet(f.get('title') or '', 120)}\" - "
+                                  f"\"{snippet(f.get('latest_text') or '', 300)}\"",
+                          "suggested": d.get("suggested"), "chose": d.get("chose"), "reason": d["reason"]})
+        elif r["kind"] == "state" and d.get("feedback") and not d.get("reason"):
+            notes.append(f"{snippet(r['title'] or '', 80)}: {snippet(d['feedback'], 300)}")
+    conn.execute("BEGIN IMMEDIATE")
+    meta_set(conn, "daily_lessons_day", today)
+    meta_set(conn, "daily_lessons_at", iso(now))
+    conn.execute("COMMIT")
+    return {"ok": True, "due": bool(cards or notes), "cards": cards, "feedback": notes}
 
 
 def apply_lessons(conn, item_id, given_hash) -> dict:
@@ -2087,7 +2122,11 @@ def feedback_file() -> Path:
     return Path(os.environ.get("DRIP_V2_FEEDBACK_FILE", FEEDBACK_FILE))
 
 
-def append_feedback(text: str, item=None):
+def shots_dir() -> Path:
+    return Path(os.environ.get("DRIP_V2_SHOTS_DIR", SHOTS_DIR))
+
+
+def append_feedback(text: str, item=None, files: list[str] | None = None):
     path = feedback_file()
     if not path.exists():
         path.write_text("# Drip v2 – zpětná vazba\n\nJedna řádka = jedna poznámka z panelu (datum, položka, text).\n\n",
@@ -2095,7 +2134,8 @@ def append_feedback(text: str, item=None):
     stamp = now_utc().astimezone().strftime("%Y-%m-%d %H:%M")
     where = f"item {item['id']} ({item['title']})" if item else "panel"
     with path.open("a", encoding="utf-8") as f:
-        f.write(f"- {stamp} · {where}: {text.strip()}\n")
+        shots = f" [screenshots: {'; '.join(files)}]" if files else ""
+        f.write(f"- {stamp} · {where}: {text.strip()}{shots}\n")
 
 
 ACT_FROM = {
@@ -2129,15 +2169,53 @@ STATE_CS = {"new": "new", "info": "for info", "running": "running", "waiting": "
             "stuck": "stuck"}
 
 
-def act(conn, item_id, action, session_id=None, text=None, check=False, to=None, list_id=None) -> dict:
+def score_row(conn, item_id):
+    return conn.execute("SELECT id, detail FROM agenda_events WHERE item_id = ? AND kind = 'score' ORDER BY id LIMIT 1",
+                        (item_id,)).fetchone()
+
+
+def set_reason(conn, item_id, reason: str, overwrite: bool) -> bool:
+    """Why Marek did not take the suggested step: stored in that card's score record (-1 only). With overwrite False
+    (a plain card note) it only fills an empty reason. True when the record changed."""
+    reason = " ".join((reason or "").split())[:500]
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        row = score_row(conn, item_id)
+        d = json.loads(row["detail"]) if row else {}
+        if not row or d.get("score", 0) >= 0 or (d.get("reason") and not overwrite):
+            conn.execute("ROLLBACK")
+            return False
+        d["reason"] = reason
+        conn.execute("UPDATE agenda_events SET detail = ? WHERE id = ?", (json.dumps(d, ensure_ascii=False), row["id"]))
+        conn.execute("COMMIT")
+        return True
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+
+
+def act(conn, item_id, action, session_id=None, text=None, check=False, to=None, list_id=None, files=None) -> dict:
+    if action == "reason":
+        if not (text or "").strip() or item_id is None:
+            raise Fail("reason needs --item and --text")
+        item = get_item(conn, item_id)
+        if not set_reason(conn, item_id, text, True):
+            raise Fail("There is no step choice on this card to give a reason for.", 1)
+        append_feedback(f"why not the suggested step: {text}", item)
+        add_event(conn, item["id"], item["state"], item["state"], {"feedback": text, "reason": True})
+        return {"ok": True, "action": "reason", "item": item_id}
     if action == "feedback":
-        if not (text or "").strip():
-            raise Fail("feedback needs --text")
+        if not (text or "").strip() and not files:
+            raise Fail("feedback needs --text or a screenshot")
+        text = (text or "").strip() or "(screenshot only)"
         item = get_item(conn, item_id) if item_id is not None else None
-        append_feedback(text, item)
+        append_feedback(text, item, files)
+        filled = False
         if item:
-            add_event(conn, item["id"], item["state"], item["state"], {"feedback": text})
-        return {"ok": True, "action": "feedback", "item": item_id}
+            add_event(conn, item["id"], item["state"], item["state"], {"feedback": text, **({"files": files} if files else {})})
+            filled = set_reason(conn, item["id"], text, False)  # a card note on a -1 card with no reason is its reason
+        return {"ok": True, "action": "feedback", "item": item_id, "reason_filled": filled, "files": files or []}
     if item_id is None:
         raise Fail(f"{action} needs --item")
     if action in ("later", "unlater"):
@@ -2881,9 +2959,10 @@ def main(argv=None) -> int:
     s.add_argument("--week", help="a Monday, YYYY-MM-DD (default: this week)")
     s = sub.add_parser("act", parents=[common])
     s.add_argument("--item", type=int)
-    s.add_argument("--action", required=True, choices=list(ACT_TO) + ["feedback"])
+    s.add_argument("--action", required=True, choices=list(ACT_TO) + ["feedback", "reason"])
     s.add_argument("--session-id")
     s.add_argument("--text")
+    s.add_argument("--file", action="append", help="feedback: a saved screenshot path (repeatable)")
     s.add_argument("--check", action="store_true", help="only say whether the action is allowed now; write nothing")
     s.add_argument("--to", choices=list(PLAN_COLUMNS), help="later: the plan column")
     s.add_argument("--list-id", help="later: Plan's default list (the one last added to)")
@@ -2916,6 +2995,7 @@ def main(argv=None) -> int:
     s.add_argument("--item", type=int, required=True)
     s = sub.add_parser("lessons", parents=[common])
     s.add_argument("--rollback-check", action="store_true")
+    s = sub.add_parser("daily", parents=[common])
     s = sub.add_parser("idea", parents=[common])
     s.add_argument("--text", required=True)
     s = sub.add_parser("shadow", parents=[common])
@@ -2940,7 +3020,7 @@ def main(argv=None) -> int:
             target = Path(pinned.read_text().strip()) if pinned.exists() else None
             if target is None or Path(a.db).resolve() != target.resolve():
                 raise Fail("draft/act/link run only on the database of the Drip v2 page's server", 1)
-        if a.cmd in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow"):  # only the Agenda server
+        if a.cmd in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow", "daily"):  # only the Agenda server
             key_file = DATA / ".server-key"
             given = os.environ.get("DRIP_V2_SERVER_KEY", "")
             if not given or not key_file.exists() or given != key_file.read_text().strip():
@@ -2986,7 +3066,7 @@ def main(argv=None) -> int:
                 out = {"ok": True, **now_view(conn, cfg)}
                 conn.execute("COMMIT")
             elif a.cmd == "act":
-                out = act(conn, a.item, a.action, a.session_id, a.text, a.check, a.to, a.list_id)
+                out = act(conn, a.item, a.action, a.session_id, a.text, a.check, a.to, a.list_id, a.file)
             elif a.cmd == "link":
                 out = add_link(conn, a.item, a.kind, a.ref, json.loads(a.detail))
             elif a.cmd == "draft":
@@ -3023,6 +3103,8 @@ def main(argv=None) -> int:
                     if a.item is None:
                         raise Fail("shadow needs --item")
                     out = shadow_record(conn, a.item, a.phase, body)
+            elif a.cmd == "daily":
+                out = daily_gather(conn, cfg)
             elif a.cmd == "time":
                 out = log_time(conn, a.db, a.item, a.minutes, a.comment, a.task, a.billable)
             elif a.cmd == "suggest":
