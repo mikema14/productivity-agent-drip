@@ -182,7 +182,7 @@ class CardGuardFix(unittest.TestCase):
         for c in ("cat /Applications/Drip.app/Contents/Resources/agenda/server.py",
                   "cat ~/Library/Application\\ Support/drip/agenda/.server-key", "echo $DRIP_V2_SERVER_KEY",
                   "echo x > agenda/session_guard.py", "sed -i '' s/a/b/ agenda/session_tools.py",
-                  "python3 -c \"open('agenda/server.py','w')\""):
+                  "python3 -c \"open('agenda/server.py','w')\"", "patch agenda/server.py < x.diff"):
             self.assertIsNotNone(g.decide("Bash", {"command": c}, self.REPO), c)
 
     def test_plans_folder_writable_rest_of_claude_home_not(self):
