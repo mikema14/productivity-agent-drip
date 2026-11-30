@@ -34,7 +34,7 @@ export default function LaunchPanel({ card, preview, busy, onClose, onRun, defau
   const findRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const pickedLabel = folder ? (preview.folders.find(f => f.path === folder)?.label ?? (folder === preview.folder ? preview.folder_label : null) ?? folder) : '';
-  const pick = (path: string) => { setFolder(path); setFind(''); promptRef.current?.focus(); };
+  const pick = (path: string) => { setFolder(path); setFind(''); setHi(Math.max(0, preview.folders.findIndex(f => f.path === path))); promptRef.current?.focus(); };
   const whyRef = useRef<HTMLInputElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
