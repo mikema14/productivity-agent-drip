@@ -30,15 +30,27 @@ export default function LaunchPanel({ card, preview, busy, onClose, onRun, defau
   const [mode, setMode] = useState<SessionMode>(defaultMode);
   const [find, setFind] = useState('');
   const ranked = useMemo(() => rankFolders(preview.folders, find), [preview.folders, find]);
+  const [hi, setHi] = useState(() => Math.max(0, preview.folders.findIndex(f => f.path === (preview.folder ?? ''))));
+  const findRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const pickedLabel = folder ? (preview.folders.find(f => f.path === folder)?.label ?? (folder === preview.folder ? preview.folder_label : null) ?? folder) : '';
+  const pick = (path: string) => { setFolder(path); setFind(''); setHi(Math.max(0, preview.folders.findIndex(f => f.path === path))); promptRef.current?.focus(); };
   const whyRef = useRef<HTMLInputElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const t = preview.tools ?? {};
 
   useEffect(() => {
+    // no folder yet: the search is the first thing to reach; a preselected folder keeps the focus on the prompt
+    if (!preview.folder) { findRef.current?.focus(); return; }
     const el = promptRef.current;
     if (el) { el.focus(); el.setSelectionRange(0, 0); el.scrollTop = 0; }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    (listRef.current?.children[hi] as HTMLElement | undefined)?.scrollIntoView?.({ block: 'nearest' });
+  }, [hi, ranked]);
 
   const why = !folder ? 'Pick a project folder first' : !text.trim() ? 'The prompt is empty' : 'Runs in the background; the card moves to Running';
   const ready = !!folder && !!text.trim();
@@ -58,7 +70,7 @@ export default function LaunchPanel({ card, preview, busy, onClose, onRun, defau
     }
     if (e.key === 'Tab') {
       // focus stays inside the panel
-      const f = [...(rootRef.current?.querySelectorAll<HTMLElement>('textarea, input, select, button:not(:disabled), summary') ?? [])];
+      const f = [...(rootRef.current?.querySelectorAll<HTMLElement>('textarea, input, button:not(:disabled), summary') ?? [])];
       if (!f.length) return;
       const i = f.indexOf(document.activeElement as HTMLElement);
       const next = e.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : (i === f.length - 1 ? 0 : i + 1);
@@ -100,25 +112,47 @@ export default function LaunchPanel({ card, preview, busy, onClose, onRun, defau
               <span className="why">{preview.skill ? `Skill ${preview.skill}` : `No skill${preview.note ? ` (${preview.note})` : ''}; the session gets only the text`}
                 {preview.rule === 'agent' ? ` · suggested by the agent${preview.why ? `: ${preview.why}` : ''}` : preview.rule ? ` · rule ${preview.rule}${preview.why ? `: ${preview.why}` : ''}` : ''}</span></div>
             <div className="opt">
-              <label className="k" htmlFor="ad-folder">Folder</label>
+              <span className="k" id="ad-folder-k">Folder</span>
+              <span className={`ad-folderpick${folder ? '' : ' none'}`} data-testid="folder-picked">{folder ? pickedLabel : 'None picked yet'}</span>
               <input
+                ref={findRef}
                 className="ad-palfind"
                 type="text"
+                role="combobox"
                 aria-label="Search folders"
-                placeholder="Type to search folders (Enter picks the first)"
+                aria-expanded="true"
+                aria-controls="ad-folder-list"
+                aria-autocomplete="list"
+                aria-activedescendant={ranked[hi] ? `ad-folder-opt-${hi}` : undefined}
+                placeholder="Type to search folders (↑↓, Enter picks)"
                 value={find}
-                onChange={e => setFind(e.target.value)}
+                onChange={e => { setFind(e.target.value); setHi(0); }}
                 onKeyDown={e => {
-                  if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                     e.preventDefault(); e.stopPropagation();
-                    if (ranked[0]) { setFolder(ranked[0].path); setFind(''); promptRef.current?.focus(); }
+                    if (ranked.length) setHi(h => (e.key === 'ArrowDown' ? Math.min(h + 1, ranked.length - 1) : Math.max(h - 1, 0)));
+                  } else if (e.key === 'Escape' && find) {
+                    e.preventDefault(); e.stopPropagation();
+                    setFind(''); setHi(0);
+                  } else if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                    e.preventDefault(); e.stopPropagation();
+                    if (!e.repeat && !e.nativeEvent.isComposing && ranked[hi]) pick(ranked[hi].path);
                   }
                 }}
               />
-              <select id="ad-folder" value={folder} onChange={e => setFolder(e.target.value)}>
-                <option value="">Pick a project folder…</option>
-                {ranked.map(f => <option key={f.path} value={f.path}>{f.label}</option>)}
-              </select>
+              <ul id="ad-folder-list" ref={listRef} className="ad-folderlist" role="listbox" aria-labelledby="ad-folder-k">
+                {ranked.length === 0 ? <li className="empty" role="presentation">No folder matches</li> : ranked.map((f, i) => (
+                  <li
+                    key={f.path}
+                    id={`ad-folder-opt-${i}`}
+                    role="option"
+                    aria-selected={f.path === folder}
+                    className={i === hi ? 'hi' : undefined}
+                    onMouseDown={e => e.preventDefault()}
+                    onClick={() => pick(f.path)}
+                  >{f.label}</li>
+                ))}
+              </ul>
               {preview.folder ? <span className="why">found by Drip: {preview.folder_label}</span> : null}
             </div>
             <div className="opt">

@@ -182,22 +182,32 @@ export const agoText = (iso: string | null | undefined, nowMs = Date.now()): str
 export const lastTimeText = (s: string | null): string | null => (s ? s.replace(', naposledy ', ', last on ') : null);
 
 /**
- * The folder search of the launch panel: folders whose path matches what was typed, nearest first (the last part of the
- * path starting with it, then any part starting with it, then any match inside). Nothing typed = the list as it is.
+ * The folder search of the launch panel: folders whose path matches what was typed, nearest first. Tiers, in order: the
+ * last part of the path starts with it, any part starts with it, it sits inside the path, every typed word sits somewhere
+ * in the path ("presales tiyo"), and last every typed word is found as letters in order inside one part of the path ("prsls tiyo", "presles tiyo").
+ * Nothing typed = the list as it is.
  */
 export function rankFolders<T extends { label: string }>(folders: T[], query: string): T[] {
   const q = query.trim().toLowerCase();
   if (!q) return folders;
+  const words = q.split(/\s+/).filter(Boolean);
+  const inOrder = (w: string, l: string): boolean => {
+    let i = 0;
+    for (const ch of l) if (ch === w[i] && ++i === w.length) return true;
+    return w.length === 0;
+  };
   const score = (label: string): number => {
     const l = label.toLowerCase();
     const parts = l.split('/');
     if (parts[parts.length - 1].startsWith(q)) return 0;
     if (parts.some(p => p.startsWith(q))) return 1;
-    return l.includes(q) ? 2 : 3;
+    if (l.includes(q)) return 2;
+    if (words.every(w => l.includes(w))) return 3;
+    return words.every(w => parts.some(p => inOrder(w, p))) ? 4 : 5;
   };
   return folders
     .map(f => ({ f, s: score(f.label) }))
-    .filter(x => x.s < 3)
+    .filter(x => x.s < 5)
     .sort((a, b) => a.s - b.s || a.f.label.length - b.f.label.length || a.f.label.localeCompare(b.f.label))
     .map(x => x.f);
 }
