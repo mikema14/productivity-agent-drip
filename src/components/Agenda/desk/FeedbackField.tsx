@@ -24,7 +24,7 @@ const readAsDataUrl = (f: File): Promise<string> => new Promise((resolve, reject
 
 /**
  * One line of feedback (F on a card, or the Feedback button): Enter saves, Esc closes. The general one (no card) also takes
- * screenshots: ⌘V of an image or a dropped png / jpg file, up to 5 of 10 MB each, shown as thumbnails with a remove ×.
+ * screenshots: ⌘V of an image or a dropped png / jpg file, up to 5 of 10 MB each, shown as thumbnails with a remove cross.
  */
 export default function FeedbackField({ cardId, onSave, onClose, variant = 'note' }: Props) {
   const [text, setText] = useState('');
