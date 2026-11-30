@@ -1057,8 +1057,10 @@ def check_folder(raw: str) -> dict:
     if p == work or work not in p.parents:
         return {"ok": False, "error": "The folder must be inside Work/ (not Work/ itself)."}
     r = str(p.relative_to(work))
-    if r in dv.CATEGORY_DIRS:
+    if r.casefold() in {c.casefold() for c in dv.CATEGORY_DIRS} | {"reports"}:
         return {"ok": False, "error": "That is a category folder, not a project: pick a folder inside it."}
+    if any(part.casefold() == "archive" for part in r.split("/")):
+        return {"ok": False, "error": "That folder is in an Archive: sessions do not run in retired material."}
     return {"ok": True, "folder": str(p), "label": r}
 
 
