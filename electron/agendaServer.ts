@@ -144,11 +144,11 @@ export function stopAgenda(): void {
 export const AGENDA_GET_PATHS: readonly string[] = ['/api/now', '/api/rules'];
 export const AGENDA_POST_PATHS: readonly string[] = [
   '/api/collect', '/api/click', '/api/idea', '/api/preview', '/api/start', '/api/open', '/api/act',
-  '/api/feedback', '/api/approve', '/api/draft', '/api/time', '/api/link', '/api/shadow',
+  '/api/feedback', '/api/reason', '/api/approve', '/api/draft', '/api/time', '/api/link', '/api/shadow',
 ];
 export const AGENDA_TIMEOUT_MS = 15_000;
 export const AGENDA_LONG_TIMEOUT_MS = 120_000;
-const AGENDA_LONG_PATHS: readonly string[] = ['/api/start', '/api/approve', '/api/open'];
+const AGENDA_LONG_PATHS: readonly string[] = ['/api/start', '/api/approve', '/api/open', '/api/feedback'];
 const CONNECTION_ERROR = 'The Agenda server does not answer.';
 
 /** History (C11): the one read that takes a query, only `week=YYYY-MM-DD`. */

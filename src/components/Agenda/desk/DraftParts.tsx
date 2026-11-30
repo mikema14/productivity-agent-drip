@@ -109,6 +109,34 @@ function metaOf(card: AgendaCard): string {
 }
 
 /** The draft as a formatted document, its Edit field, the instruction field, and the answers for the card's source. */
+/** The daily "Lessons for the agent" card: at most 3 rules and the cards they came from. ⌘↵ approves all, "Not for me" drops all. */
+export function DetailLesson({ card, actions }: { card: AgendaCard; actions: DetailActions }) {
+  const d = card.draft;
+  if (!d) return null;
+  const open = hasOpenDraft(card);
+  const note = actions.noticeOf(card.id);
+  return (
+    <>
+      <div className="ad-doc">
+        <div className="dh">Proposed from Marek's reasons on cards</div>
+        <div className="db"><Markdown text={d.text} /></div>
+        {card.lesson_cards?.length ? (
+          <div className="ad-lessonsrc"><span className="k">From cards</span>
+            {card.lesson_cards.map(c => <span key={c.id} className="ad-id" title={c.title}>{c.id} {c.title}</span>)}
+          </div>
+        ) : null}
+        {open ? (
+          <div className="ad-acts">
+            <button type="button" className="ad-btn pri lg" data-key="⌘↵" disabled={actions.busy} onClick={() => actions.onApprove(card)}>{LABEL.approveLessons}</button>
+            <button type="button" className="ad-btn lg" disabled={actions.busy} onClick={() => actions.onAct(card, 'ignore')}>{LABEL.lessonsDrop}</button>
+          </div>
+        ) : null}
+      </div>
+      {note && note !== card.reason ? <div className="ad-note red" role="alert">Not approved: {note}</div> : null}
+    </>
+  );
+}
+
 export function DetailDraft({ card, actions }: { card: AgendaCard; actions: DetailActions }) {
   const d = card.draft;
   if (!d) return null;

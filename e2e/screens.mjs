@@ -51,6 +51,7 @@ const ONLY_C10 = arg('only', '') === 'c10'; // C10: Later, Overview (list, one g
 const ONLY_OFFLINE = arg('only', '') === 'offline'; // C12: the Agenda server is off (as in the smoke): Waiting on you note, Today / Later / Overview with the plan only
 const ONLY_C11 = arg('only', '') === 'c11'; // C11: History (the made-up populated week, then this week: zeros)
 const ONLY_SHADOW = arg('only', '') === 'shadow'; // the shadow's prepared draft inside a card, and a card it left alone (a row is selected, nothing is pressed)
+const ONLY_FB = arg('only', '') === 'feedback'; // the feedback loop: sidebar note with screenshots, the Why line in the launch panel, the daily Lessons card, a Drip feedback item in Later
 const SIZES = arg('sizes', '1200x800,800x600').split(',').map(s => s.split('x').map(Number));
 
 function fail(msg) {
@@ -114,6 +115,7 @@ function bridgeInit(agendaOff) {
     { id: 'l1', name: 'Acme Corp', color: '#3b82f6', icon_path: null, task_id: null, order: 0, archived: 0, billable: 1, created_at: at(8, 0) },
     { id: 'l2', name: 'Internal', color: '#10b981', icon_path: null, task_id: null, order: 1, archived: 0, billable: 0, created_at: at(8, 0) },
     { id: 'l3', name: 'Meeting Inbox', color: '#a855f7', icon_path: null, task_id: null, order: 2, archived: 0, billable: 1, created_at: at(8, 0) },
+    { id: 'l4', name: 'Drip feedback', color: '#10b981', icon_path: null, task_id: null, order: 3, archived: 0, billable: 0, created_at: at(8, 0) },
   ];
   const item = (id, list_id, title, task_id, column, order, extra = {}) => ({
     id, list_id, title, task_id, column, order, completed: 0, archived: 0, completed_at: null, description: null,
@@ -129,6 +131,7 @@ function bridgeInit(agendaOff) {
     item('i7', 'l3', 'Estimate the webhook project', null, 'backlog', 1, { description: 'From Leexi call: Webhook project (2026-11-20)' }),
     item('i8', 'l1', 'Archive of old exports', '990005', 'backlog', 2),
     item('i9', 'l2', 'Done earlier', null, 'today', 3, { completed: 1, completed_at: at(9, 0) }),
+    item('fb1', 'l4', 'The Later key is hard to find', null, 'backlog', 0, { description: 'From Drip feedback (2026-11-30 08:15): The Later key is hard to find when the list is long.\nScreenshots (2):\n/Work/Drip/Drip v2 - feedback screenshots/2026-11-30_081500-1.png\n/Work/Drip/Drip v2 - feedback screenshots/2026-11-30_081500-2.png' }),
     // the plan items of the fixture server's two deferred cards (agenda/tests/fixture_server.py LATER_CARDS)
     item('fixture-li-1', 'l1', 'Acme pricing update', '990010', 'this_week', 2),
     item('fixture-li-2', 'l2', 'Fixture: Petr wants a short demo of the new workflow', null, 'backlog', 3),
@@ -230,7 +233,7 @@ async function main() {
   const results = [];
   let browser = null;
   try {
-    spawnOwn('python3', ['agenda/tests/fixture_server.py'], { DRIP_FIXTURE_POSTS_LOG: postsLog, DRIP_AGENDA_FIXTURE_PORT: String(FIXTURE_PORT), DRIP_FIXTURE_SHADOW: arg('shadow-state', '') });
+    spawnOwn('python3', ['agenda/tests/fixture_server.py'], { DRIP_FIXTURE_POSTS_LOG: postsLog, DRIP_AGENDA_FIXTURE_PORT: String(FIXTURE_PORT), DRIP_FIXTURE_SHADOW: arg('shadow-state', ''), DRIP_FIXTURE_LESSON: ONLY_FB ? '1' : '' });
     spawnOwn('npx', ['vite', '--port', String(VITE_PORT), '--strictPort'], { DRIP_E2E: '1', DRIP_AGENDA_FIXTURE: '1' });
     await waitUrl(`http://127.0.0.1:${FIXTURE_PORT}/api/rules`, 30_000, 'the fixture server');
     await waitUrl(APP_URL, 60_000, 'vite');
@@ -326,7 +329,7 @@ async function main() {
           if (!ok) problems.push('the colour set did not follow the system switch without a reload');
         }
 
-        const ONLY_ANY = ONLY_OFFLINE || ONLY_NOW || ONLY_REVIEW || ONLY_C8 || ONLY_C9 || ONLY_C10 || ONLY_C11 || ONLY_SHADOW;
+        const ONLY_ANY = ONLY_OFFLINE || ONLY_NOW || ONLY_REVIEW || ONLY_C8 || ONLY_C9 || ONLY_C10 || ONLY_C11 || ONLY_SHADOW || ONLY_FB;
         // Shadow: select (never press) the fixture card that has a prepared draft, then the one the shadow left alone.
         const shadowWalk = async () => {
           await go('Waiting on you');
@@ -337,6 +340,50 @@ async function main() {
           await page.getByTestId('shadow-flag').waitFor({ timeout: 20_000 });
           await measure('shadow-flag');
         };
+        // Feedback loop: nothing is saved or run; a note is typed (never sent), the launch panel is opened and left with Esc, rows are only selected.
+        const fbWalk = async () => {
+          if (!(await nav.isVisible())) await showNav.click();
+          await nav.getByRole('button', { name: 'Feedback', exact: true }).click();
+          const box = page.getByLabel('Feedback on Drip v2');
+          await box.waitFor({ timeout: 20_000 });
+          await box.fill('The Later key is hard to find when the list is long');
+          await page.evaluate(async () => {
+            const make = async (c) => {
+              const cv = document.createElement('canvas'); cv.width = 120; cv.height = 80;
+              const g = cv.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 120, 80); g.fillStyle = '#ffffff'; g.fillRect(10, 10, 60, 14);
+              const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+              return new File([blob], 'shot.png', { type: 'image/png' });
+            };
+            const dt = new DataTransfer();
+            dt.items.add(await make('#4466aa')); dt.items.add(await make('#aa6644'));
+            const input = document.querySelector('.ad-fb input');
+            input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+          });
+          await page.getByAltText('Screenshot 2').waitFor({ timeout: 20_000 });
+          await measure('fb-sidebar');
+          await box.press('Escape');
+          await go('Waiting on you');
+          await page.locator('[data-card-id="9001"]').first().click();
+          await page.getByRole('button', { name: /^Other step/ }).click();
+          const dlg = page.getByRole('dialog');
+          await dlg.waitFor({ timeout: 20_000 });
+          await dlg.getByLabel(/^Why\?/).fill('Acme wants the mail thread first');
+          await measure('fb-launch-why');
+          await page.keyboard.press('Escape');
+          if (await dlg.isVisible()) await page.keyboard.press('Escape');
+          await page.locator('[data-card-id="9500"]').first().click();
+          await page.getByText('From cards').waitFor({ timeout: 20_000 });
+          await measure('fb-lesson');
+          await go('Later');
+          await page.getByText('The Later key is hard to find').first().click();
+          await page.getByText(/Screenshots \(2\)/).waitFor({ timeout: 20_000 });
+          await measure('fb-backlog-item');
+        };
+        if (ONLY_FB) {
+          await fbWalk();
+          await ctx.close();
+          continue;
+        }
         if (ONLY_SHADOW) {
           await shadowWalk();
           await ctx.close();

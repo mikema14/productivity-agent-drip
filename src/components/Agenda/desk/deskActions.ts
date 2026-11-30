@@ -19,6 +19,8 @@ export const LABEL = {
   feedbackOpen: 'Feedback on the card',
   feedbackSave: 'Save',
   approveEasy8: 'Approve and post',
+  approveLessons: 'Approve all',
+  lessonsDrop: 'Not for me',
   approveMail: 'Approve and create draft in Outlook',
   edit: 'Edit',
   saveEdit: 'Save edit',

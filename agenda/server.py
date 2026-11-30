@@ -96,7 +96,7 @@ def env(**extra) -> dict:
 
 
 def drip(args: list[str], stdin: str | None = None, **extra) -> dict:
-    if args and args[0] in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow"):
+    if args and args[0] in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow", "daily"):
         extra["DRIP_V2_SERVER_KEY"] = SERVER_KEY
     with lock:
         try:
@@ -227,32 +227,79 @@ def mail_details(messages: list, cap: Path) -> int:
     todo = todo[:MAIL_DETAIL_MAX]
     if not todo:
         return 0
-    rd = cap / "read"
-    rd.mkdir(exist_ok=True)
+    by_id = {m["id"]: m for m in todo}
+    n = 0
+    for o in read_uris([m["uri"] for m in todo], cap / "read"):
+        if o.get("id") not in by_id:
+            continue
+        addr = lambda key: [str((r.get("emailAddress") or r).get("address") or "").lower()
+                            for r in (o.get(key) or []) if isinstance(r, dict)]
+        by_id[o["id"]].update(to=addr("toRecipients"), cc=addr("ccRecipients") + addr("bccRecipients"),
+                              body=dv.strip_html((o.get("body") or {}).get("content") or o.get("bodyPreview") or "")[:3000])
+        n += 1
+    return n
+
+
+def read_uris(uris: list, rd: Path) -> list:
+    """read_resource (read only) on these mail uris through a Haiku call with only that tool; the messages it returned."""
+    if not uris:
+        return []
+    rd.mkdir(parents=True, exist_ok=True)
+    for old in rd.glob("*.json"):
+        old.unlink()
     settings = {"hooks": {"PostToolUse": [{"matcher": "mcp__.*", "hooks": [
         {"type": "command", "command": f"python3 '{HOOK}'"}]}]}}
     try:
-        subprocess.run([CLAUDE, "-p", READ_PROMPT.format(M=M365, U="\n".join(m["uri"] for m in todo)), "--model", "haiku",
+        subprocess.run([CLAUDE, "-p", READ_PROMPT.format(M=M365, U="\n".join(uris)), "--model", "haiku",
                         "--settings", json.dumps(settings), "--allowedTools", f"{M365}read_resource", "--tools", "",
                         "--output-format", "json", "--no-session-persistence"],
                        capture_output=True, text=True, timeout=120, cwd=str(HERE), env=env(DRIP_CAPTURE_DIR=rd))
     except subprocess.TimeoutExpired:
         pass
-    by_id = {m["id"]: m for m in todo}
-    n = 0
+    out = []
     for f in sorted(rd.glob("*.json")):
         try:
             c = json.loads(f.read_text())
         except ValueError:
             continue
-        for o in json_pieces(c.get("response")):
-            if not isinstance(o, dict) or o.get("id") not in by_id:
-                continue
-            addr = lambda key: [str((r.get("emailAddress") or r).get("address") or "").lower()
-                                for r in (o.get(key) or []) if isinstance(r, dict)]
-            by_id[o["id"]].update(to=addr("toRecipients"), cc=addr("ccRecipients") + addr("bccRecipients"),
-                                  body=dv.strip_html((o.get("body") or {}).get("content") or o.get("bodyPreview") or "")[:3000])
-            n += 1
+        out += [o for o in json_pieces(c.get("response")) if isinstance(o, dict)]
+    return out
+
+
+FLAG_READ_MAX = 40   # automated-looking mails whose Outlook flag is read per run (their own pass, not part of the 10-mail cap)
+FLAG_BATCH = 20
+
+
+def sender_allowlist() -> list:
+    try:
+        conn = sqlite3.connect(f"file:{ITEMS_DB}?mode=ro", uri=True)
+        row = conn.execute("SELECT value FROM agenda_meta WHERE key = 'sender_allowlist'").fetchone()
+        conn.close()
+        return json.loads(row[0]) if row and row[0] else []
+    except (sqlite3.Error, ValueError):
+        return []
+
+
+def mail_flags(messages: list, cap: Path) -> int:
+    """A mail the collector would skip as automated may be one Marek flagged in Outlook on purpose (his way to say
+    "this sender matters"). The search results carry no flag, so read_resource is asked for every such mail from a
+    sender that is not on the allowlist yet: its own cheap pass, whatever the 10-mail detail cap does. Only flagStatus
+    "flagged" marks the mail (`outlook_flagged`); "complete" and "notFlagged" never do. Returns how many are flagged."""
+    cfg = dict(dv.load_config(), sender_allowlist=sender_allowlist())
+    seen = known_keys()
+    todo = []
+    for m in messages:
+        ev = dv.mail_event(m, cfg)
+        if ev and ev["automated"] and not ev["from_marek"] and ev["key"] not in seen and m.get("uri"):
+            todo.append(m)
+    todo = todo[:FLAG_READ_MAX]
+    by_id = {m["id"]: m for m in todo}
+    n = 0
+    for i in range(0, len(todo), FLAG_BATCH):
+        for o in read_uris([m["uri"] for m in todo[i:i + FLAG_BATCH]], cap / "flags"):
+            if o.get("id") in by_id and dv.flag_status(o) == "flagged":
+                by_id[o["id"]]["outlook_flagged"] = True
+                n += 1
     return n
 
 
@@ -318,6 +365,10 @@ def collect() -> dict:
                             if isinstance(o, dict) and o.get("id") and "subject" in o]
         mail_messages, mail_sent = mails(inbox), mails(sent)
         mail_messages = list({m["id"]: m for m in mail_messages}.values())  # both addresses can find one mail
+        try:
+            mail_flags(mail_messages, cap)
+        except Exception as e:  # a failed flag read must never stop the scan; the mail is just skipped as before
+            errors.append(f"Mail flags were not read: {e}")
         mail_details(mail_messages, cap)
         notif_mails = list({m["id"]: m for m in mails(notif)}.values())  # paging can repeat a mail
         read_objs = [o for c in by("read_resource") for o in json_pieces(c.get("response"))]
@@ -416,12 +467,18 @@ def stored_add_list(root: Path | None = None) -> str | None:
     return found
 
 
-def add_to_backlog(text: str) -> dict:
-    """R57 „Do backlogu“: one Backlog item through drip_plan.py add-idea, in Plan's default list."""
+def add_to_backlog(text: str, list_name: str | None = None, description: str | None = None) -> dict:
+    """R57 „Do backlogu“: one Backlog item through drip_plan.py add-idea, in Plan's default list (or the named list,
+    made when missing, with a description)."""
     args = [sys.executable, str(DRIP_PLAN), "--db", str(ITEMS_DB), "add-idea", "--title", text]
-    lid = stored_add_list()
-    if lid:
-        args += ["--list-id", lid]
+    if list_name:
+        args += ["--list-name", list_name]
+        if description:
+            args += ["--description", description]
+    else:
+        lid = stored_add_list()
+        if lid:
+            args += ["--list-id", lid]
     try:
         p = subprocess.run(args, capture_output=True, text=True, timeout=30, env=env())
     except (OSError, subprocess.TimeoutExpired) as e:
@@ -442,6 +499,121 @@ def add_idea(text: str, where: str) -> dict:
     if out.get("ok"):
         suggest_pending()  # the step agent suggests the step right away (R53)
     return out
+
+
+# ---------- feedback: notes, screenshots, Backlog item ----------
+
+MAX_SHOTS, MAX_SHOT_BYTES = 5, 10 * 1024 * 1024
+FEEDBACK_LIST = "Drip feedback"
+
+
+def save_shots(images) -> tuple[list[str], str | None]:
+    """The screenshots of one note (base64 png/jpg from the page) -> saved files in dv.shots_dir(), or a plain message
+    when one is not allowed. Nothing is written unless all of them pass."""
+    import base64
+    if not images:
+        return [], None
+    if not isinstance(images, list) or len(images) > MAX_SHOTS:
+        return [], f"At most {MAX_SHOTS} screenshots on one note."
+    raws = []
+    for im in images:
+        b64 = str(im or "")
+        b64 = b64.split(",", 1)[1] if b64.startswith("data:") and "," in b64 else b64
+        if len(b64) * 3 // 4 > MAX_SHOT_BYTES + 3:
+            return [], "A screenshot is over 10 MB. Use a smaller one."
+        try:
+            raw = base64.b64decode(b64, validate=True)
+        except ValueError:
+            return [], "A screenshot could not be read."
+        if len(raw) > MAX_SHOT_BYTES:
+            return [], "A screenshot is over 10 MB. Use a smaller one."
+        if raw[:8] == b"\x89PNG\r\n\x1a\n":
+            raws.append((raw, "png"))
+        elif raw[:3] == b"\xff\xd8\xff":
+            raws.append((raw, "jpg"))
+        else:
+            return [], "Only png or jpg screenshots can be added."
+    folder = dv.shots_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    paths = []
+    for n, (raw, ext) in enumerate(raws, 1):
+        f = folder / f"{stamp}-{n}.{ext}"
+        f.write_bytes(raw)
+        paths.append(str(f))
+    return paths, None
+
+
+def feedback(item, body: dict) -> dict:
+    """A note: always one line in the notes file (act feedback); a note on no card (sidebar) is also one Backlog item
+    in the list "Drip feedback" through drip_plan.py. Screenshots are saved first and listed in both."""
+    text = " ".join(str(body.get("text") or "").split())
+    if not text and not body.get("images"):
+        return {"ok": False, "error": "Write a note or add a screenshot."}
+    files, err = save_shots(body.get("images"))
+    if err:
+        return {"ok": False, "error": err}
+    args = ["act", "--action", "feedback", "--text", text]
+    for f in files:
+        args += ["--file", f]
+    if item is not None:
+        args += ["--item", str(item)]
+    out = drip(args)
+    if item is not None or not out.get("ok"):
+        return out
+    stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+    title = text[:80].strip() or f"Screenshot feedback {stamp[:10]}"
+    desc = f"From Drip feedback ({stamp}): {text or '(screenshot only)'}" + \
+           (f"\nScreenshots ({len(files)}):\n" + "\n".join(files) if files else "")
+    plan = add_to_backlog(title, FEEDBACK_LIST, desc)
+    if not plan.get("ok"):
+        return {"ok": False, "error": f"The note was saved, but the Backlog item was not made: {plan.get('error')}"}
+    return dict(out, backlog=plan.get("item"), files=files)
+
+
+# ---------- daily lessons run ----------
+
+daily = {"day": None, "recheck": 0.0}
+daily_lock = threading.Lock()
+
+
+def daily_tick() -> bool:
+    """One pass of the daily run (a poll starts it on the first call after 07:00 of a local day): drip_v2.py `daily`
+    says what is new (and marks the day), a claude call with no tools turns it into at most 3 rules, and
+    `lessons` puts them on the card Marek approves. True when a claude call was made."""
+    called = False
+    with daily_lock:
+        g = drip(["daily"])
+        if not g.get("due"):
+            return False
+        lessons = []
+        try:
+            called = True
+            p = subprocess.run(step_agent.daily_command_line(CLAUDE, g.get("cards") or [], g.get("feedback") or []),
+                               capture_output=True, text=True, timeout=step_agent.TIMEOUT_S, cwd=str(DATA), env=env())
+            lessons = step_agent.parse_daily(p.stdout) if p.returncode == 0 else []
+        except (subprocess.TimeoutExpired, OSError):
+            lessons = []
+        if lessons:
+            ids = [c["id"] for c in g.get("cards") or [] if c.get("id")]
+            drip(["lessons"], stdin=json.dumps({"lessons": lessons, "cards": ids}, ensure_ascii=False))
+    return called
+
+
+def maybe_daily(now: datetime | None = None):  # -> the thread it started, or None
+    """Called on every poll, cheap: only the first poll after 07:00 of a local day (and, while agent_lessons is off,
+    one look every 10 minutes) starts the daily run in a thread."""
+    now = now or datetime.now()
+    day = now.date().isoformat()
+    if daily["day"] == day or now.hour < dv.DAILY_HOUR or time.time() < daily["recheck"]:
+        return None
+    if not dv.lessons_on(dv.load_config()):
+        daily["recheck"] = time.time() + 600
+        return None
+    daily["day"] = day
+    t = threading.Thread(target=daily_tick, daemon=True)
+    t.start()
+    return t
 
 
 # ---------- step agent (R53) ----------
@@ -1013,15 +1185,17 @@ def _start(item_id: int, custom: str | None, reply: bool = False, text: str | No
     if out.get("error"):  # the card refused it: don't leave an untracked session running
         subprocess.run([CLAUDE, "stop", sid], capture_output=True, text=True, timeout=30, env=env())
     agents(force=True)
+    scored = None
     if not out.get("error") and not retry and not reply and (text or "").strip():
         # R58: Marek's first decision on the agent's suggestion is scored: +1 = Spustit with the suggested step and
         # an unchanged prompt, -1 = another step or an edited prompt (what he chose and the diff are stored)
         shown = (card.get("alt_step") if alt else step) or {}
-        drip(["score", "--item", str(item_id)], stdin=json.dumps({
+        scored = drip(["score", "--item", str(item_id)], stdin=json.dumps({
             "alt": bool(alt), "label": label,
             "orig": editable_prompt(card, shown.get("prompt") or "", fetch_images(card)), "text": text.strip()},
             ensure_ascii=False))
-    return {"ok": not out.get("error"), "session": sid, "folder": home, "error": out.get("error")}
+    return {"ok": not out.get("error"), "session": sid, "folder": home, "error": out.get("error"),
+            "score": (scored or {}).get("score")}
 
 
 def set_card_folder(item_id: int, folder: str):
@@ -1172,6 +1346,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.split("?")[0] in ("/", "/index.html"):  # Drip opens "/?from=drip"
             return self._send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
         if self.path == "/api/now":
+            maybe_daily()
             return self._json(now_payload())
         if self.path == "/api/rules":
             return self._json(step_rules())
@@ -1262,10 +1437,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": False, "error": "link ref missing"}, 400)
             return self._json(drip(["link", "--item", str(item), "--kind", kind, "--ref", ref.strip()]))
         if p == "/api/feedback":
-            args = ["act", "--action", "feedback", "--text", " ".join(str(body.get("text") or "").split())]
-            if item is not None:
-                args += ["--item", str(item)]
-            return self._json(drip(args))
+            return self._json(feedback(item, body))
+        if p == "/api/reason":  # why Marek did not take the suggested step: stored in that card's score record
+            text = " ".join(str(body.get("text") or "").split())
+            if not text:
+                return self._json({"ok": False, "error": "Write the reason first."}, 400)
+            return self._json(drip(["act", "--item", str(item), "--action", "reason", "--text", text]))
         if p == "/api/approve":
             h = str(body.get("hash") or "")
             if not re.fullmatch(r"[0-9a-f]{64}", h):

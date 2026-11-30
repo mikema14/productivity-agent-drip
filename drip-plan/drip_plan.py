@@ -558,15 +558,24 @@ def cmd_add_idea(args) -> None:
         if not lists:
             raise PlanError("Drip has no active list")
         lst = next((l for l in lists if l["id"] == args.list_id), lists[0])
+        if args.list_name:  # a named list (Drip feedback): found by name, made when missing (folder list, not billable)
+            name = " ".join(args.list_name.split())
+            lst = next((l for l in lists if l["name"].lower() == name.lower()), None)
+            if lst is None:
+                lorder = conn.execute('SELECT COALESCE(MAX("order"), -1) + 1 FROM lists').fetchone()[0]
+                lid = str(uuid.uuid4())
+                conn.execute('INSERT INTO lists (id, name, color, icon_path, task_id, "order", billable) '
+                             "VALUES (?, ?, ?, ?, ?, ?, ?)", (lid, name, DEFAULT_LIST_COLOR, None, None, lorder, 0))
+                lst = {"id": lid, "name": name, "billable": 0}
         order = conn.execute('SELECT COALESCE(MAX("order"), -1) + 1 FROM list_items WHERE list_id = ? AND "column" = ?',
                              (lst["id"], args.column)).fetchone()[0]
         item_id = str(uuid.uuid4())
         billable = 0 if lst["billable"] == 0 else 1
         since = today_since_for(None, args.column, None, today_local().isoformat())
         conn.execute(
-            'INSERT INTO list_items (id, list_id, title, task_id, "column", "order", completed, billable, today_since) '
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (item_id, lst["id"], title, None, args.column, order, 0, billable, since))
+            'INSERT INTO list_items (id, list_id, title, task_id, "column", "order", completed, billable, today_since, '
+            "description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (item_id, lst["id"], title, None, args.column, order, 0, billable, since, args.description or None))
         _finish(conn, args, f"ADDED {item_id} \"{title}\" [{lst['name']}]: none → {args.column} (order {order})")
     finally:
         conn.close()
@@ -612,6 +621,8 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("add-idea", help="add a plain item (no task) to Plan's default list")
     s.add_argument("--title", required=True)
     s.add_argument("--list-id")
+    s.add_argument("--list-name", help="a list by name; made (folder list, not billable) when missing")
+    s.add_argument("--description")
     s.add_argument("--column", choices=COLUMNS, default="backlog")
     s.add_argument("--dry-run", action="store_true")
 

@@ -20,8 +20,8 @@ export const VIEW_LABEL: Record<DeskView, string> = { waiting: 'Waiting on you',
 
 const PLAN_WORD: Record<string, string> = { today: 'Today', this_week: 'This week', backlog: 'Backlog' };
 
-export const SOURCE_LABEL: Record<AgendaCard['source'], string> = { easy8: 'Easy8', teams: 'Teams', mail: 'Mail', idea: 'Idea' };
-export const SOURCE_LETTER: Record<AgendaCard['source'], string> = { easy8: 'E', teams: 'T', mail: 'M', idea: 'I' };
+export const SOURCE_LABEL: Record<AgendaCard['source'], string> = { easy8: 'Easy8', teams: 'Teams', mail: 'Mail', idea: 'Idea', lesson: 'Drip' };
+export const SOURCE_LETTER: Record<AgendaCard['source'], string> = { easy8: 'E', teams: 'T', mail: 'M', idea: 'I', lesson: 'L' };
 
 const asCard = (card: AgendaCard): DeskItem => ({ kind: 'card', id: card.id, card });
 
@@ -207,7 +207,7 @@ export function replyPrompt(c: Pick<AgendaCard, 'draft' | 'reason' | 'suggested_
 
 /** A draft Marek may approve from Drip: Easy8 comment or mail reply, waiting (or failed before and waiting again). Teams and idea drafts have no Approve. */
 export const canApprove = (c: AgendaCard): boolean =>
-  !!c.draft && (c.source === 'easy8' || c.source === 'mail') && (c.state === 'waiting' || c.state === 'approve_failed');
+  !!c.draft && (c.source === 'easy8' || c.source === 'mail' || c.source === 'lesson') && (c.state === 'waiting' || c.state === 'approve_failed');
 
 /** A card with a draft Marek can act on (Edit, Reply, Copy, ...). */
 export const hasOpenDraft = (c: AgendaCard): boolean => !!c.draft && (c.state === 'waiting' || c.state === 'approve_failed');

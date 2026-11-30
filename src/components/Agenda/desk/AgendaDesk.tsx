@@ -6,6 +6,7 @@ import { useDeskKeys } from './useDeskKeys';
 import CardList from './CardList';
 import CardDetail from './CardDetail';
 import LaunchPanel from './LaunchPanel';
+import FeedbackField from './FeedbackField';
 import Toast from './Toast';
 import { LABEL, LATER_CHOICES, newCardButtons } from './deskActions';
 import { KEY_LENGTH, canLog } from './deskTime';
@@ -288,7 +289,7 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
             onSearch={text => useAgendaStore.getState().setSearch(text)}
             ideaRef={ideaRef}
             onIdea={actions.addIdea}
-            feedback={actions.feedback?.id === null ? { onSave: t => actions.sendFeedback(null, t), onClose: actions.closeFeedback } : null}
+            feedback={actions.feedback?.id === null ? { onSave: (t, images) => actions.sendFeedback(null, t, images), onClose: actions.closeFeedback } : null}
           />
         )}
         {todayRow?.kind === 'plan' ? (
@@ -364,10 +365,15 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
           preview={actions.launch.preview}
           busy={actions.busyIds.includes(actions.launch.card.id)}
           onClose={actions.closeLaunch}
-          onRun={(text, folder) => void actions.startRun(text, folder)}
+          onRun={(text, folder, reason) => void actions.startRun(text, folder, reason)}
         />
       ) : null}
       {rulesOpen && rules ? <StepRulesPanel rules={rules} onClose={() => setRulesOpen(false)} /> : null}
+      {actions.why ? (
+        <div className="ad-why" role="group" aria-label="Why">
+          <FeedbackField key={actions.why.id} variant="why" cardId={actions.why.id} onSave={t => actions.sendReason(actions.why!.id, t)} onClose={actions.closeWhy} />
+        </div>
+      ) : null}
       <Toast toast={actions.toast} onUndo={(id, a) => void actions.undo(id, a)} onReview={() => openReview(null)} />
     </div>
   );

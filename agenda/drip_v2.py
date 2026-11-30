@@ -48,6 +48,7 @@ DATA = Path(os.environ.get("DRIP_AGENDA_DATA") or Path.home() / "Library/Applica
 # Drafts sit under Work/ because a session may only be given (--add-dir) a folder Marek trusts.
 DRAFTS = Path(os.environ.get("DRIP_AGENDA_DRAFTS") or WORK_ROOT / "Drip/productivity-agent-drip/agenda/data/drafts")
 FEEDBACK_FILE = WORK_ROOT / "Drip/Drip v2 - zpětná vazba.md"
+SHOTS_DIR = WORK_ROOT / "Drip/Drip v2 - feedback screenshots"
 DRIP_LOG = WORK_ROOT / "Drip/productivity-agent-drip/drip-plan/drip_log.py"
 # Whole Drip C3: Later writes to Drip's plan only through drip_plan.py (like the idea of R57); Drip.app ships only agenda/
 DRIP_PLAN = WORK_ROOT / "Drip/productivity-agent-drip/drip-plan/drip_plan.py"
@@ -305,6 +306,8 @@ def classify(ev: dict, cfg: dict) -> tuple[str | None, str]:
     if ev["source"] == "mail":
         if ev.get("automated"):
             return None, ev["automated"]
+        if ev.get("allowlisted"):  # a sender Marek flagged once: always a card in Waiting on you, never info
+            return "card", "sender on your allowlist"
         # Marek only in Cc or on a list (kontrola-4: Valeri's VARS check-in asks the client): for info, unless the
         # mail speaks to him by name ("Marku, ...").
         if ev.get("to_marek") is False and not MAREK_VOCATIVE.search(text):
@@ -753,6 +756,18 @@ def mail_thread(subject: str) -> str:
     return "mail:" + " ".join(REPLY_PREFIX.sub("", subject or "").lower().split())
 
 
+def sender_key(sender: str, name: str) -> str:
+    """The allowlist key: address and sender name together (help@easysoftware.com is shared by other automated mail)."""
+    return f"{(sender or '').strip().lower()}|{' '.join((name or '').lower().split())}"
+
+
+def flag_status(obj) -> str | None:
+    """The Outlook flag of a mail read with read_resource: "flagged", "complete" or "notFlagged" (None when absent).
+    The search results carry no flag; only read_resource does."""
+    flag = obj.get("flag") if isinstance(obj, dict) else None
+    return flag.get("flagStatus") if isinstance(flag, dict) else None
+
+
 def mail_event(m: dict, cfg: dict) -> dict | None:
     """One Outlook message (outlook_email_search result) as an event. Marek's own sent mail closes the thread."""
     if not m.get("id") or not (m.get("sender") or "").strip():
@@ -778,12 +793,21 @@ def mail_event(m: dict, cfg: dict) -> dict | None:
             auto = "calendar or automatic mail"
         elif AUTO_BODY.search(text):
             auto = "newsletter"
+    # Marek's own allowlist: a sender he flagged in Outlook once (the collector read flagStatus "flagged") gets through
+    # every later scan, flagged or not, and always as a card. Only the exact address + name pair counts.
+    skey = sender_key(sender, name)
+    on_list = skey in set(cfg.get("sender_allowlist") or [])
+    flagged = bool(m.get("outlook_flagged"))
+    allowlisted = not from_marek and (on_list or flagged)
+    if allowlisted:
+        auto = None
     linked = [int(x) for x in re.findall(r"(?:issues/|#)(\d{6})\b", f"{subject} {text}")]
     who = f"{name} <{sender}>" if name and name.lower() != sender else sender
     return {"source": "mail", "key": f"mail:{m['id']}", "thread_key": mail_thread(subject), "mail_id": m["id"],
             "at": parse_time(m.get("receivedDateTime") or m.get("sentDateTime")), "who": who, "text": text,
             "title": subject or "(no subject)", "url": m.get("webLink"), "from_marek": from_marek,
-            "automated": auto, "sender_domain": domain, "linked_issue_ids": linked, "drip_marker": False,
+            "automated": auto, "allowlisted": allowlisted, "sender_key": skey,
+            "newly_allowed": allowlisted and flagged and not on_list, "sender_domain": domain, "linked_issue_ids": linked, "drip_marker": False,
             "mentions_marek": False, "forwarded": bool(re.match(r"\s*(fw|fwd|wg|tr)\s*:", subject, re.I)),
             # None = recipients unknown (only the search summary); True/False = Marek is / is not in To
             "to_marek": (any(a in MAREK_MAILS for a in m["to"]) if isinstance(m.get("to"), list) else None)}
@@ -1093,7 +1117,14 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
             add_event(conn, it["id"], "done", "done", {"action": "closed", "note": "closed in Easy8"}, kind="notime")
             res["closed"].append(it["id"])
     users = meta_get(conn, "users", {})
+    allow = list(meta_get(conn, "sender_allowlist", []) or [])
+    cfg = {**cfg, "sender_allowlist": allow}
     events = normalise(payload, cfg, users)
+    for ev in events:  # a mail Marek flagged in Outlook adds its sender (address + name) for every later scan
+        if ev.get("newly_allowed") and ev["sender_key"] not in allow:
+            allow.append(ev["sender_key"])
+            add_event(conn, None, None, None, {"sender_allowlist_added": ev["sender_key"], "mail": ev["title"]}, kind="allowlist")
+    meta_set(conn, "sender_allowlist", allow)
     meta_set(conn, "users", users)
     # R55: Easy8 events first, so a task's card made in this same run is there for a mail / Teams message that names it
     # (threads never mix sources, so the order inside each thread stays by time)
@@ -1573,6 +1604,8 @@ def agent_examples(conn, item_id, limit: int = 5, days: int = 60) -> list[str]:
         how = {"alt": "chose another step", "edited": "kept the step but edited the prompt",
                "seen": "marked it „nothing, seen“"}.get(d.get("how"), d.get("how"))
         ex = f"{what} → suggested {d.get('suggested')} → Marek {how}: {d.get('chose')}"
+        if d.get("reason"):
+            ex += f" because: \"{snippet(d['reason'], 300)}\""
         if d.get("prompt_diff"):
             added = [ln[1:].strip() for ln in d["prompt_diff"].splitlines() if ln.startswith("+") and not ln.startswith("+++")]
             if added:
@@ -1610,10 +1643,14 @@ def week_minus_cards(conn, days: int = 7) -> list[dict]:
     return out
 
 
-def propose_lessons(conn, lessons: list[str], cfg: dict) -> dict:
+def propose_lessons(conn, lessons, cfg: dict) -> dict:
     """A weekly session proposed (at most 3) lessons: they wait on a card "Lessons for the agent"; Schválit = Marek's ok."""
     if not lessons_on(cfg):
         raise Fail("agent lessons are off (config agent_lessons)", 1)
+    from_cards = []
+    if isinstance(lessons, dict):  # the daily run: {"lessons": [...], "cards": [item ids the rules came from]}
+        from_cards = [int(x) for x in lessons.get("cards") or [] if str(x).isdigit()][:20]
+        lessons = lessons.get("lessons") or []
     lessons = [" ".join(str(x).split()) for x in lessons if str(x).strip()][:3]
     if not lessons:
         return {"ok": True, "item": None}
@@ -1631,13 +1668,45 @@ def propose_lessons(conn, lessons: list[str], cfg: dict) -> dict:
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (key, "lesson", key, "waiting", "Lessons for the agent", "Drip", f"{len(lessons)} lessons from this week's -1 cards",
              0, "weekly lessons", text, h, at_s, at_s, at_s, at_s, "rules"))
-        add_event(conn, cur.lastrowid, None, "waiting", {"lessons": lessons})
+        add_event(conn, cur.lastrowid, None, "waiting", {"lessons": lessons, "cards": from_cards})
         conn.execute("COMMIT")
     except Exception:
         if conn.in_transaction:
             conn.execute("ROLLBACK")
         raise
     return {"ok": True, "item": cur.lastrowid, "hash": h}
+
+
+DAILY_HOUR = 7
+
+
+def daily_gather(conn, cfg: dict) -> dict:
+    """The daily lessons run, step one (the server calls it on a poll): due once per local day, from 07:00, only
+    while config agent_lessons is on. Returns what is new since the last run (-1 cards with a reason, card notes); the
+    day is marked done at once, with or without anything new, so a day never runs twice."""
+    if not lessons_on(cfg):
+        return {"ok": True, "due": False, "why": "agent lessons are off"}
+    now = now_utc()
+    today = local_today().isoformat()
+    if now.astimezone().hour < DAILY_HOUR or meta_get(conn, "daily_lessons_day") == today:
+        return {"ok": True, "due": False}
+    since = meta_get(conn, "daily_lessons_at") or iso(now - timedelta(days=1))
+    cards, notes = [], []
+    for r in conn.execute("""SELECT e.kind, e.item_id, e.detail, i.title, i.card_facts FROM agenda_events e JOIN agenda_items i ON i.id = e.item_id
+                             WHERE e.at > ? AND e.kind IN ('score', 'state') ORDER BY e.id""", (since,)):
+        d = json.loads(r["detail"] or "{}")
+        if r["kind"] == "score" and d.get("score", 0) < 0 and d.get("reason"):
+            f = json.loads(r["card_facts"] or "{}")
+            cards.append({"id": r["item_id"], "card": f"{f.get('source')}, {f.get('sender') or '?'}: \"{snippet(f.get('title') or '', 120)}\" - "
+                                  f"\"{snippet(f.get('latest_text') or '', 300)}\"",
+                          "suggested": d.get("suggested"), "chose": d.get("chose"), "reason": d["reason"]})
+        elif r["kind"] == "state" and d.get("feedback") and not d.get("reason"):
+            notes.append(f"{snippet(r['title'] or '', 80)}: {snippet(d['feedback'], 300)}")
+    conn.execute("BEGIN IMMEDIATE")
+    meta_set(conn, "daily_lessons_day", today)
+    meta_set(conn, "daily_lessons_at", iso(now))
+    conn.execute("COMMIT")
+    return {"ok": True, "due": bool(cards or notes), "cards": cards, "feedback": notes}
 
 
 def apply_lessons(conn, item_id, given_hash) -> dict:
@@ -1776,6 +1845,12 @@ def card_out(conn, r) -> dict:
                         "version": draft_version(conn, r["id"])}
         if r["source"] in ("teams", "idea"):  # „Kopírovat text“ copies this: Teams shows Markdown as ** (kontrola-5)
             out["draft"]["plain"] = md_to_plain(r["draft_text"])
+    if r["source"] == "lesson":  # the cards the rules came from (the daily run stores their ids)
+        ev = conn.execute("SELECT detail FROM agenda_events WHERE item_id = ? AND kind = 'state' ORDER BY id LIMIT 1",
+                          (r["id"],)).fetchone()
+        ids = [int(x) for x in (json.loads(ev["detail"]).get("cards") or [])] if ev else []
+        out["lesson_cards"] = [{"id": x["id"], "title": x["title"]} for x in (conn.execute(
+            f"SELECT id, title FROM agenda_items WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall() if ids else [])]
     return out
 
 
@@ -2087,7 +2162,11 @@ def feedback_file() -> Path:
     return Path(os.environ.get("DRIP_V2_FEEDBACK_FILE", FEEDBACK_FILE))
 
 
-def append_feedback(text: str, item=None):
+def shots_dir() -> Path:
+    return Path(os.environ.get("DRIP_V2_SHOTS_DIR", SHOTS_DIR))
+
+
+def append_feedback(text: str, item=None, files: list[str] | None = None):
     path = feedback_file()
     if not path.exists():
         path.write_text("# Drip v2 – zpětná vazba\n\nJedna řádka = jedna poznámka z panelu (datum, položka, text).\n\n",
@@ -2095,7 +2174,8 @@ def append_feedback(text: str, item=None):
     stamp = now_utc().astimezone().strftime("%Y-%m-%d %H:%M")
     where = f"item {item['id']} ({item['title']})" if item else "panel"
     with path.open("a", encoding="utf-8") as f:
-        f.write(f"- {stamp} · {where}: {text.strip()}\n")
+        shots = f" [screenshots: {'; '.join(files)}]" if files else ""
+        f.write(f"- {stamp} · {where}: {text.strip()}{shots}\n")
 
 
 ACT_FROM = {
@@ -2129,15 +2209,53 @@ STATE_CS = {"new": "new", "info": "for info", "running": "running", "waiting": "
             "stuck": "stuck"}
 
 
-def act(conn, item_id, action, session_id=None, text=None, check=False, to=None, list_id=None) -> dict:
+def score_row(conn, item_id):
+    return conn.execute("SELECT id, detail FROM agenda_events WHERE item_id = ? AND kind = 'score' ORDER BY id LIMIT 1",
+                        (item_id,)).fetchone()
+
+
+def set_reason(conn, item_id, reason: str, overwrite: bool) -> bool:
+    """Why Marek did not take the suggested step: stored in that card's score record (-1 only). With overwrite False
+    (a plain card note) it only fills an empty reason. True when the record changed."""
+    reason = " ".join((reason or "").split())[:500]
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        row = score_row(conn, item_id)
+        d = json.loads(row["detail"]) if row else {}
+        if not row or d.get("score", 0) >= 0 or (d.get("reason") and not overwrite):
+            conn.execute("ROLLBACK")
+            return False
+        d["reason"] = reason
+        conn.execute("UPDATE agenda_events SET detail = ? WHERE id = ?", (json.dumps(d, ensure_ascii=False), row["id"]))
+        conn.execute("COMMIT")
+        return True
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+
+
+def act(conn, item_id, action, session_id=None, text=None, check=False, to=None, list_id=None, files=None) -> dict:
+    if action == "reason":
+        if not (text or "").strip() or item_id is None:
+            raise Fail("reason needs --item and --text")
+        item = get_item(conn, item_id)
+        if not set_reason(conn, item_id, text, True):
+            raise Fail("There is no step choice on this card to give a reason for.", 1)
+        append_feedback(f"why not the suggested step: {text}", item)
+        add_event(conn, item["id"], item["state"], item["state"], {"feedback": text, "reason": True})
+        return {"ok": True, "action": "reason", "item": item_id}
     if action == "feedback":
-        if not (text or "").strip():
-            raise Fail("feedback needs --text")
+        if not (text or "").strip() and not files:
+            raise Fail("feedback needs --text or a screenshot")
+        text = (text or "").strip() or "(screenshot only)"
         item = get_item(conn, item_id) if item_id is not None else None
-        append_feedback(text, item)
+        append_feedback(text, item, files)
+        filled = False
         if item:
-            add_event(conn, item["id"], item["state"], item["state"], {"feedback": text})
-        return {"ok": True, "action": "feedback", "item": item_id}
+            add_event(conn, item["id"], item["state"], item["state"], {"feedback": text, **({"files": files} if files else {})})
+            filled = set_reason(conn, item["id"], text, False)  # a card note on a -1 card with no reason is its reason
+        return {"ok": True, "action": "feedback", "item": item_id, "reason_filled": filled, "files": files or []}
     if item_id is None:
         raise Fail(f"{action} needs --item")
     if action in ("later", "unlater"):
@@ -2178,8 +2296,9 @@ def act(conn, item_id, action, session_id=None, text=None, check=False, to=None,
             fields["reason"] = None
         if action == "snooze":
             fields["snooze_until"] = (local_today() + timedelta(days=1)).isoformat()
+        scored = None
         if action == "seen":  # R58: „nothing, seen“ scores the agent's suggestion
-            record_score(conn, item, "seen")
+            scored = record_score(conn, item, "seen")
         if action == "promote" and needs_agent(conn, item):
             fields["step_source"] = "pending"
         if action in ("start", "running") and session_id is not None:
@@ -2196,7 +2315,7 @@ def act(conn, item_id, action, session_id=None, text=None, check=False, to=None,
     except Exception:
         conn.execute("ROLLBACK")
         raise
-    return {"ok": True, "item": item_id, "state": to_state, "from": item["state"]}
+    return {"ok": True, "item": item_id, "state": to_state, "from": item["state"], **({"score": scored} if scored else {})}
 
 
 def draft_hash(text: str, assignee_id=None, status_id=None) -> str:
@@ -2881,9 +3000,10 @@ def main(argv=None) -> int:
     s.add_argument("--week", help="a Monday, YYYY-MM-DD (default: this week)")
     s = sub.add_parser("act", parents=[common])
     s.add_argument("--item", type=int)
-    s.add_argument("--action", required=True, choices=list(ACT_TO) + ["feedback"])
+    s.add_argument("--action", required=True, choices=list(ACT_TO) + ["feedback", "reason"])
     s.add_argument("--session-id")
     s.add_argument("--text")
+    s.add_argument("--file", action="append", help="feedback: a saved screenshot path (repeatable)")
     s.add_argument("--check", action="store_true", help="only say whether the action is allowed now; write nothing")
     s.add_argument("--to", choices=list(PLAN_COLUMNS), help="later: the plan column")
     s.add_argument("--list-id", help="later: Plan's default list (the one last added to)")
@@ -2916,6 +3036,7 @@ def main(argv=None) -> int:
     s.add_argument("--item", type=int, required=True)
     s = sub.add_parser("lessons", parents=[common])
     s.add_argument("--rollback-check", action="store_true")
+    s = sub.add_parser("daily", parents=[common])
     s = sub.add_parser("idea", parents=[common])
     s.add_argument("--text", required=True)
     s = sub.add_parser("shadow", parents=[common])
@@ -2940,7 +3061,7 @@ def main(argv=None) -> int:
             target = Path(pinned.read_text().strip()) if pinned.exists() else None
             if target is None or Path(a.db).resolve() != target.resolve():
                 raise Fail("draft/act/link run only on the database of the Drip v2 page's server", 1)
-        if a.cmd in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow"):  # only the Agenda server
+        if a.cmd in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow", "daily"):  # only the Agenda server
             key_file = DATA / ".server-key"
             given = os.environ.get("DRIP_V2_SERVER_KEY", "")
             if not given or not key_file.exists() or given != key_file.read_text().strip():
@@ -2986,7 +3107,7 @@ def main(argv=None) -> int:
                 out = {"ok": True, **now_view(conn, cfg)}
                 conn.execute("COMMIT")
             elif a.cmd == "act":
-                out = act(conn, a.item, a.action, a.session_id, a.text, a.check, a.to, a.list_id)
+                out = act(conn, a.item, a.action, a.session_id, a.text, a.check, a.to, a.list_id, a.file)
             elif a.cmd == "link":
                 out = add_link(conn, a.item, a.kind, a.ref, json.loads(a.detail))
             elif a.cmd == "draft":
@@ -3023,6 +3144,8 @@ def main(argv=None) -> int:
                     if a.item is None:
                         raise Fail("shadow needs --item")
                     out = shadow_record(conn, a.item, a.phase, body)
+            elif a.cmd == "daily":
+                out = daily_gather(conn, cfg)
             elif a.cmd == "time":
                 out = log_time(conn, a.db, a.item, a.minutes, a.comment, a.task, a.billable)
             elif a.cmd == "suggest":
