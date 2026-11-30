@@ -72,6 +72,13 @@ interface AgendaStoreState {
   /** One read of /api/history for the week on screen. Never writes anything. */
   loadHistory: () => Promise<void>;
   setSearch: (search: string) => void;
+  /** True while the Agenda desk is on screen: the Board's opened item only offers Session then. */
+  sessionReady: boolean;
+  setSessionReady: (ready: boolean) => void;
+  /** The Board's Session button asks the desk to start a session on a plan item (consumed once by AgendaDesk). */
+  sessionRequest: { itemId: string; n: number } | null;
+  requestSession: (itemId: string) => void;
+  clearSession: () => void;
   command: AgendaCommand | null;
   sendCommand: (kind: AgendaCommandKind) => void;
   clearCommand: () => void;
@@ -131,6 +138,11 @@ export const useAgendaStore = create<AgendaStoreState>((set, get) => {
       if (res.ok && res.data && Array.isArray(res.data.days) && Array.isArray(res.data.closed)) set({ history: res.data, historyError: null });
       else set({ historyError: res.ok ? 'The Agenda server answered with something unexpected.' : res.error });
     },
+    sessionReady: false,
+    setSessionReady: ready => set({ sessionReady: ready }),
+    sessionRequest: null,
+    requestSession: itemId => set(s => ({ sessionRequest: { itemId, n: (s.sessionRequest?.n ?? 0) + 1 } })),
+    clearSession: () => set({ sessionRequest: null }),
     command: null,
     sendCommand: kind => set(s => ({ command: { kind, n: (s.command?.n ?? 0) + 1 } })),
     clearCommand: () => set({ command: null }),

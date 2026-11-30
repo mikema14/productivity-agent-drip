@@ -167,3 +167,24 @@ describe('Folder search in the launch panel', () => {
   });
 });
 
+
+describe('Session on the Board\'s opened item', () => {
+  it('the opened Backlog item on the Board has Session next to Start and Log; it opens the same launch panel in plan mode', async () => {
+    useAgendaStore.setState({ view: 'overview', overviewMode: 'board' });
+    const user = userEvent.setup();
+    const srv = server();
+    renderDesk(<AgendaDesk />);
+    await screen.findByTestId('plan-subheader');
+    await settle();
+    expect(screen.queryByRole('button', { name: 'Session' })).toBeNull(); // nothing is open yet
+    await user.click(await screen.findByText(NOTE));
+    const open = (await screen.findByRole('button', { name: 'Log' })).parentElement as HTMLElement;
+    expect(within(open).getAllByRole('button').map(b => b.textContent?.trim())).toEqual(['Start', 'Log', 'Session']);
+    await user.click(within(open).getByRole('button', { name: 'Session' }));
+    const dlg = await screen.findByRole('dialog');
+    expect(srv.of('/api/plan-session')).toEqual([{ plan_item: 'i-fb' }]);
+    expect(within(dlg).getByLabelText('Folder')).toHaveValue('/fx/Drip');
+    expect(within(dlg).getByRole('button', { name: 'Plan' })).toHaveAttribute('aria-pressed', 'true');
+    expect((within(dlg).getByLabelText(/Session prompt/) as HTMLTextAreaElement).value).toContain(SHOT);
+  });
+});

@@ -4,6 +4,7 @@ import BillableToggle from '../shared/BillableToggle';
 import LogTimeModal, { type LogTimeMode } from './LogTimeModal';
 import { useTimerStore } from '../../stores/timerStore';
 import { useLogStore } from '../../stores/logStore';
+import { useAgendaStore } from '../Agenda/desk/agendaStore';
 
 interface TaskDetailInlineProps {
   item: ListItem;
@@ -21,6 +22,7 @@ export default function TaskDetailInline({ item, listTaskId, onUpdate, onClose }
   const [showLogModal, setShowLogModal] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const sessionReady = useAgendaStore(s => s.sessionReady);
   const timerStatus = useTimerStore(s => s.status);
   const startFocus = useTimerStore(s => s.startFocus);
   const setIntention = useTimerStore(s => s.setIntention);
@@ -161,7 +163,7 @@ export default function TaskDetailInline({ item, listTaskId, onUpdate, onClose }
 
       {/* Actions + Billable — wraps rather than overflowing a narrow column */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 flex-wrap">
           <button
             onClick={handleStartSession}
             disabled={sessionRunning}
@@ -184,6 +186,15 @@ export default function TaskDetailInline({ item, listTaskId, onUpdate, onClose }
             </svg>
             Log
           </button>
+          {sessionReady ? (
+            <button
+              onClick={(e) => { e.stopPropagation(); useAgendaStore.getState().requestSession(item.id); }}
+              title="Start a Claude session on this item (plan mode by default)"
+              className="flex items-center gap-1.5 px-2.5 py-1 text-xs bg-transparent border border-drip-border text-txt-secondary rounded-lg hover:bg-drip-elevated transition-colors"
+            >
+              Session
+            </button>
+          ) : null}
         </div>
         <BillableToggle
           checked={isBillable}

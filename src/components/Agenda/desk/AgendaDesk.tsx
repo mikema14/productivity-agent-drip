@@ -138,6 +138,19 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
   }, []);
   const actions = useDeskActions(onUndone);
 
+  // The Board's opened item can start a session too: the desk is on screen (so the button shows), and answers the request.
+  useEffect(() => {
+    useAgendaStore.getState().setSessionReady(true);
+    return () => useAgendaStore.getState().setSessionReady(false);
+  }, []);
+  const sessionRequest = useAgendaStore(s => s.sessionRequest);
+  const sessionFromItem = actions.sessionFromItem;
+  useEffect(() => {
+    if (!sessionRequest) return;
+    useAgendaStore.getState().clearSession();
+    void sessionFromItem(sessionRequest.itemId);
+  }, [sessionRequest, sessionFromItem]);
+
   // What the sidebar asks for (views, Feedback, Step rules): done once here, whichever screen the click came from.
   const command = useAgendaStore(s => s.command);
   const openFeedback = actions.openFeedback;

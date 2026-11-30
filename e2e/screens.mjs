@@ -394,6 +394,17 @@ async function main() {
           await dlg.getByLabel('Search folders').fill('dri');
           await measure('session-folder-search');
           await page.keyboard.press('Escape');
+          // the Board's opened Backlog item: Session next to Start and Log (title click opens it; nothing is started)
+          await go('Overview');
+          await page.getByRole('button', { name: 'Board', exact: true }).click();
+          await page.getByTestId('plan-subheader').waitFor({ timeout: 20_000 });
+          await page.locator('.ad-scrim').waitFor({ state: 'detached', timeout: 20_000 }).catch(() => {});
+          await page.waitForTimeout(500);
+          // open the card with the keyboard (Enter on its title, never a mouse click: the hover actions Move to ... sit over the title)
+          await page.getByTestId('plan-card-title').filter({ hasText: 'The Later key is hard to find' }).first().focus();
+          await page.keyboard.press('Enter');
+          await page.getByRole('button', { name: 'Session', exact: true }).waitFor({ timeout: 8_000 }).catch(async e => { await page.screenshot({ path: '/tmp/board-debug2.png' }); throw e; });
+          await measure('session-board-item');
         };
         if (ONLY_SESSION) {
           await sessionWalk();
