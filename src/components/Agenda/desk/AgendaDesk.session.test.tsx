@@ -131,29 +131,29 @@ describe('Session on a Backlog item', () => {
 
   it('with no folder the panel says why and lists the name matches first', async () => {
     const { dlg } = await openItem('Think about pricing');
-    expect(within(dlg).getByText(/Drip could not tell the project from the task; pick, type or choose a folder/)).toBeInTheDocument();
+    expect(within(dlg).getByText(/Drip could not tell the project from the task; search or choose a folder/)).toBeInTheDocument();
     const opts = within(within(dlg).getByRole('listbox')).getAllByRole('option').map(o => o.textContent);
     expect(opts.slice(0, 2)).toEqual(['Consulting/Internal/Hubspot sync', 'Consulting/Clients/Acme Corp']);
     expect(within(dlg).getByRole('button', { name: /^Run/ })).toBeDisabled();
     expect(within(dlg).queryByRole('button', { name: 'Choose folder…' })).toBeNull();  // no bridge method, no inert button
   });
 
-  it('a typed folder inside Work/ is checked, selected and enables Run; a wrong one keeps Run off with the reason', async () => {
-    const { user, srv, dlg } = await openItem('Think about pricing');
-    const field = within(dlg).getByLabelText('Folder path');
-    await user.type(field, '/etc{Enter}');
+  it('batch 2: the panel has one folder search and no free-text folder field; Choose folder… sits under the list when the bridge has it', async () => {
+    const { dlg } = await openItem('Think about pricing', { chooseFolder: vi.fn(async () => ({ path: null })) });
+    expect(within(dlg).getAllByRole('combobox')).toHaveLength(1);
+    expect(within(dlg).getByLabelText('Search folders')).toBeInTheDocument();
+    expect(within(dlg).queryByLabelText('Folder path')).toBeNull();
+    expect(within(dlg).getByRole('button', { name: 'Choose folder…' })).toBeInTheDocument();
+  });
+
+  it('a wrong folder from the dialog keeps Run off with the reason', async () => {
+    const chooseFolder = vi.fn(async () => ({ path: '/etc' }));
+    const { user, dlg } = await openItem('Think about pricing', { chooseFolder });
+    await user.click(within(dlg).getByRole('button', { name: 'Choose folder…' }));
     expect(await within(dlg).findByRole('alert')).toHaveTextContent('must be inside Work/');
     const run = within(dlg).getByRole('button', { name: /^Run/ });
     expect(run).toBeDisabled();
     expect(run).toHaveAttribute('title', expect.stringContaining('must be inside Work/'));
-    await user.clear(field);
-    await user.type(field, 'Consulting/Plain folder{Enter}');
-    await within(dlg).findByText('Using Consulting/Plain folder');
-    expect(within(dlg).getByTestId('folder-picked')).toHaveTextContent('Consulting/Plain folder');
-    expect(run).toBeEnabled();
-    await user.click(run);
-    await waitFor(() => expect(srv.of('/api/start')).toHaveLength(1));
-    expect(srv.of('/api/start')[0]).toMatchObject({ folder: '/fx/Consulting/Plain folder' });
   });
 
   it('Choose folder… opens the macOS dialog through the bridge and checks what it returns', async () => {

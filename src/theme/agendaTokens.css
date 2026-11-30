@@ -166,7 +166,7 @@ nav[aria-label='Primary'] :focus-visible { outline: 2px solid var(--b-acc); outl
 .ad-folderlist { margin: 0; padding: 2px; list-style: none; max-height: 212px; overflow-y: auto; border: 1px solid var(--b-line); border-radius: 7px; background: var(--b-panel); }
 .ad-folderlist [role='option'] { padding: 4px 8px; border-radius: 5px; font-size: 12.5px; line-height: 1.4; cursor: pointer; overflow-wrap: anywhere; color: var(--b-fg); }
 .ad-folderlist [role='option'].hi { background: var(--b-sel); }
-.ad-folderlist [role='option'][aria-selected='true'] { color: var(--b-acc); font-weight: 600; }
+.ad-folderlist [role='option'][aria-selected='true'] { color: var(--b-acc-tx); font-weight: 600; }
 .ad-folderlist .empty { padding: 6px 8px; font-size: 12.5px; color: var(--b-2); }
 .ad-palpath { display: flex; gap: 6px; align-items: flex-start; } .ad-palpath .ad-palfind { margin-bottom: 0; flex: 1; min-width: 0; } .ad-palpath .ad-btn { flex: none; }
 .ad-palwhy { margin-top: 12px; display: grid; gap: 4px; }

@@ -202,6 +202,7 @@ function bridgeInit(agendaOff) {
     status: async () => ({ state: 'ready', url: 'http://127.0.0.1:8799/?from=drip' }),
     restart: async () => ({ state: 'ready', url: 'http://127.0.0.1:8799/?from=drip' }),
     request: (method, path, body) => window.__agendaRequest(method, path, body ?? null),
+    chooseFolder: async () => ({ path: null }), // the system dialog is not opened in a walk; the button must show
   };
 }
 
@@ -426,6 +427,10 @@ async function main() {
           const dlg = page.getByRole('dialog');
           await dlg.waitFor({ timeout: 20_000 });
           await dlg.getByRole('button', { name: 'Plan', exact: true }).waitFor();
+          // batch 2: one folder search + "Choose folder…"; the old free-text folder field is gone
+          await dlg.getByRole('button', { name: 'Choose folder…' }).waitFor({ timeout: 20_000 });
+          if ((await dlg.getByLabel('Folder path').count()) !== 0) problems.push(`the launch panel still has a free-text folder field at ${w}x${h}`);
+          if ((await dlg.getByRole('combobox').count()) !== 1) problems.push(`the launch panel does not have exactly one folder search at ${w}x${h}`);
           await measure('session-panel');
           await dlg.getByLabel('Search folders').fill('dri');
           await measure('session-folder-search');

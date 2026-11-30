@@ -29,8 +29,7 @@ export default function LaunchPanel({ card, preview, busy, onClose, onRun, defau
   const [reason, setReason] = useState('');
   const [mode, setMode] = useState<SessionMode>(defaultMode);
   const [find, setFind] = useState('');
-  // A folder typed or chosen by Marek (checked by the server: it must exist inside Work/) joins the list once it passes.
-  const [typed, setTyped] = useState('');
+  // A folder chosen in the system dialog (checked by the server: it must exist inside Work/) joins the list once it passes.
   const [check, setCheck] = useState<{ state: 'idle' | 'checking' | 'ok' | 'bad'; message: string }>({ state: 'idle', message: '' });
   const [extra, setExtra] = useState<Array<{ path: string; label: string }>>([]);
   const suggested = preview.suggested ?? [];
@@ -44,7 +43,7 @@ export default function LaunchPanel({ card, preview, busy, onClose, onRun, defau
   const findRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const pickedLabel = folder ? (all.find(f => f.path === folder)?.label ?? (folder === preview.folder ? preview.folder_label : null) ?? folder) : '';
-  const pick = (path: string) => { setFolder(path); setFind(''); setTyped(''); setCheck({ state: 'idle', message: '' }); setHi(Math.max(0, all.findIndex(f => f.path === path))); promptRef.current?.focus(); };
+  const pick = (path: string) => { setFolder(path); setFind(''); setCheck({ state: 'idle', message: '' }); setHi(Math.max(0, all.findIndex(f => f.path === path))); promptRef.current?.focus(); };
   const whyRef = useRef<HTMLInputElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -82,7 +81,7 @@ export default function LaunchPanel({ card, preview, busy, onClose, onRun, defau
   };
   const choose = async () => {
     const res = await window.agendaAPI?.chooseFolder?.();
-    if (res?.path) { setTyped(res.path); await verify(res.path); }
+    if (res?.path) await verify(res.path);
   };
   // Another step or an edited prompt is a choice against the suggestion: one optional line says why (never needed to run)
   const askWhy = !!preview.alt || text.trim() !== preview.text.trim();
@@ -184,25 +183,12 @@ export default function LaunchPanel({ card, preview, busy, onClose, onRun, defau
                 ))}
               </ul>
               {preview.folder ? <span className="why">found by Drip: {preview.folder_label}</span>
-                : <span className="why">Drip could not tell the project from the task; pick, type or choose a folder{suggested.length ? ` (${suggested.length === 1 ? 'a likely match is' : 'likely matches are'} listed first)` : ''}.</span>}
-              <span className="ad-palpath">
-                <input
-                  className="ad-palfind"
-                  type="text"
-                  aria-label="Folder path"
-                  placeholder="Type a folder inside Work/"
-                  value={typed}
-                  onChange={e => { setTyped(e.target.value); setCheck({ state: 'idle', message: '' }); }}
-                  onBlur={() => { if (typed.trim() && check.state === 'idle') void verify(typed); }}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault(); e.stopPropagation();
-                      void verify(typed);
-                    }
-                  }}
-                />
-                {window.agendaAPI?.chooseFolder ? <button type="button" className="ad-btn" onClick={() => void choose()}>Choose folder…</button> : null}
-              </span>
+                : <span className="why">Drip could not tell the project from the task; search or choose a folder{suggested.length ? ` (${suggested.length === 1 ? 'a likely match is' : 'likely matches are'} listed first)` : ''}.</span>}
+              {window.agendaAPI?.chooseFolder ? (
+                <span className="ad-palpath">
+                  <button type="button" className="ad-btn" onClick={() => void choose()}>Choose folder…</button>
+                </span>
+              ) : null}
               {check.state === 'bad' || check.state === 'ok' ? <span className="why" role={check.state === 'bad' ? 'alert' : 'status'}>{check.message}</span> : null}
             </div>
             <div className="opt">
