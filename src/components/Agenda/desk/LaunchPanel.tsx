@@ -9,7 +9,7 @@ interface Props {
   preview: LaunchPreview;
   busy: boolean;
   onClose: () => void;
-  onRun: (text: string, folder: string) => void;
+  onRun: (text: string, folder: string, reason?: string) => void;
 }
 
 const list = (v: string[] | string | undefined): string => (Array.isArray(v) ? v.join('; ') : v ?? '');
@@ -22,6 +22,8 @@ const list = (v: string[] | string | undefined): string => (Array.isArray(v) ? v
 export default function LaunchPanel({ card, preview, busy, onClose, onRun }: Props) {
   const [text, setText] = useState(preview.text);
   const [folder, setFolder] = useState(preview.folder ?? '');
+  const [reason, setReason] = useState('');
+  const whyRef = useRef<HTMLInputElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const t = preview.tools ?? {};
@@ -33,6 +35,8 @@ export default function LaunchPanel({ card, preview, busy, onClose, onRun }: Pro
 
   const why = !folder ? 'Pick a project folder first' : !text.trim() ? 'The prompt is empty' : 'Runs in the background; the card moves to Running';
   const ready = !!folder && !!text.trim();
+  // Another step or an edited prompt is a choice against the suggestion: one optional line says why (never needed to run)
+  const askWhy = !!preview.alt || text.trim() !== preview.text.trim();
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Escape') {
@@ -47,7 +51,7 @@ export default function LaunchPanel({ card, preview, busy, onClose, onRun }: Pro
     }
     if (e.key === 'Tab') {
       // focus stays inside the panel
-      const f = [...(rootRef.current?.querySelectorAll<HTMLElement>('textarea, select, button:not(:disabled), summary') ?? [])];
+      const f = [...(rootRef.current?.querySelectorAll<HTMLElement>('textarea, input, select, button:not(:disabled), summary') ?? [])];
       if (!f.length) return;
       const i = f.indexOf(document.activeElement as HTMLElement);
       const next = e.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : (i === f.length - 1 ? 0 : i + 1);
@@ -58,7 +62,7 @@ export default function LaunchPanel({ card, preview, busy, onClose, onRun }: Pro
     const target = e.target as HTMLElement;
     if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (target === promptRef.current || target === rootRef.current)) {
       e.preventDefault();
-      if (!e.repeat && !e.nativeEvent.isComposing) onRun(text, folder);
+      if (!e.repeat && !e.nativeEvent.isComposing) onRun(text, folder, askWhy ? reason : undefined);
     }
   };
 
@@ -109,6 +113,26 @@ export default function LaunchPanel({ card, preview, busy, onClose, onRun }: Pro
           <div className="ad-palprompt">
             <label className="k" htmlFor="ad-prompt"><span>Session prompt</span><span>you can edit it here <Kbd>⌘E</Kbd></span></label>
             <textarea id="ad-prompt" ref={promptRef} value={text} onChange={e => setText(e.target.value)} spellCheck={false} />
+            {askWhy ? (
+              <div className="ad-palwhy">
+                <label className="k" htmlFor="ad-why">Why? <span>optional</span></label>
+                <input
+                  id="ad-why"
+                  ref={whyRef}
+                  type="text"
+                  value={reason}
+                  placeholder="A few words: why not the suggested step (Enter saves and runs, Esc skips)"
+                  onChange={e => setReason(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setReason(''); promptRef.current?.focus(); return; }
+                    if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                      e.preventDefault(); e.stopPropagation();
+                      if (!e.repeat && !e.nativeEvent.isComposing && ready) onRun(text, folder, reason);
+                    }
+                  }}
+                />
+              </div>
+            ) : null}
             <details className="rules"><summary className="k">Drip rules, always added after the prompt, unchanged</summary><pre>{preview.rules}</pre></details>
           </div>
         </div>
@@ -116,7 +140,7 @@ export default function LaunchPanel({ card, preview, busy, onClose, onRun }: Pro
           <span className="hint">The card moves to Running.</span>
           <span className="sp" />
           <button type="button" className="ad-btn ghost" data-key="Esc" onClick={onClose}>{LABEL.cancel}</button>
-          <button type="button" className="ad-btn pri lg" data-key="↵" disabled={busy || !ready} title={busy ? 'Starting…' : why} onClick={() => onRun(text, folder)}>{LABEL.launch}</button>
+          <button type="button" className="ad-btn pri lg" data-key="↵" disabled={busy || !ready} title={busy ? 'Starting…' : why} onClick={() => onRun(text, folder, askWhy ? reason : undefined)}>{LABEL.launch}</button>
         </div>
       </div>
     </div>

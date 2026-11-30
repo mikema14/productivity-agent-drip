@@ -6,7 +6,7 @@ import type { DeskView } from './agendaStore';
 import { DetailInfo, DetailLogged, DetailNew, FocusButton, Message, PropsColumn } from './DetailParts';
 import { DetailLogTime } from './TimeParts';
 import type { TimeDraft } from './deskTime';
-import { DetailDraft, DetailQuestion, DetailRunning, DetailStuck } from './DraftParts';
+import { DetailDraft, DetailLesson, DetailQuestion, DetailRunning, DetailStuck } from './DraftParts';
 import type { DraftMode } from './useDeskActions';
 import Kbd from './Kbd';
 import { ShadowDraft, ShadowFlag } from './ShadowParts';
@@ -122,7 +122,8 @@ export default function CardDetail({ item, view, now, onBack, onPrev, onNext, ac
           {!inLog && (c.state === 'running' || c.state === 'approving') ? <DetailRunning card={c} /> : null}
           {!inLog && c.state === 'waiting' && !c.draft ? <DetailQuestion card={c} actions={actions} /> : null}
           {!inLog && (c.state === 'stuck' || c.state === 'approve_failed') ? <DetailStuck card={c} actions={actions} /> : null}
-          {c.draft ? <DetailDraft card={c} actions={actions} /> : null}
+          {c.draft && c.source === 'lesson' ? <DetailLesson card={c} actions={actions} /> : null}
+          {c.draft && c.source !== 'lesson' ? <DetailDraft card={c} actions={actions} /> : null}
           {actions.feedbackOpenFor === c.id ? (
             <FeedbackField key={c.id} cardId={c.id} onSave={t => actions.onFeedbackSave(c, t)} onClose={actions.onFeedbackClose} />
           ) : (

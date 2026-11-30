@@ -10,7 +10,7 @@ import { useListsStore } from '../../../stores/listsStore';
 import { moveLabel, type PlanRow } from './todayLogic';
 import type { ListItemColumn } from '../../../types';
 
-interface Reply { ok?: boolean; error?: string; message?: string; reason?: string | null; item?: unknown; list?: string; link?: string | null; already_open?: boolean; hash?: string }
+interface Reply { ok?: boolean; error?: string; message?: string; reason?: string | null; item?: unknown; list?: string; link?: string | null; already_open?: boolean; hash?: string; score?: { score?: number } }
 
 const APPROVE_GAP_MS = 1000;
 const TOAST_MS = 3200;
@@ -40,6 +40,8 @@ export function useDeskActions(onUndone: (id: number) => void) {
   const [toast, setToast] = useState<ToastState | null>(null);
   const [launch, setLaunch] = useState<LaunchState | null>(null);
   const [feedback, setFeedback] = useState<{ id: number | null } | null>(null);
+  /** The one-line Why after a step choice that was not the suggestion (Seen, nothing); null = closed. */
+  const [why, setWhy] = useState<{ id: number } | null>(null);
   const [busyIds, setBusyIds] = useState<number[]>([]);
   const inflight = useRef(new Set<string>());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -86,9 +88,12 @@ export function useDeskActions(onUndone: (id: number) => void) {
   const act = useCallback((card: AgendaCard, kind: ActKind) => once(`act${card.id}`, card.id, async () => {
     const a = ACT[kind];
     await logClick(card.id, a.label);
-    const err = problem(await agendaPost<Reply>('/api/act', { id: card.id, action: a.action }), 'That did not work.');
+    const r = await agendaPost<Reply>('/api/act', { id: card.id, action: a.action });
+    const err = problem(r, 'That did not work.');
     if (err) say(err, { error: true });
     else say(a.toast, a.undo ? { undoId: card.id } : {});
+    // "Seen, nothing" against the agent's suggestion is a -1: offer the one-line Why
+    if (!err && kind === 'seen' && r.ok && ((r.data as Reply | null)?.score?.score ?? 0) < 0) setWhy({ id: card.id });
     await reload();
     // To card: the item left For info; follow it to Waiting on you so the detail and the list agree
     if (!err && kind === 'promote') onUndone(card.id);
@@ -140,19 +145,24 @@ export function useDeskActions(onUndone: (id: number) => void) {
   }), [once, say]);
 
   /** Run in the panel: exactly one `/api/start` with the edited text; nothing without a folder or text. */
-  const startRun = useCallback((text: string, folder: string) => {
+  const startRun = useCallback((text: string, folder: string, reason?: string) => {
     const l = launch;
     if (!l) return Promise.resolve();
     if (!folder) { say('Pick the project folder the session should run in.', { error: true }); return Promise.resolve(); }
     if (!text.trim()) { say('The prompt is empty.', { error: true }); return Promise.resolve(); }
     return once(`start${l.card.id}`, l.card.id, async () => {
       await logClick(l.card.id, LABEL.launch);
-      const err = problem(
-        await agendaPost<Reply>('/api/start', { id: l.card.id, text, folder, label: l.preview.label, alt: !!l.preview.alt }),
-        'It did not start.',
-      );
+      const r = await agendaPost<Reply>('/api/start', { id: l.card.id, text, folder, label: l.preview.label, alt: !!l.preview.alt });
+      const err = problem(r, 'It did not start.');
       if (err) say(err, { error: true });
-      else { setLaunch(null); say('The session runs in the background. The card switches by itself when it is done.'); }
+      else {
+        setLaunch(null);
+        say('The session runs in the background. The card switches by itself when it is done.');
+        // The reason is optional and never holds the run back: it is sent after the start, and only if the choice was a -1
+        if (reason?.trim() && r.ok && ((r.data as Reply | null)?.score?.score ?? 0) < 0) {
+          await agendaPost<Reply>('/api/reason', { id: l.card.id, text: reason.trim() });
+        }
+      }
       await reload();
     });
   }, [launch, once, say]);
@@ -242,14 +252,28 @@ export function useDeskActions(onUndone: (id: number) => void) {
     setFeedback({ id });
   }, []);
   const closeFeedback = useCallback(() => setFeedback(null), []);
-  const sendFeedback = useCallback(async (id: number | null, text: string): Promise<boolean> => {
+  const sendFeedback = useCallback(async (id: number | null, text: string, images?: string[]): Promise<boolean> => {
     let saved = false;
     await once(`fb${id ?? 0}`, null, async () => {
       await logClick(id, LABEL.feedbackSave);
-      const err = problem(await agendaPost<Reply>('/api/feedback', id === null ? { text } : { id, text }), 'The feedback was not saved.');
+      const body = { ...(id === null ? {} : { id }), text, ...(images?.length ? { images } : {}) };
+      const err = problem(await agendaPost<Reply>('/api/feedback', body), 'The feedback was not saved.');
       if (err) { say(err, { error: true }); return; }
       saved = true;
-      say('Feedback saved.');
+      say(id === null ? 'Feedback saved \u00b7 added to Backlog' : 'Feedback saved.');
+    });
+    return saved;
+  }, [once, say]);
+  const closeWhy = useCallback(() => setWhy(null), []);
+  /** The reason behind a step choice: one `/api/click`, then `/api/reason` (stored in the card's score record). */
+  const sendReason = useCallback(async (id: number, text: string): Promise<boolean> => {
+    let saved = false;
+    await once(`why${id}`, null, async () => {
+      await logClick(id, 'Why');
+      const err = problem(await agendaPost<Reply>('/api/reason', { id, text }), 'The reason was not saved.');
+      if (err) { say(err, { error: true }); return; }
+      saved = true;
+      say('Reason saved.');
     });
     return saved;
   }, [once, say]);
@@ -271,7 +295,7 @@ export function useDeskActions(onUndone: (id: number) => void) {
     lastApprove.current.set(card.id, nowMs);
     return once(`approve${card.id}`, card.id, async () => {
       setNotice(card.id, undefined);
-      await logClick(card.id, card.source === 'mail' ? LABEL.approveMail : LABEL.approveEasy8);
+      await logClick(card.id, card.source === 'mail' ? LABEL.approveMail : card.source === 'lesson' ? LABEL.approveLessons : LABEL.approveEasy8);
       const r = await agendaPost<Reply>('/api/approve', { id: card.id, hash: hashOf(card) });
       const d = (r.ok ? r.data : null) as Reply | null;
       const reason = !r.ok ? r.error : d && d.ok === false ? d.reason || d.message || d.error || 'The server did not approve it.' : null;
@@ -279,7 +303,8 @@ export function useDeskActions(onUndone: (id: number) => void) {
         setNotice(card.id, reason);
         say('Not approved.', { error: true });
       } else {
-        say(d && d.link !== undefined ? 'The draft is in Outlook, nothing was sent. The card is below in Log time.' : 'Posted to Easy8. The card is now below in Log time.');
+        if (card.source === 'lesson') say('The rules are in. The agent uses them from its next suggestion.');
+        else say(d && d.link !== undefined ? 'The draft is in Outlook, nothing was sent. The card is below in Log time.' : 'Posted to Easy8. The card is now below in Log time.');
       }
       await reload();
     });
@@ -379,9 +404,9 @@ export function useDeskActions(onUndone: (id: number) => void) {
   }, [say]);
 
   return {
-    toast, launch, feedback, busyIds, mode, texts, notices, setMode, setText,
+    toast, launch, feedback, why, busyIds, mode, texts, notices, setMode, setText,
     laterFor, toggleLater, closeLater, later,
-    act, undo, focus, focusItem, moveItem, doneItem, dropCard, openLaunch, startRun, closeLaunch, addIdea, collect, openFeedback, closeFeedback, sendFeedback,
+    act, undo, focus, focusItem, moveItem, doneItem, dropCard, openLaunch, startRun, closeLaunch, addIdea, collect, openFeedback, closeFeedback, sendFeedback, closeWhy, sendReason,
     approve, saveDraft, cancelEdit, shadow, shadowShown, cardOpened, reply, openChat, copy, timeOf, setTime, logTime,
   };
 }

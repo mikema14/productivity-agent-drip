@@ -46,7 +46,7 @@ export interface ShadowSummary {
 
 export interface AgendaCard {
   id: number;
-  source: 'easy8' | 'teams' | 'mail' | 'idea';
+  source: 'easy8' | 'teams' | 'mail' | 'idea' | 'lesson';
   title: string;
   who: string | null;
   snippet: string | null;
@@ -68,6 +68,8 @@ export interface AgendaCard {
   /** When the card last changed state. */
   state_since?: string | null;
   mail_id: string | null;
+  /** Lessons card only: the cards its rules came from. */
+  lesson_cards?: { id: number; title: string }[];
   out_link: string | null;
   step_source: string | null;
   facts: Record<string, unknown> | null;

@@ -17,7 +17,7 @@ interface Props {
   ideaRef: RefObject<HTMLInputElement>;
   onIdea: (text: string, to: 'now' | 'backlog') => Promise<boolean>;
   /** The general feedback field (Feedback button), null = closed. */
-  feedback: { onSave: (text: string) => Promise<boolean>; onClose: () => void } | null;
+  feedback: { onSave: (text: string, images?: string[]) => Promise<boolean>; onClose: () => void } | null;
 }
 
 const EMPTY: Record<CardView, [string, string]> = {
