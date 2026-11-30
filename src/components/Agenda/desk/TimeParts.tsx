@@ -114,16 +114,19 @@ function DurationField({ cardId, disabled, onSet, onEnter }: { cardId: number; d
 }
 
 export function DetailLogTime({ card, actions }: { card: AgendaCard; actions: DetailActions }) {
+  // The finish screen: after Approve, and whenever the card's session has ended its work (Marek 30 Nov: the time is his, the session never
+  // runs /finish alone). Finish and log writes the Review row and tells the session "/finish, log 45m".
+  const sessionDone = card.state === 'running' && !!card.session?.quiet;
+  const finishing = card.state === 'approved' || sessionDone;
   const d = actions.timeOf(card.id);
   const off = actions.busy;
   const ok = canLog(card, d);
   const task = needsTask(card);
   const chosen = taskOf(card, d);
   const fromFolder = d.query === null && !!chosen;
-  const hint = d.len === null ? (card.state === 'approved' ? 'Write how long it took, like 2h or 45m.' : 'Choose how long it took.') : !ok && task && !chosen ? 'Type an Easy8 task number or name to log it.' : !ok ? 'Enter the minutes, 1 to 600.' : null;
+  const hint = d.len === null ? (finishing ? 'Write how long it took, like 2h or 45m.' : 'Choose how long it took.') : !ok && task && !chosen ? 'Type an Easy8 task number or name to log it.' : !ok ? 'Enter the minutes, 1 to 600.' : null;
   const choose = (len: 30 | 45 | 60) => actions.setTime(card.id, { len });
-  const finishing = card.state === 'approved';  // after Approve the screen offers Finish: it logs and, with a session, tells it "/finish, log 45m"
-  const report = card.state === 'approved' ? finishReport(card) : [];
+  const report = finishing ? finishReport(card) : [];
   return (
     <>
       {report.length ? (
@@ -189,10 +192,10 @@ export function DetailLogTime({ card, actions }: { card: AgendaCard; actions: De
       </div>
       <div className="ad-acts">
         <button type="button" className="ad-btn pri lg" data-key="↵" disabled={!ok || off} title={finishing && minutesOf(d) !== null ? finishLabel(card, d) : undefined} onClick={() => actions.onLog(card)}>{finishing ? 'Finish and log' : logLabel(card, d)}</button>
-        <button type="button" className="ad-btn ghost" data-key="0" disabled={off} onClick={() => actions.onAct(card, 'notime')}>{LABEL.noTime}</button>
+        {sessionDone ? null : <button type="button" className="ad-btn ghost" data-key="0" disabled={off} onClick={() => actions.onAct(card, 'notime')}>{LABEL.noTime}</button>}
         <span className="sp" />
         {card.session_id ? <button type="button" className="ad-btn ghost" onClick={() => actions.onChat(card)}>{LABEL.openChat}</button> : null}
-        <button type="button" className="ad-btn ghost" data-key="G R" onClick={() => actions.onReview(card.id)}>{LABEL.openReview}</button>
+        {sessionDone ? null : <button type="button" className="ad-btn ghost" data-key="G R" onClick={() => actions.onReview(card.id)}>{LABEL.openReview}</button>}
       </div>
       {actions.noTimeArmed === card.id ? <p className="ad-sub" role="status">Press 0 again for No time</p> : null}
       {hint ? <p className="ad-sub" role="status">{hint}</p> : null}

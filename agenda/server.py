@@ -1894,7 +1894,9 @@ class Handler(BaseHTTPRequestHandler):
             task = str(task).strip() if task not in (None, "") else None
             if task is not None and not re.fullmatch(r"[0-9]{1,9}", task):
                 return self._json({"ok": False, "error": "The Easy8 task number must be digits only."}, 400)
-            return self._json(close_card(item, m, task, guard=lambda c: item in [x["id"] for x in drip(["now"]).get("to_log", [])]))
+            # Log on a finished card, and Finish and log on a card whose session has ended its work (it may still say running): the close is
+            # idempotent (a card with logged time writes no second row), so only a card being posted or closed is refused
+            return self._json(close_card(item, m, task, guard=lambda c: c["state"] not in ("approving", "dismissed")))
         self._json({"error": "not found"}, 404)
 
 
