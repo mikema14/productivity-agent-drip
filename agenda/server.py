@@ -227,32 +227,79 @@ def mail_details(messages: list, cap: Path) -> int:
     todo = todo[:MAIL_DETAIL_MAX]
     if not todo:
         return 0
-    rd = cap / "read"
-    rd.mkdir(exist_ok=True)
+    by_id = {m["id"]: m for m in todo}
+    n = 0
+    for o in read_uris([m["uri"] for m in todo], cap / "read"):
+        if o.get("id") not in by_id:
+            continue
+        addr = lambda key: [str((r.get("emailAddress") or r).get("address") or "").lower()
+                            for r in (o.get(key) or []) if isinstance(r, dict)]
+        by_id[o["id"]].update(to=addr("toRecipients"), cc=addr("ccRecipients") + addr("bccRecipients"),
+                              body=dv.strip_html((o.get("body") or {}).get("content") or o.get("bodyPreview") or "")[:3000])
+        n += 1
+    return n
+
+
+def read_uris(uris: list, rd: Path) -> list:
+    """read_resource (read only) on these mail uris through a Haiku call with only that tool; the messages it returned."""
+    if not uris:
+        return []
+    rd.mkdir(parents=True, exist_ok=True)
+    for old in rd.glob("*.json"):
+        old.unlink()
     settings = {"hooks": {"PostToolUse": [{"matcher": "mcp__.*", "hooks": [
         {"type": "command", "command": f"python3 '{HOOK}'"}]}]}}
     try:
-        subprocess.run([CLAUDE, "-p", READ_PROMPT.format(M=M365, U="\n".join(m["uri"] for m in todo)), "--model", "haiku",
+        subprocess.run([CLAUDE, "-p", READ_PROMPT.format(M=M365, U="\n".join(uris)), "--model", "haiku",
                         "--settings", json.dumps(settings), "--allowedTools", f"{M365}read_resource", "--tools", "",
                         "--output-format", "json", "--no-session-persistence"],
                        capture_output=True, text=True, timeout=120, cwd=str(HERE), env=env(DRIP_CAPTURE_DIR=rd))
     except subprocess.TimeoutExpired:
         pass
-    by_id = {m["id"]: m for m in todo}
-    n = 0
+    out = []
     for f in sorted(rd.glob("*.json")):
         try:
             c = json.loads(f.read_text())
         except ValueError:
             continue
-        for o in json_pieces(c.get("response")):
-            if not isinstance(o, dict) or o.get("id") not in by_id:
-                continue
-            addr = lambda key: [str((r.get("emailAddress") or r).get("address") or "").lower()
-                                for r in (o.get(key) or []) if isinstance(r, dict)]
-            by_id[o["id"]].update(to=addr("toRecipients"), cc=addr("ccRecipients") + addr("bccRecipients"),
-                                  body=dv.strip_html((o.get("body") or {}).get("content") or o.get("bodyPreview") or "")[:3000])
-            n += 1
+        out += [o for o in json_pieces(c.get("response")) if isinstance(o, dict)]
+    return out
+
+
+FLAG_READ_MAX = 40   # automated-looking mails whose Outlook flag is read per run (their own pass, not part of the 10-mail cap)
+FLAG_BATCH = 20
+
+
+def sender_allowlist() -> list:
+    try:
+        conn = sqlite3.connect(f"file:{ITEMS_DB}?mode=ro", uri=True)
+        row = conn.execute("SELECT value FROM agenda_meta WHERE key = 'sender_allowlist'").fetchone()
+        conn.close()
+        return json.loads(row[0]) if row and row[0] else []
+    except (sqlite3.Error, ValueError):
+        return []
+
+
+def mail_flags(messages: list, cap: Path) -> int:
+    """A mail the collector would skip as automated may be one Marek flagged in Outlook on purpose (his way to say
+    "this sender matters"). The search results carry no flag, so read_resource is asked for every such mail from a
+    sender that is not on the allowlist yet: its own cheap pass, whatever the 10-mail detail cap does. Only flagStatus
+    "flagged" marks the mail (`outlook_flagged`); "complete" and "notFlagged" never do. Returns how many are flagged."""
+    cfg = dict(dv.load_config(), sender_allowlist=sender_allowlist())
+    seen = known_keys()
+    todo = []
+    for m in messages:
+        ev = dv.mail_event(m, cfg)
+        if ev and ev["automated"] and not ev["from_marek"] and ev["key"] not in seen and m.get("uri"):
+            todo.append(m)
+    todo = todo[:FLAG_READ_MAX]
+    by_id = {m["id"]: m for m in todo}
+    n = 0
+    for i in range(0, len(todo), FLAG_BATCH):
+        for o in read_uris([m["uri"] for m in todo[i:i + FLAG_BATCH]], cap / "flags"):
+            if o.get("id") in by_id and dv.flag_status(o) == "flagged":
+                by_id[o["id"]]["outlook_flagged"] = True
+                n += 1
     return n
 
 
@@ -318,6 +365,10 @@ def collect() -> dict:
                             if isinstance(o, dict) and o.get("id") and "subject" in o]
         mail_messages, mail_sent = mails(inbox), mails(sent)
         mail_messages = list({m["id"]: m for m in mail_messages}.values())  # both addresses can find one mail
+        try:
+            mail_flags(mail_messages, cap)
+        except Exception as e:  # a failed flag read must never stop the scan; the mail is just skipped as before
+            errors.append(f"Mail flags were not read: {e}")
         mail_details(mail_messages, cap)
         notif_mails = list({m["id"]: m for m in mails(notif)}.values())  # paging can repeat a mail
         read_objs = [o for c in by("read_resource") for o in json_pieces(c.get("response"))]

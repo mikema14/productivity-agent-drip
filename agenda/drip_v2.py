@@ -306,6 +306,8 @@ def classify(ev: dict, cfg: dict) -> tuple[str | None, str]:
     if ev["source"] == "mail":
         if ev.get("automated"):
             return None, ev["automated"]
+        if ev.get("allowlisted"):  # a sender Marek flagged once: always a card in Waiting on you, never info
+            return "card", "sender on your allowlist"
         # Marek only in Cc or on a list (kontrola-4: Valeri's VARS check-in asks the client): for info, unless the
         # mail speaks to him by name ("Marku, ...").
         if ev.get("to_marek") is False and not MAREK_VOCATIVE.search(text):
@@ -754,6 +756,18 @@ def mail_thread(subject: str) -> str:
     return "mail:" + " ".join(REPLY_PREFIX.sub("", subject or "").lower().split())
 
 
+def sender_key(sender: str, name: str) -> str:
+    """The allowlist key: address and sender name together (help@easysoftware.com is shared by other automated mail)."""
+    return f"{(sender or '').strip().lower()}|{' '.join((name or '').lower().split())}"
+
+
+def flag_status(obj) -> str | None:
+    """The Outlook flag of a mail read with read_resource: "flagged", "complete" or "notFlagged" (None when absent).
+    The search results carry no flag; only read_resource does."""
+    flag = obj.get("flag") if isinstance(obj, dict) else None
+    return flag.get("flagStatus") if isinstance(flag, dict) else None
+
+
 def mail_event(m: dict, cfg: dict) -> dict | None:
     """One Outlook message (outlook_email_search result) as an event. Marek's own sent mail closes the thread."""
     if not m.get("id") or not (m.get("sender") or "").strip():
@@ -779,12 +793,21 @@ def mail_event(m: dict, cfg: dict) -> dict | None:
             auto = "calendar or automatic mail"
         elif AUTO_BODY.search(text):
             auto = "newsletter"
+    # Marek's own allowlist: a sender he flagged in Outlook once (the collector read flagStatus "flagged") gets through
+    # every later scan, flagged or not, and always as a card. Only the exact address + name pair counts.
+    skey = sender_key(sender, name)
+    on_list = skey in set(cfg.get("sender_allowlist") or [])
+    flagged = bool(m.get("outlook_flagged"))
+    allowlisted = not from_marek and (on_list or flagged)
+    if allowlisted:
+        auto = None
     linked = [int(x) for x in re.findall(r"(?:issues/|#)(\d{6})\b", f"{subject} {text}")]
     who = f"{name} <{sender}>" if name and name.lower() != sender else sender
     return {"source": "mail", "key": f"mail:{m['id']}", "thread_key": mail_thread(subject), "mail_id": m["id"],
             "at": parse_time(m.get("receivedDateTime") or m.get("sentDateTime")), "who": who, "text": text,
             "title": subject or "(no subject)", "url": m.get("webLink"), "from_marek": from_marek,
-            "automated": auto, "sender_domain": domain, "linked_issue_ids": linked, "drip_marker": False,
+            "automated": auto, "allowlisted": allowlisted, "sender_key": skey,
+            "newly_allowed": allowlisted and flagged and not on_list, "sender_domain": domain, "linked_issue_ids": linked, "drip_marker": False,
             "mentions_marek": False, "forwarded": bool(re.match(r"\s*(fw|fwd|wg|tr)\s*:", subject, re.I)),
             # None = recipients unknown (only the search summary); True/False = Marek is / is not in To
             "to_marek": (any(a in MAREK_MAILS for a in m["to"]) if isinstance(m.get("to"), list) else None)}
@@ -1094,7 +1117,14 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
             add_event(conn, it["id"], "done", "done", {"action": "closed", "note": "closed in Easy8"}, kind="notime")
             res["closed"].append(it["id"])
     users = meta_get(conn, "users", {})
+    allow = list(meta_get(conn, "sender_allowlist", []) or [])
+    cfg = {**cfg, "sender_allowlist": allow}
     events = normalise(payload, cfg, users)
+    for ev in events:  # a mail Marek flagged in Outlook adds its sender (address + name) for every later scan
+        if ev.get("newly_allowed") and ev["sender_key"] not in allow:
+            allow.append(ev["sender_key"])
+            add_event(conn, None, None, None, {"sender_allowlist_added": ev["sender_key"], "mail": ev["title"]}, kind="allowlist")
+    meta_set(conn, "sender_allowlist", allow)
     meta_set(conn, "users", users)
     # R55: Easy8 events first, so a task's card made in this same run is there for a mail / Teams message that names it
     # (threads never mix sources, so the order inside each thread stays by time)
