@@ -260,6 +260,18 @@ class TestAddIdea(Base):
             self.assertIn("[Folder]", out)
         self.assertEqual(self.run_cli("add-idea", "--title", "  ")[0], 1)
 
+    def test_named_list_is_made_once_and_description_stored(self):
+        lists = self.count("SELECT COUNT(*) FROM lists")
+        for n in (1, 2):
+            code, out, _ = self.run_cli("add-idea", "--title", f"Note {n}", "--list-name", "Drip feedback",
+                                        "--description", "From Drip feedback (2026-11-30 08:00): full note")
+            self.assertEqual(code, 0, out)
+            self.assertIn("[Drip feedback]", out)
+        self.assertEqual(self.count("SELECT COUNT(*) FROM lists"), lists + 1)
+        r = self.row(re.search(r"ADDED (\S+)", out).group(1))
+        self.assertEqual(r["col"], "backlog")
+        self.assertEqual(self.count("SELECT COUNT(*) FROM list_items WHERE description LIKE 'From Drip feedback%'"), 2)
+
 
 class TestBusy(Base):
     def test_locked_db_clean_error(self):
