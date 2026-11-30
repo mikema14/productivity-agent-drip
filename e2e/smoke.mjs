@@ -504,7 +504,7 @@ async function main() {
     const go = async (label) => {
       const nav = page.getByRole('navigation', { name: 'Primary' });
       if (!(await nav.isVisible())) await page.getByRole('button', { name: 'Show navigation' }).click();
-      await nav.getByRole('button', { name: label }).click();
+      await nav.getByRole('button', { name: new RegExp(`^${label}`) }).click();   // anchored: the shadow's status line is a sidebar button too
     };
     for (const [w, h] of SIZES) {
       await app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setSize(width, height), [w, h]);

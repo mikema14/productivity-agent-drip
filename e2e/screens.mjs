@@ -306,7 +306,8 @@ async function main() {
         // Substring on purpose: a place reads "Now 12:40", "Review 12 to log", "Waiting on you 4".
         const go = async label => {
           if (!(await nav.isVisible())) await showNav.click();
-          await nav.getByRole('button', { name: label }).click();
+          // anchored at the start: the shadow's status line ("... drafts today") is a button of the sidebar too
+          await nav.getByRole('button', { name: new RegExp(`^${label}`) }).click();
         };
 
         // The colour set follows the system switch without a reload (C4 left this as a manual check): flip the emulated scheme and back on this very page.
