@@ -97,7 +97,7 @@ class MailIngestApprove(unittest.TestCase):
         sqlite3.connect(self.db).close()
         (self.data / "items-db").write_text(str(self.db))
         (self.data / ".server-key").write_text("k")
-        (self.data / "config.json").write_text(json.dumps({"approve_issue_ids": "all"}))
+        (self.data / "config.json").write_text(json.dumps({"approve_issue_ids": "all", "project_first": False}))
         self.state = self.tmp / "claude.json"
         self.env = {**os.environ, "DRIP_AGENDA_DATA": str(self.data), "DRIP_AGENDA_DRAFTS": str(self.drafts),
                     "DRIP_V2_DB": str(self.db), "DRIP_V2_CONFIG": str(self.data / "config.json"),

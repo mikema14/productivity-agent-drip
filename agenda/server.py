@@ -742,6 +742,8 @@ def prework_pending():
         sm = sh.summarize(st["events"], now, st.get("hold_until"))
         shadow_notice(sm, sm["hold"])
         for c in drip(["now"]).get("cards", []):
+            if c.get("step_source") == "needs_folder":  # no project yet: no pre-work until Marek picks the folder
+                continue
             act, info = sh.decide(c, {"on": on}, sm, st.get("since"))
             if act == "flag":
                 drip(["shadow", "--phase", "flag", "--item", str(c["id"])], stdin=json.dumps({"reasons": info}))
@@ -1175,6 +1177,8 @@ def card_folder(card: dict) -> str | None:
     """Where the session runs: the card's project folder (found by Drip or picked by Marek); a made-up test card
     without one in the test project (config test_folder, R54); a card created before Drip knew its folder is resolved
     again now; else None (Marek picks). Marek may pick another folder on every card in the preview."""
+    if card.get("step_source") == "needs_folder":  # not sure of the project: nothing is guessed, Marek picks
+        return None
     f = card.get("folder")
     if f and Path(f).is_dir() and Path(f).resolve() != WORK.resolve() and WORK.resolve() in Path(f).resolve().parents:
         return f
@@ -1788,6 +1792,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(dict(out, card=card) if card else dict(out, ok=False, error=out.get("error") or "The card was not found."))
         if item is None and p != "/api/feedback":
             return self._json({"ok": False, "error": "card id missing"}, 400)
+        if p == "/api/folders":  # "Which project?": the folders to search, the name matches first
+            card = find_card(item)
+            if not card:
+                return self._json({"ok": False, "error": "Card not found."})
+            return self._json({"ok": True, "id": item, "suggested": folder_suggestions(card),
+                               "folders": [{"path": f, "label": rel(f)} for f in sorted(set(folders()), key=lambda x: rel(x).lower())]})
+        if p == "/api/pick-folder":  # Marek's answer to "Which project?": remembered, then the step agent proposes the step
+            folder = body.get("folder")
+            if not isinstance(folder, str) or not folder or not allowed_folder(folder):
+                return self._json({"ok": False, "error": "That folder cannot be used: pick a project folder inside Work/."})
+            chk = check_folder(folder)
+            out = drip(["pick-folder", "--item", str(item), "--folder", chk["folder"] if chk["ok"] else folder])
+            if out.get("ok"):
+                threading.Thread(target=suggest_pending, daemon=True).start()
+            return self._json(out)
         if p == "/api/preview":
             return self._json(preview(item, bool(body.get("alt"))))
         if p == "/api/start":

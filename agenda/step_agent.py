@@ -74,6 +74,8 @@ def card_message(facts: dict, examples: list | None = None, project: dict | None
                 "Use what they show (which project, which screen, which error) to choose the step and write the prompt.")
     if project:
         out += "\n\n## The project folder of this card (use what exists; base the step and the prompt on it)\n"
+        if project.get("claude"):
+            out += "### CLAUDE.md (how this project works)\n" + project["claude"] + "\n"
         if project.get("ssot"):
             out += "### SSOT.md (top summary)\n" + project["ssot"] + "\n"
         if project.get("state"):
@@ -119,8 +121,8 @@ def _last_entries(text: str, n: int = 5) -> list[str]:
 
 
 def project_extract(folder: str | None) -> dict | None:
-    """R59: SSOT.md top summary (≤ ~1,500 characters), the last 5 entries of PROJECT_STATE.md and the file names in
-    Inputs/ and Outputs/ (no content). No folder (or nothing there), no extract."""
+    """R59: the folder's CLAUDE.md (≤ ~3,000 characters), SSOT.md top summary (≤ ~1,500 characters), the last 5 entries of
+    PROJECT_STATE.md and the file names in Inputs/ and Outputs/ (no content). No folder (or nothing there), no extract."""
     if not folder:
         return None
     root = Path(folder)
@@ -128,6 +130,9 @@ def project_extract(folder: str | None) -> dict | None:
         return None
     out = {}
     try:
+        if (root / "CLAUDE.md").is_file():  # batch 1: the folder's own working rules (access, conventions, Connections)
+            text = (root / "CLAUDE.md").read_text(encoding="utf-8", errors="replace").strip()
+            out["claude"] = text if len(text) <= 3000 else text[:2999].rstrip() + "…"
         if (root / "SSOT.md").is_file():
             out["ssot"] = _first_section((root / "SSOT.md").read_text(encoding="utf-8", errors="replace"))
         if (root / "PROJECT_STATE.md").is_file():

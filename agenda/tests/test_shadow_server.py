@@ -69,7 +69,7 @@ class Base(unittest.TestCase):
         c.close()
         (self.data / "items-db").write_text(str(self.db))
         (self.data / ".server-key").write_text(KEY)
-        (self.data / "config.json").write_text(json.dumps({"approve_issue_ids": "all"}))
+        (self.data / "config.json").write_text(json.dumps({"approve_issue_ids": "all", "project_first": False}))
         patches = [mock.patch.object(server, n, v) for n, v in (
             ("ITEMS_DB", self.db), ("DATA", self.data), ("DRAFTS", self.drafts), ("SERVER_KEY", KEY),
             ("CONFIG", self.data / "config.json"), ("WORK", self.work))]

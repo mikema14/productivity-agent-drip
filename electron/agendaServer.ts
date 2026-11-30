@@ -145,7 +145,7 @@ export const AGENDA_GET_PATHS: readonly string[] = ['/api/now', '/api/rules', '/
 export const AGENDA_POST_PATHS: readonly string[] = [
   '/api/collect', '/api/click', '/api/idea', '/api/preview', '/api/start', '/api/open', '/api/act',
   '/api/feedback', '/api/reason', '/api/plan-session', '/api/approve', '/api/draft', '/api/time', '/api/link', '/api/shadow',
-  '/api/folder',
+  '/api/folder', '/api/folders', '/api/pick-folder',
 ];
 export const AGENDA_TIMEOUT_MS = 15_000;
 export const AGENDA_LONG_TIMEOUT_MS = 120_000;

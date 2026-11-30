@@ -41,7 +41,7 @@ class Base(unittest.TestCase):
         (self.data / "items-db").write_text(str(self.db))
         (self.data / ".server-key").write_text("k")
         self.cfg = self.data / "config.json"
-        self.cfg.write_text(json.dumps({"approve_issue_ids": "all", "agent_lessons": True, "feedback_prep": True}))
+        self.cfg.write_text(json.dumps({"approve_issue_ids": "all", "agent_lessons": True, "feedback_prep": True, "project_first": False}))
         self.notes, self.shots = self.tmp / "notes.md", self.tmp / "shots"
         self.env = {**os.environ, "DRIP_AGENDA_DATA": str(self.data), "DRIP_AGENDA_DRAFTS": str(self.tmp),
                     "DRIP_V2_DB": str(self.db), "DRIP_V2_CONFIG": str(self.cfg), "DRIP_V2_SERVER_KEY": "k",
@@ -239,7 +239,7 @@ class Daily(Base):
 
     def test_lessons_off_does_nothing_and_is_not_marked(self):
         self.reasoned(1)
-        self.cfg.write_text(json.dumps({"approve_issue_ids": "all", "agent_lessons": False, "feedback_prep": True}))
+        self.cfg.write_text(json.dumps({"approve_issue_ids": "all", "agent_lessons": False, "feedback_prep": True, "project_first": False}))
         self.run_poll(datetime(2026, 11, 28, 8, 0))  # the poll still starts the tick (the feedback prep); the lessons part stays idle
         self.assertFalse(self.cli("daily")["due"])
         self.assertEqual(self.claude_calls(), 0)

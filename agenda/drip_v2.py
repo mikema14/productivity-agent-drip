@@ -534,6 +534,8 @@ def folder_task(folder: str | None) -> str | None:
 def scan_folders(root: Path) -> dict:
     issues, projects, billable = {}, {}, {}
     issues_loose, projects_loose = {}, {}
+    issue_dirs: dict[str, list[str]] = {}    # every folder that names the id anywhere in its CLAUDE.md: "sure" needs exactly one
+    project_dirs: dict[str, list[str]] = {}
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith("."))
         if "CLAUDE.md" not in filenames:
@@ -545,13 +547,18 @@ def scan_folders(root: Path) -> dict:
         if not conn_block:
             continue
         for i in conn_block["issue_ids"]:
+            if dirpath not in issue_dirs.setdefault(str(i), []):
+                issue_dirs[str(i)].append(dirpath)
             (issues_loose if conn_block.get("loose") else issues).setdefault(str(i), dirpath)
         for p in conn_block["project_ids"]:
+            if dirpath not in project_dirs.setdefault(str(p), []):
+                project_dirs[str(p)].append(dirpath)
             (projects_loose if conn_block.get("loose") else projects).setdefault(str(p), dirpath)
         if conn_block["billable"] is not None:
             billable[dirpath] = conn_block["billable"]
     return {"root": str(root), "scanned_at": iso(now_utc()), "issues": issues, "projects": projects,
-            "issues_loose": issues_loose, "projects_loose": projects_loose, "billable": billable, "folders": project_folders(root)}
+            "issues_loose": issues_loose, "projects_loose": projects_loose, "billable": billable, "folders": project_folders(root),
+            "issue_dirs": issue_dirs, "project_dirs": project_dirs}
 
 
 # Category levels hold no project (Claude workplace/CLAUDE.md "Structure"); a session never runs there (R48).
@@ -619,7 +626,8 @@ def folder_map(conn, force: bool = False) -> dict:
 
 
 def remember_pick(conn, project_id, folder: str):
-    """Marek chose this folder for a card of this Easy8 project: the next card of the project starts there (a later pick overwrites)."""
+    """Marek chose this folder for a card of this Easy8 project (or sender key, see pick_keys): the next card of it starts
+    there (a later pick overwrites)."""
     if project_id and folder:
         picks = meta_get(conn, "folder_picks", {}) or {}
         picks[str(project_id)] = folder
@@ -674,6 +682,45 @@ def resolve_folder(fmap: dict, ev: dict, cfg: dict) -> str | None:
     if ev["source"] == "internal" or (pid and pid in cfg.get("internal_project_ids", [])):
         return str(Path(fmap["root"]) / "Drip")
     return None
+
+
+def pick_keys(ev: dict) -> list[str]:
+    """What Marek's folder pick is remembered for besides the Easy8 project: the sender (a Teams chat, a mail domain)."""
+    keys = []
+    if ev.get("project_id"):
+        keys.append(str(ev["project_id"]))
+    if ev.get("source") == "teams" and ev.get("chat_id"):
+        keys.append(f"chat:{ev['chat_id']}")
+    if ev.get("source") == "mail" and ev.get("sender_domain"):
+        keys.append(f"domain:{ev['sender_domain']}")
+    return keys
+
+
+def sure_folder(fmap: dict, ev: dict, cfg: dict) -> tuple[str | None, str]:
+    """Batch 1 (Marek 30 Nov: "if the agent is not 100% sure which project it belongs to, add a manual step for me"). The
+    project is SURE when the card's task id (or its parent, a linked task) is written in exactly one folder's CLAUDE.md, else its
+    Easy8 project id in exactly one folder, or Marek already picked a folder for that Easy8 project or sender. Anything else
+    (a name that matches, two folders naming the id, nothing) is not sure: (None, why). A made-up test task has the test
+    project; an internal item the Drip folder."""
+    if ev.get("test_task"):
+        f = test_folder(cfg, Path(fmap["root"]))
+        return (f, "test project") if f else (None, "no test project")
+    ids = [str(i) for i in (ev.get("issue_id"), ev.get("parent_id"), *ev.get("linked_issue_ids", [])) if i]
+    found = {d for i in ids for d in (fmap.get("issue_dirs") or {}).get(i, [])}
+    if not found and ev.get("project_id"):
+        found = set((fmap.get("project_dirs") or {}).get(str(ev["project_id"]), []))
+    if len(found) == 1:
+        return next(iter(found)), "ids"
+    if len(found) > 1:
+        return None, "several folders name it"
+    picks = fmap.get("picks") or {}
+    for k in pick_keys(ev):
+        f = picks.get(k)
+        if f and Path(f).is_dir():
+            return f, "picked before"
+    if ev["source"] == "internal" or (ev.get("project_id") and ev["project_id"] in cfg.get("internal_project_ids", [])):
+        return str(Path(fmap["root"]) / "Drip"), "internal"
+    return None, "no match"
 
 
 def test_folder(cfg: dict, root: Path | None = None) -> str | None:
@@ -1299,10 +1346,13 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
                 to_state = "new"
                 fields["trigger"] = why
                 if needs_agent(conn, open_item):
-                    fields["step_source"] = "pending"
+                    fields["step_source"] = "needs_folder" if (open_item["step_source"] or "") == "needs_folder" else "pending"
             # kontrola-5: a card nobody started yet gets its step chosen again on the merged content (a thank-you
             # card with „nothing, seen“ must not keep it when a request joins); a running card keeps its session
-            resuggest = open_item["state"] in ("new", "info")
+            waits_folder = (open_item["step_source"] or "") == "needs_folder"
+            if waits_folder:  # the card keeps its place; the new message joins what the step agent will read after the pick
+                fields["card_facts"] = json.dumps(joined_facts(open_item, ev, at_s), ensure_ascii=False)
+            resuggest = open_item["state"] in ("new", "info") and not waits_folder
             if resuggest:
                 facts = joined_facts(open_item, ev, at_s)
                 step, alt = suggest_step(joined_rules_event(open_item, ev, facts, bool(linked)), open_item["folder"], cfg)
@@ -1320,7 +1370,13 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
                               {"method": "agent", "ok": False, "error": "agent off"}, kind="suggest")
             res["updated"].append(open_item["id"])
             continue
-        folder = resolve_folder(fmap, ev, cfg)
+        # batch 1: the project is settled first. Sure = a folder, and the step agent works from it; not sure = no folder, no step
+        # and no agent call until Marek picks the folder ("Which project?"). An info card asks nothing, so it just gets the best guess.
+        folder, sure_how = sure_folder(fmap, ev, cfg)
+        asks_folder = (cfg.get("project_first", True) is not False and kind == "card" and folder is None
+                       and ev["source"] in ("easy8", "teams", "mail"))
+        if folder is None and not asks_folder:
+            folder = resolve_folder(fmap, ev, cfg)
         # step rules v2: a project folder = one whose Connections names the task or project (a name match is not
         # enough); a made-up test task has the test project (R54)
         ev["has_project_folder"] = bool(connections_folder(fmap, ev) or (ev.get("test_task") and folder))
@@ -1331,6 +1387,10 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
         agent_on = cfg.get("step_agent", True) and os.environ.get("DRIP_AGENDA_STEP_AGENT", "1") != "0"
         source_of_step = "pending" if state == "new" and agent_on else "rules"
         facts = card_facts(ev, at_s)
+        if asks_folder:
+            source_of_step = "needs_folder"
+            facts.update(rules_step=step, rules_alt=alt, pick_keys=pick_keys(ev), folder_why=sure_how)
+            step = alt = None
         cur = conn.execute(
             """INSERT INTO agenda_items (key, source, thread_key, state, title, who, snippet, url,
                issue_id, parent_id, project_id, chat_id, folder, client, urgency, trigger,
@@ -1338,13 +1398,14 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
                step_source, card_facts)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (ev["key"], ev["source"], ev["thread_key"], state, ev["title"], ev["who"], snippet(ev["text"]),
-             ev["url"], ev.get("issue_id"), ev.get("parent_id"), ev.get("project_id"), ev.get("chat_id"),
+             ev.get("url"), ev.get("issue_id"), ev.get("parent_id"), ev.get("project_id"), ev.get("chat_id"),
              folder, int(is_client_folder(folder)), urg, why, json.dumps(step, ensure_ascii=False) if step else None,
-             json.dumps(alt, ensure_ascii=False), at_s, at_s, stamp, stamp, ev.get("mail_id"),
+             json.dumps(alt, ensure_ascii=False) if alt else None, at_s, at_s, stamp, stamp, ev.get("mail_id"),
              source_of_step, json.dumps(facts, ensure_ascii=False)))
-        add_event(conn, cur.lastrowid, None, state, {"key": ev["key"], "reason": why})
-        log_rules_suggestion(conn, cur.lastrowid, step, alt)
-        if state == "new" and not agent_on:
+        add_event(conn, cur.lastrowid, None, state, {"key": ev["key"], "reason": why, "folder": sure_how})
+        if not asks_folder:
+            log_rules_suggestion(conn, cur.lastrowid, step, alt)
+        if state == "new" and not agent_on and not asks_folder:
             add_event(conn, cur.lastrowid, None, None, {"method": "agent", "ok": False, "error": "agent off"},
                       kind="suggest")
         res["added" if state == "new" else "info"].append(cur.lastrowid)
@@ -2237,6 +2298,44 @@ def now_view(conn, cfg: dict) -> dict:
                         "teams": sources.get("teams", {"fetched_at": None}),
                         "mail": sources.get("mail", {"fetched_at": None})},
             "cursor": meta_get(conn, "cursor"), "scores": week_scores(conn), "shadow": shadow_summary(conn)}
+
+
+# ---------- the project of a card: Marek's pick (batch 1) ----------
+
+def pick_folder(conn, item_id: int, folder: str, cfg: dict) -> dict:
+    """Marek picked the project folder of a card that asked "Which project?": the card gets it, the pick is remembered for the
+    card's Easy8 project and sender (the next card of them starts there), and the step agent is asked for the step (the rules'
+    step stands in until it answers). Only a card still waiting for a folder, or one without any, takes a pick."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        item = get_item(conn, item_id)
+        if item["state"] not in OPEN_STATES:
+            raise Fail(f"cannot pick a folder for an item in state {item['state']}", 1)
+        facts = json.loads(item["card_facts"] or "{}")
+        waiting = (item["step_source"] or "") == "needs_folder"
+        agent_on = cfg.get("step_agent", True) and os.environ.get("DRIP_AGENDA_STEP_AGENT", "1") != "0"
+        fields = {"folder": folder, "client": int(is_client_folder(folder))}
+        if waiting:
+            facts["project_folder_exists"] = True
+            fields["card_facts"] = json.dumps(facts, ensure_ascii=False)
+            fields["suggested_step"] = json.dumps(facts.get("rules_step"), ensure_ascii=False) if facts.get("rules_step") else None
+            fields["alt_step"] = json.dumps(facts.get("rules_alt"), ensure_ascii=False) if facts.get("rules_alt") else None
+            fields["step_source"] = "pending" if agent_on else "rules"
+        set_state(conn, item, item["state"], {"folder_picked": folder, "was_waiting": waiting}, **fields)
+        keys = list(facts.get("pick_keys") or [])
+        if item["project_id"] and str(item["project_id"]) not in keys:
+            keys.append(str(item["project_id"]))
+        if keys:
+            picks = meta_get(conn, "folder_picks", {}) or {}
+            for k in keys:
+                picks[k] = folder
+            meta_set(conn, "folder_picks", picks)
+        conn.execute("COMMIT")
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    return {"ok": True, "item": item_id, "folder": folder, "step_source": fields.get("step_source", item["step_source"])}
 
 
 # ---------- links (Whole Drip C2) ----------
@@ -3552,6 +3651,9 @@ def main(argv=None) -> int:
     s.add_argument("--comment")
     s.add_argument("--by", choices=["session", "drip"], default="session")
     s.add_argument("--task")
+    s = sub.add_parser("pick-folder", parents=[common])
+    s.add_argument("--item", type=int, required=True)
+    s.add_argument("--folder", required=True)
     s = sub.add_parser("notes", parents=[common])
     s = sub.add_parser("note-state", parents=[common])
     s.add_argument("--id", type=int, required=True)
@@ -3594,7 +3696,7 @@ def main(argv=None) -> int:
             target = Path(pinned.read_text().strip()) if pinned.exists() else None
             if target is None or Path(a.db).resolve() != target.resolve():
                 raise Fail("draft/act/link run only on the database of the Drip v2 page's server", 1)
-        if a.cmd in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow", "daily", "feedback-prep", "plan-session"):  # only the Agenda server
+        if a.cmd in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow", "daily", "feedback-prep", "plan-session", "pick-folder"):  # only the Agenda server
             key_file = DATA / ".server-key"
             given = os.environ.get("DRIP_V2_SERVER_KEY", "")
             if not given or not key_file.exists() or given != key_file.read_text().strip():
@@ -3683,6 +3785,8 @@ def main(argv=None) -> int:
                 out = plan_session(conn, a.item, cfg)
             elif a.cmd == "feedback-prep":
                 out = feedback_prep(conn, cfg, a.now)
+            elif a.cmd == "pick-folder":
+                out = pick_folder(conn, a.item, a.folder, cfg)
             elif a.cmd == "notes":
                 out = notes_view(conn)
             elif a.cmd == "note-state":
