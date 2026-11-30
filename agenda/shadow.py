@@ -279,7 +279,9 @@ def decide(card: dict, st: dict, sm: dict, since: str | None) -> tuple[str, obje
     k = kind_of(card)
     if k is None:
         return "skip", "the step is not known yet"
-    created, began = _t(card.get("created_at")), _t(since)
+    # new = collected by Drip after the switch (the row's own time), not the message time: an older message that Drip
+    # collected after switch-on is included. `created_at` stays the fallback for a card without `collected_at`.
+    created, began = _t(card.get("collected_at") or card.get("created_at")), _t(since)
     if not began or not created or created < began:
         return "skip", "the card arrived before the shadow was switched on"
     if card["id"] in sm["tried"]:

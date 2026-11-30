@@ -71,6 +71,12 @@ class Allowlist(unittest.TestCase):
         self.assertEqual(decide(card(8, state="running"))[0], "skip")
         self.assertEqual(decide(card(9), on=False)[0], "skip")
 
+    def test_a_card_counts_as_new_by_when_drip_collected_it_not_by_its_message_time(self):
+        old_message_collected_after = card(10, created_at=at(-300), collected_at=at(-5))
+        collected_before = card(11, created_at=at(-10), collected_at=at(-300))
+        self.assertEqual(decide(old_message_collected_after)[0], "run")                 # 1 run
+        self.assertEqual(decide(collected_before)[0], "skip")                           # 0 runs
+
 
 class Governor(unittest.TestCase):
     def test_one_automatic_run_per_card(self):

@@ -1758,6 +1758,7 @@ def card_out(conn, r) -> dict:
            "alt_step": json.loads(r["alt_step"]) if r["alt_step"] else None,
            "state": r["state"], "session_id": r["session_id"], "task_id": r["issue_id"],
            "reason": r["reason"], "draft": None, "created_at": r["event_at"] or r["created_at"],
+           "collected_at": r["created_at"],
            "mail_id": r["mail_id"] if "mail_id" in r.keys() else None,
            "out_link": r["out_link"] if "out_link" in r.keys() else None,
            "step_source": r["step_source"] if "step_source" in r.keys() else None,
@@ -2324,17 +2325,37 @@ def shadow_choice(conn, item_id, choice: str) -> dict:
     return {"ok": True, "item": item_id, "choice": choice, "logged": True}
 
 
+def shadow_opened(conn, item_id) -> dict:
+    """The card's detail was on screen with the window focused: one 'opened' event per card, the first time only. It is
+    what `ready_before_open` is measured against (written for every card, with or without a draft)."""
+    get_item(conn, item_id)
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if conn.execute("SELECT 1 FROM agenda_events WHERE item_id = ? AND kind = 'shadow' AND detail LIKE '%\"opened\"%'",
+                        (item_id,)).fetchone():
+            conn.execute("COMMIT")
+            return {"ok": True, "item": item_id, "logged": False}
+        _shadow_insert(conn, item_id, {"phase": "opened"})
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return {"ok": True, "item": item_id, "logged": True}
+
+
 def shadow_summary(conn, days: int = 14) -> dict:
     """The page's numbers and the verdict's: drafts ready, shown, used / edited / ignored, flagged, runs and failures,
-    drafts that were ready before Marek first touched the card (his first click on it), pause and hold."""
+    drafts that were ready before Marek first opened the card (its first 'opened' event, not a click), pause and hold."""
     ev = shadow_events(conn, days)
     now = now_utc()
     sm = sh.summarize(shadow_events(conn, 30), now, meta_get(conn, "shadow_hold_until"))
     drafts = [e for e in ev if e["phase"] == "draft"]
-    first_click = {}
-    for r in conn.execute("SELECT item_id, MIN(at) AS at FROM agenda_events WHERE kind = 'click' AND item_id IS NOT NULL GROUP BY item_id"):
-        first_click[r["item_id"]] = r["at"]
-    before = [d for d in drafts if not first_click.get(d["item"]) or first_click[d["item"]] >= d["at"]]
+    first_open = {}
+    for r in conn.execute("SELECT item_id, detail, at FROM agenda_events WHERE kind = 'shadow' AND item_id IS NOT NULL "
+                          "AND detail LIKE '%\"opened\"%' ORDER BY id"):
+        if json.loads(r["detail"] or "{}").get("phase") == "opened":
+            first_open.setdefault(r["item_id"], r["at"])
+    before = [d for d in drafts if not first_open.get(d["item"]) or first_open[d["item"]] >= d["at"]]
     chosen = lambda c: sum(1 for e in ev if e["phase"] == "choice" and e["choice"] == c)
     return {"on": bool(meta_get(conn, "shadow_on", False)), "paused": sm["paused"], "hold": sm["hold"],
             "running": len(sm["open"]), "today": sm["today"], "days": days,
@@ -2881,7 +2902,7 @@ def main(argv=None) -> int:
     s = sub.add_parser("idea", parents=[common])
     s.add_argument("--text", required=True)
     s = sub.add_parser("shadow", parents=[common])
-    s.add_argument("--phase", required=True, choices=["state", "switch", "start", "end", "flag", "draft", "use", "edit", "ignore", "shown"])
+    s.add_argument("--phase", required=True, choices=["state", "switch", "start", "end", "flag", "draft", "use", "edit", "ignore", "shown", "opened"])
     s.add_argument("--item", type=int)
     s = sub.add_parser("lock", parents=[common])
     s.add_argument("--owner", required=True)
@@ -2973,6 +2994,10 @@ def main(argv=None) -> int:
                     out = shadow_state(conn)
                 elif a.phase == "switch":
                     out = shadow_switch(conn, bool(body.get("on")))
+                elif a.phase == "opened":
+                    if a.item is None:
+                        raise Fail("shadow opened needs --item")
+                    out = shadow_opened(conn, a.item)
                 elif a.phase in ("use", "edit", "ignore", "shown"):
                     if a.item is None:
                         raise Fail("shadow choice needs --item")

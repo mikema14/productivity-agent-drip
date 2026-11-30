@@ -342,6 +342,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path == "/api/shadow":
             choice = body.get("choice")
+            if choice == "opened":
+                return self._json({"ok": True, "item": item, "logged": True, "fixture": True})
             if choice not in ("use", "edit", "ignore", "shown") or item not in SHADOW_DRAFTS or item in SHADOW_DONE:
                 return self._json({"ok": False, "error": "The card has no shadow draft (it changed meanwhile). Reload the page."})
             if choice != "shown":
