@@ -55,10 +55,10 @@ export default function FeedbackField({ cardId, onSave, onClose, variant = 'note
     if (!text.trim() && !shots.length) return;
     if (await onSave(text.trim(), shots.length ? shots.map(s => s.data) : undefined)) onClose();
   };
-  const label = why ? 'Why' : cardId === null ? 'Feedback on Drip v2' : 'Feedback on the card';
+  const label = why ? 'Why' : 'Feedback on Drip v2'; // a card has no feedback field any more (batch 1); the general one and the Why line remain
   const placeholder = why
     ? 'Why? A few words (Enter saves, Esc skips)'
-    : cardId === null ? 'What annoys you or is missing in Drip v2… (Enter saves; paste or drop a screenshot)' : 'What is wrong with the card… (Enter saves)';
+    : 'What annoys you or is missing in Drip v2… (Enter saves; paste or drop a screenshot)';
   return (
     <div
       className="ad-fb"

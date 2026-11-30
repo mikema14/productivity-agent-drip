@@ -283,7 +283,7 @@ export function useDeskActions(onUndone: (id: number) => void) {
     setTimeout(() => { void useAgendaStore.getState().refresh(); }, 800);
   }), [once, say]);
 
-  /** F or "Feedback on the card": open the field (one click line). */
+  /** The Feedback button: open the general note field (one click line). */
   const openFeedback = useCallback((id: number | null) => {
     void logClick(id, 'Feedback');
     setFeedback({ id });
