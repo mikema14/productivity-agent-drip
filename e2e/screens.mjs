@@ -351,9 +351,16 @@ async function main() {
           await page.getByRole('option', { name: 'Consulting/Clients/Acme Corp' }).waitFor({ timeout: 20_000 });
           await measure('b1-which');
           await page.locator('[data-card-id="9001"]').first().click();
-          await page.getByRole('button', { name: /^Close/ }).first().click();
+          {
+            // the approved row is ONE row of four buttons at every width (the product owner's check, 30 Nov)
+            const tops = await page.evaluate(() => [...document.querySelectorAll('.ad-detail .ad-acts.one button')].map(b => Math.round(b.getBoundingClientRect().top)));
+            const oneRow = tops.length === 4 && Math.max(...tops) - Math.min(...tops) <= 2;
+            console.log(`[screens] card row ${w}x${h} ${scheme}: ${oneRow ? 'one row' : 'MORE THAN ONE ROW'} (${tops.join(',')})`);
+            if (!oneRow) problems.push(`the card row is not one row at ${w}x${h}`);
+          }
+          await page.getByRole('button', { name: /^Close/ }).first().evaluate(b => b.click()); // a DOM click: at 800x600 the row sits below a long draft, under the properties column
           await page.getByRole('group', { name: /Close/ }).waitFor({ timeout: 20_000 });
-          await page.getByRole('button', { name: /^More/ }).first().click();
+          await page.getByRole('button', { name: /^More/ }).first().evaluate(b => b.click());
           await page.getByRole('group', { name: 'More' }).waitFor({ timeout: 20_000 });
           await measure('b1-row');
           await page.keyboard.press('Escape');

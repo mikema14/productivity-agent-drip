@@ -78,23 +78,19 @@ export function DetailNew({ card, actions }: { card: AgendaCard; actions: Detail
     <>
       {b.asksFolder ? <WhichProject card={card} busy={off} onPick={actions.onPickFolder} /> : null}
       {box}
-      {/* option A: Run step (the only primary) · Other step · Close · More (Later, Focus) */}
-      <div className="ad-acts">
-        {b.run ? <button type="button" className="ad-btn pri lg" data-key="↵" disabled={off} onClick={() => actions.onRun(card)}>{LABEL.run}</button> : null}
-        {b.other ? <button type="button" className="ad-btn lg" data-key="S" disabled={off} onClick={() => actions.onOther(card)}>{LABEL.other}</button> : null}
-        {b.close ? <button type="button" className={`ad-btn lg${b.closeIsMain ? ' pri' : ''}`} data-key="E" disabled={off} aria-expanded={closeOpen} title="Nothing to do, or not mine" onClick={() => actions.onCloseOpen(card)}>{LABEL.close}</button> : null}
-        {b.later ? (
-          <span className="ad-more">
-            <button type="button" className="ad-btn ghost lg" aria-haspopup="true" aria-expanded={more} disabled={off} onClick={() => setMore(m => !m)}>{LABEL.more}</button>
-            {more ? (
-              <span className="ad-moremenu" role="group" aria-label="More">
-                <button type="button" className="ad-btn ghost" data-key="H" disabled={off} aria-expanded={actions.laterOpenFor === card.id} title="Put it in your plan: Today, This week or Backlog" onClick={() => { setMore(false); actions.onLaterOpen(card); }}>{LABEL.later}</button>
-                <FocusButton card={card} actions={actions} />
-              </span>
-            ) : null}
-          </span>
-        ) : null}
+      {/* option A: Run step (the only primary) · Other step · Close · More (Later, Focus): one row, at every width */}
+      <div className="ad-acts one">
+        {b.run ? <button type="button" className="ad-btn pri" data-key="↵" disabled={off} onClick={() => actions.onRun(card)}>{LABEL.run}</button> : null}
+        {b.other ? <button type="button" className="ad-btn" data-key="S" disabled={off} onClick={() => actions.onOther(card)}>{LABEL.other}</button> : null}
+        {b.close ? <button type="button" className={`ad-btn${b.closeIsMain ? ' pri' : ''}`} data-key="E" disabled={off} aria-expanded={closeOpen} title="Nothing to do, or not mine" onClick={() => actions.onCloseOpen(card)}>{LABEL.close}</button> : null}
+        {b.later ? <button type="button" className="ad-btn ghost" aria-haspopup="true" aria-expanded={more} disabled={off} onClick={() => setMore(m => !m)}>{LABEL.more}</button> : null}
       </div>
+      {b.later && more ? (
+        <div className="ad-acts sec" role="group" aria-label="More">
+          <button type="button" className="ad-btn ghost" data-key="H" disabled={off} aria-expanded={actions.laterOpenFor === card.id} title="Put it in your plan: Today, This week or Backlog" onClick={() => { setMore(false); actions.onLaterOpen(card); }}>{LABEL.later}</button>
+          <FocusButton card={card} actions={actions} />
+        </div>
+      ) : null}
       {b.close && closeOpen ? (
         <div className="ad-acts sec" role="group" aria-label="Close: why">
           <span className="ad-sub">Close:</span>

@@ -149,3 +149,51 @@ describe('Waiting on you opens Today', () => {
     }
   });
 });
+
+describe('Follow-ups: one row, whole minutes, finish screen when the session ended', () => {
+  it('the card row is one row of four small buttons; More opens its two buttons in the flow below, not over the Close choices', async () => {
+    const { user } = await open([SURE], {}, 802);
+    const row = detail().querySelector('.ad-acts.one') as HTMLElement;
+    expect(row).not.toBeNull();
+    expect([...row.querySelectorAll('button')].map(b => b.textContent?.replace(/(↵|S|E)$/, ''))).toEqual(['Run step', 'Other step', 'Close', 'More']);
+    expect(row.querySelectorAll('.lg')).toHaveLength(0);
+    await user.click(within(row).getByRole('button', { name: 'Close' }));
+    await user.click(within(row).getByRole('button', { name: 'More' }));
+    expect(detail().querySelector('.ad-moremenu')).toBeNull(); // no floating menu
+    // both are plain rows of the flow, side by side with nothing floating over the other
+    expect(within(detail()).getByRole('group', { name: /Close/ })).toBeInTheDocument();
+    expect(within(detail()).getByRole('group', { name: 'More' })).toBeInTheDocument();
+  });
+
+  const ended = (extra: Partial<AgendaCard> = {}) => card(820, { title: 'Export check', state: 'running', session_id: 'bg:s1', task_id: 704233,
+    state_since: new Date(Date.now() - 12 * 60000 - 7000).toISOString(),
+    session: { id: 's1', state: 'blocked', label: 'waiting in chat', quiet: true, summary: ['The export runs again.', 'Tested on the Delcap sample.'] }, ...extra });
+
+  it('the Running line says whole minutes: Running · 12 min, no seconds and no "waiting in chat"', async () => {
+    await open([ended()], {}, 820);
+    const line = within(detail()).getAllByText(/^Running/)[0];
+    expect(line).toHaveTextContent(/^Running · 12 min$/);
+    expect(line).not.toHaveTextContent(/waiting in chat|\d+ s\b/);
+  });
+
+  it('a card whose session ended its work shows the finish screen: a short report, a duration field and Finish and log; there is no No time and the session never ran /finish alone', async () => {
+    const { user, srv } = await open([ended()], {}, 820);
+    const rep = await screen.findByTestId('finish-report');
+    expect(rep).toHaveTextContent('The session has finished its work.');
+    expect(rep).toHaveTextContent('Tested on the Delcap sample.');
+    expect(within(detail()).queryByRole('button', { name: /^No time/ })).toBeNull();
+    const finish = screen.getByRole('button', { name: 'Finish and log' });
+    expect(finish).toBeDisabled();
+    await user.type(screen.getByLabelText('Duration'), '1h30');
+    await user.click(finish);
+    await settle();
+    expect(srv.of('/api/time')).toEqual([{ id: 820, minutes: 90 }]); // the card has its own task
+    expect(srv.of('/api/start')).toEqual([]);
+  });
+
+  it('while the session is still working there is no finish screen', async () => {
+    await open([ended({ session: { id: 's1', state: 'working', label: 'working', quiet: false, summary: [] } })], {}, 820);
+    expect(screen.queryByTestId('finish-report')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Finish and log' })).toBeNull();
+  });
+});
