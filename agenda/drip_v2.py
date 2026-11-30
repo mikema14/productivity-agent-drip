@@ -1850,6 +1850,62 @@ def sync_feedback_cards(conn):
         return
 
 
+def plan_session(conn, plan_item: str, cfg: dict) -> dict:
+    """Session on a Backlog item (Marek's click on the item): the item gets an Agenda card to launch from, joined by a
+    plan_item link, put aside the way Later does (state snoozed, no date), so it shows only as the item's row until
+    the session runs. A second call reuses the item's open card (a card the feedback prep made, or the one made before).
+    Folder: list "Drip feedback" -> Work/Drip; else the folder Drip resolves for the item (its task, its list or its
+    title); else none, and Marek picks in the launch panel (R48)."""
+    row = conn.execute("""SELECT i.id, i.title, i.description, i.task_id AS item_task, COALESCE(i.completed, 0) AS completed,
+                          COALESCE(i.archived, 0) AS archived, l.name AS list_name, l.task_id AS list_task
+                          FROM list_items i JOIN lists l ON l.id = i.list_id WHERE i.id = ?""", (plan_item,)).fetchone()
+    if not row or row["completed"] or row["archived"]:
+        raise Fail("The Backlog item is gone or already done.", 1)
+    q = ",".join("?" * len(OPEN_STATES))
+    old = conn.execute(f"""SELECT a.id FROM agenda_links k JOIN agenda_items a ON a.id = k.item_id WHERE k.kind = 'plan_item'
+                           AND k.ref = ? AND a.state IN ({q}) ORDER BY a.id DESC LIMIT 1""", (plan_item, *OPEN_STATES)).fetchone()
+    if old:
+        return {"ok": True, "card": old["id"], "created": False}
+    root = work_root()
+    task = row["list_task"] or row["item_task"]
+    if (row["list_name"] or "").lower() == FEEDBACK_LIST.lower():
+        f = root / "Drip"
+        folder = str(f) if f.is_dir() else None
+    else:
+        ev = {"issue_id": int(task) if task and str(task).isdigit() else None, "source": "plan",
+              "title": f"{row['list_name'] or ''} {row['title'] or ''}"}
+        folder = resolve_folder(folder_map(conn), ev, cfg)
+    title = " ".join((row["title"] or "").split())[:90] or "Backlog item"
+    desc = (row["description"] or "").strip()
+    text = f"{title}\n\n{desc}" if desc else title
+    at_s = iso(now_utc())
+    key = f"plan-session:{plan_item}:{uuid.uuid4().hex[:6]}"
+    step = {"label": "session", "prompt": text, "minutes_hint": None, "rule": "backlog",
+            "why": "started from a Backlog item; plan mode by default"}
+    alt = {"label": "other prompt", "prompt": text, "minutes_hint": None}
+    facts = {"date": at_s[:10], "source": "plan", "sender": row["list_name"], "sender_is_person": False, "title": title,
+             "url": None, "latest_text": snippet(text, 2000), "project_folder_exists": bool(folder),
+             "note": "A Backlog item Marek started a session on."}
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        cur = conn.execute(
+            """INSERT INTO agenda_items (key, source, thread_key, state, title, who, snippet, url, folder, client, urgency,
+               trigger, suggested_step, alt_step, event_at, last_event_at, created_at, updated_at, step_source, card_facts,
+               snooze_until) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (key, "plan", key, "snoozed", title, row["list_name"] or "Backlog", snippet(desc or title, 600), None, folder,
+             int(is_client_folder(folder)), 0, "your Backlog item", json.dumps(step, ensure_ascii=False),
+             json.dumps(alt, ensure_ascii=False), at_s, at_s, at_s, at_s, "rules", json.dumps(facts, ensure_ascii=False), None))
+        add_event(conn, cur.lastrowid, None, "snoozed", {"key": key, "reason": "session from a Backlog item"})
+        conn.execute("INSERT OR IGNORE INTO agenda_links(item_id, kind, ref, detail, at) VALUES (?,?,?,?,?)",
+                     (cur.lastrowid, "plan_item", plan_item, "{}", at_s))
+        conn.execute("COMMIT")
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    return {"ok": True, "card": cur.lastrowid, "created": True, "folder": folder}
+
+
 def feedback_item_done(conn, card_id: int):
     """A feedback card Marek marked done: its Backlog item is done too (through drip_plan.py, the one writer)."""
     st = plan_state(conn, card_id)
@@ -2467,7 +2523,7 @@ def act(conn, item_id, action, session_id=None, text=None, check=False, to=None,
     except Exception:
         conn.execute("ROLLBACK")
         raise
-    if item["source"] == "drip" and action in ("done", "notime"):
+    if item["source"] in ("drip", "plan") and action in ("done", "notime"):
         feedback_item_done(conn, item_id)
     return {"ok": True, "item": item_id, "state": to_state, "from": item["state"], **({"score": scored} if scored else {})}
 
@@ -3191,6 +3247,8 @@ def main(argv=None) -> int:
     s = sub.add_parser("lessons", parents=[common])
     s.add_argument("--rollback-check", action="store_true")
     s = sub.add_parser("daily", parents=[common])
+    s = sub.add_parser("plan-session", parents=[common])
+    s.add_argument("--item", required=True, help="the Backlog item's id")
     s = sub.add_parser("feedback-prep", parents=[common])
     s.add_argument("--now", action="store_true", help="run at once: no 07:00 gate, no daily date (catch-up after an install)")
     s = sub.add_parser("idea", parents=[common])
@@ -3210,14 +3268,14 @@ def main(argv=None) -> int:
         return int(e.code or 0)
     try:
         cfg = load_config()
-        if a.cmd in ("draft", "act", "link", "shadow", "feedback-prep"):
+        if a.cmd in ("draft", "act", "link", "shadow", "feedback-prep", "plan-session"):
             # Cards and drafts go only into the database the Agenda server runs on (DATA/items-db) = Drip's
             # real DB in the installed app (R38), its agenda_* tables only. Any other --db is refused.
             pinned = DATA / "items-db"
             target = Path(pinned.read_text().strip()) if pinned.exists() else None
             if target is None or Path(a.db).resolve() != target.resolve():
                 raise Fail("draft/act/link run only on the database of the Drip v2 page's server", 1)
-        if a.cmd in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow", "daily", "feedback-prep"):  # only the Agenda server
+        if a.cmd in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow", "daily", "feedback-prep", "plan-session"):  # only the Agenda server
             key_file = DATA / ".server-key"
             given = os.environ.get("DRIP_V2_SERVER_KEY", "")
             if not given or not key_file.exists() or given != key_file.read_text().strip():
@@ -3302,6 +3360,8 @@ def main(argv=None) -> int:
                     out = shadow_record(conn, a.item, a.phase, body)
             elif a.cmd == "daily":
                 out = daily_gather(conn, cfg)
+            elif a.cmd == "plan-session":
+                out = plan_session(conn, a.item, cfg)
             elif a.cmd == "feedback-prep":
                 out = feedback_prep(conn, cfg, a.now)
             elif a.cmd == "time":

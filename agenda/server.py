@@ -96,7 +96,7 @@ def env(**extra) -> dict:
 
 
 def drip(args: list[str], stdin: str | None = None, **extra) -> dict:
-    if args and args[0] in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow", "daily"):
+    if args and args[0] in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow", "daily", "plan-session"):
         extra["DRIP_V2_SERVER_KEY"] = SERVER_KEY
     with lock:
         try:
@@ -1128,17 +1128,22 @@ def find_card(item_id: int) -> dict | None:
     return None
 
 
+PERMISSION_MODES = ("auto", "plan")  # never bypassPermissions (kontrola-7); plan = the session proposes a plan first
+
+
 def start(item_id: int, custom: str | None, reply: bool = False, text: str | None = None,
-          folder: str | None = None, label: str | None = None, alt: bool = False) -> dict:
+          folder: str | None = None, label: str | None = None, alt: bool = False, mode: str = "auto") -> dict:
     with start_lock:  # two clicks at once must not launch two sessions for one card
-        return _start(item_id, custom, reply, text, folder, label, alt)
+        return _start(item_id, custom, reply, text, folder, label, alt, mode)
 
 
 def _start(item_id: int, custom: str | None, reply: bool = False, text: str | None = None,
-           folder: str | None = None, label: str | None = None, alt: bool = False) -> dict:
+           folder: str | None = None, label: str | None = None, alt: bool = False, mode: str = "auto") -> dict:
     """text = the prompt Marek saw (and maybe edited) in the launch preview: it goes to the session exactly as is,
     plus only fixed_rules(card), which the preview also showed (R47). Without text (reply in own words, an old
     page) the prompt is built from the step as before."""
+    if mode not in PERMISSION_MODES:
+        return {"ok": False, "error": "The mode must be plan or auto."}
     card = find_card(item_id)
     if not card:
         return {"ok": False, "error": "Card not found."}
@@ -1170,7 +1175,7 @@ def _start(item_id: int, custom: str | None, reply: bool = False, text: str | No
     tools = session_tools(card, home)
     # R47a: auto mode, like Marek's own sessions: what auto refuses is refused without asking, so a background
     # session never hangs; it is never bypassPermissions (kontrola-7); sending tools are refused by name and, by verb, by the guard hook (session_tools.py).
-    args = [CLAUDE, "--bg", "-n", name, "--permission-mode", "auto", "--add-dir", str(DRAFTS),
+    args = [CLAUDE, "--bg", "-n", name, "--permission-mode", mode, "--add-dir", str(DRAFTS),
             "--settings", tools["settings"],
             "--disallowedTools", *[t for g in tools["deny"] for t in g["tools"]], *tools["own_deny"],
             "--", prompt]
@@ -1409,6 +1414,13 @@ class Handler(BaseHTTPRequestHandler):
             if where not in ("now", "backlog"):
                 return self._json({"ok": False, "error": "unknown target"}, 400)
             return self._json(add_idea(body.get("text"), where))
+        if p == "/api/plan-session":  # Session on a Backlog item: its card (made or reused), ready for the launch panel
+            pid = body.get("plan_item")
+            if not isinstance(pid, str) or not pid.strip() or len(pid) > 80:
+                return self._json({"ok": False, "error": "The Backlog item is missing."}, 400)
+            out = drip(["plan-session", "--item", pid.strip()])
+            card = find_card(out["card"]) if out.get("ok") else None
+            return self._json(dict(out, card=card) if card else dict(out, ok=False, error=out.get("error") or "The card was not found."))
         if item is None and p != "/api/feedback":
             return self._json({"ok": False, "error": "card id missing"}, 400)
         if p == "/api/preview":
@@ -1419,7 +1431,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(start(item, body.get("prompt"), bool(body.get("reply")),
                                     text if isinstance(text, str) else None,
                                     folder if isinstance(folder, str) and folder else None,
-                                    str(body.get("label") or "") or None, bool(body.get("alt"))))
+                                    str(body.get("label") or "") or None, bool(body.get("alt")),
+                                    body.get("mode") if body.get("mode") is not None else "auto"))
         if p == "/api/open":
             return self._json(open_chat(item))
         if p == "/api/act":
