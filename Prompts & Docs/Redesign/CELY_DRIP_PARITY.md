@@ -47,7 +47,7 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 | P8 | Tažení mezi sloupci, Delete bez potvrzení, `Move to list`, hotovo, podúkoly (zrušeny C1, viz S10) | stěhuje se do Later → Board (C10) | `PlanBoard.test › drag end …`; `Delete removes without confirm`; `Move to list` | PASS |
 | P9 | Datum vstupu do Today (`today_since`), `Carried n×` | zůstává | `todaySince.test` (3); `TodaysThree.test › Carried n× …` | PASS |
 | P10 | Záhlaví Plan s týdenním štítkem | stěhuje se do Later → Board (C10) | `PlanHeader.test` (2) | PASS |
-| P11 | Položka `Plan` v navigaci | ruší R65 (C10) | `Sidebar.test › renders Waiting on you, Running, Later, Overview, History, Log time, For info, Now, Review, Settings in order (no Plan, no Insights) …` (C5: z `Rail.test`; C10 a C11 položky Plan a Insights zrušily) | ZRUŠENO (R65), potvrzeno: jedna ze zrušených funkcí |
+| P11 | Položka `Plan` v navigaci | ruší R65 (C10) | `Sidebar.test › renders Today, Running, Later, Log time, For info, Overview, History, Now, Review, Settings in order (no Waiting on you, no Plan, no Insights) …` (C5: z `Rail.test`; C10 a C11 položky Plan a Insights zrušily) | ZRUŠENO (R65), potvrzeno: jedna ze zrušených funkcí |
 
 ### Review
 
@@ -168,7 +168,7 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 | G5 | Agenda: úzké okno = jeden panel, Back / Esc | stěhuje se do nového panelu (hotovo v C5: práh jednoho panelu 760 px místo 1 000 px, protože panel ubral 220 px) | `AgendaDesk.test › narrow: a row opens the detail, Back (button or Esc) returns to the list` | PASS |
 | G6 | Agenda: Classic (stará stránka v rámečku) jeden odkaz daleko | zůstává (otázka B: odkaz se přestěhuje do panelu) | `AgendaViewLook.test` (2); `AgendaView.test` (5) | PASS |
 | G7 | Agenda: světlé / tmavé barvy podle macOS, kontrast ≥ 4,5 : 1 | stěhuje se: stejná sada pro celý Drip (C4) | `agendaTokens.test` (4) | PASS |
-| G8 | Agenda: stejný počet `Waiting on you` v panelu, seznamu a liště | stěhuje se do nového panelu (C5) | `AgendaDesk.actions.test › the view nav and the list header show the same number…`; `Sidebar.test › Sidebar Agenda numbers` (3: číslo u řádku pohledu, nula, server neodpovídá) | PASS |
+| G8 | Agenda: stejný počet `Waiting on you` v panelu, seznamu a liště | stěhuje se do nového panelu (C5) | `AgendaDesk.actions.test › the Today item says how many cards wait on you, the same number as the list header…` (od dávky 1 je číslo „N waiting“ u položky Today); `Sidebar.test › Sidebar Agenda numbers` (3: číslo u řádku pohledu, nula, server neodpovídá) | PASS |
 
 ## B. Agenda „Pracovní stůl“ (plán „Pracovní stůl“, 34 řádků; od C2 přibývají A35 a další)
 
@@ -176,10 +176,10 @@ Zdroje: `Work/Drip/CLAUDE.md` §2 (část A), plán „Pracovní stůl“ (čás
 
 | # | Funkce | Stav | Hlídá test | C12 |
 |---|---|---|---|---|
-| A1 | Karty čekající na Marka z Easy8, Teams a mailu, klient první | stěhuje se: pohled `Waiting on you` do panelu (C5) | `deskLogic.test › sorts the Waiting view into Client, Other, Running`; `AgendaDesk.test › shows the views with counts, the three groups` | PASS |
+| A1 | Karty čekající na Marka z Easy8, Teams a mailu, klient první | stěhuje se: pohled `Waiting on you` do panelu (C5); od dávky 1 je to skupina `Waiting on you` v Today | `deskLogic.test › sorts the Waiting view into Client, Other, Running`; `AgendaDesk.test › shows the views with counts, the three groups` | PASS |
 | A2 | Navržený krok jménem z Process Map a `Other step` | zůstává | `AgendaDesk.actions.test › Esc closes the panel; S opens the other step (alt: true)` | PASS |
-| A3 | `Seen, nothing` | zůstává | `AgendaDesk.actions.test › every key action adds exactly one /api/click`; `⌫ then Undo …` | PASS |
-| A4 | `Snooze` a `Not for me` | `Not for me` zůstává; `Snooze` nahradil `Later` (C3: klávesa H, pak 1 Today · 2 This week · 3 Backlog, Undo = `unlater`; pohled Later je od C10) | `AgendaDesk.actions.test › ⌫ then Undo sends act dismiss and act restore`; `Later (C3): H opens the choice…`; `test_later.py` (13) | PASS |
+| A3 | `Seen, nothing` | zůstává jako `Nothing to do` v tlačítku `Close` (E, pak 1; dávka 1) | `AgendaDesk.actions.test › Close (option A): E and the button only open the two choices…`; `E then 2 (Not mine), then Undo …` | PASS |
+| A4 | `Snooze` a `Not for me` | `Not for me` nahradilo `Not mine` v tlačítku `Close` (E, pak 2; dávka 1); `Snooze` nahradil `Later` (C3: klávesa H, pak 1 Today · 2 This week · 3 Backlog, Undo = `unlater`; pohled Later je od C10) | `AgendaDesk.actions.test › E then 2 (Not mine), then Undo sends act notmine and act restore`; `Later (C3): H opens the choice…`; `test_later.py` (13) | PASS |
 | A5 | Náhled spuštění: celé zadání, složka, nástroje | zůstává | `AgendaDesk.actions.test › Enter opens the panel; after editing the prompt, Enter sends exactly one /api/start`; `without a folder the Run button is disabled` | PASS |
 | A6 | Stav „běží“ s živým časem | zůstává | `AgendaDesk.draft.test › a running card shows the live time; a posting card shows its state` | PASS |
 | A7 | Stav „session se ptá“, krátká odpověď | zůstává | `AgendaDesk.draft.test › Reply sends /api/start with the exact text of today's page; the question answers the same way`; `deskLogic.test › replyPrompt` | PASS |
@@ -335,7 +335,7 @@ Nový pohled `Today` v Agendě (položka panelu pod Running, s počtem). Jeden s
 
 ## C10 · Pohledy Later a Overview, Plan jako pohled (hotovo)
 
-Položka `Plan` z panelu zmizela; tabule plánu je druhé zobrazení pohledu `Overview` (`List | Board`). Pohledy `Later` a `Overview` (skupina Agenda, pod Today) mají čísla v panelu.
+Položka `Plan` z panelu zmizela; tabule plánu je pohled `Overview` (od dávky 1 jen tabule, přepínač `List | Board` zmizel). Pohledy `Later` a `Overview` (skupina Agenda, pod Today) mají čísla v panelu.
 
 - **Later** = otevřené položky This week a Backlog (stejné, jaké ukazuje tabule) + karty uspané na den (`wakes <den>`). Odložená karta je v seznamu jednou, jako její položka se značkou `from card`. Detail položky: `Focus`, `Done`, `Move to Today / This week / Backlog` (jen ostatní dva sloupce; stejné volání `listsStore.moveItem` jako tabule, na konec cílového sloupce). Detail odložené karty navíc `Run a step` (panel spuštění karty, klik `Run step`) a `Drop` (karta `dismiss`, položka se archivuje, ne maže; Undo vrátí kartu `restore` a otevře položku). Karta uspaná na den: `Move to Today` (= Later → Today), `Run a step`, `Focus`, `Drop`.
 - **Overview** = každá otevřená věc jednou, podle seznamu (sbalitelné, u skupiny počet a čas za týden z `getTaskMinutesByRange`, každý úkol jednou); sloupce What · Task · Where it is · Time so far (týden) · Last move. Počet = otevřené položky plánu + karty bez položky ve Waiting on you, Running a Later. Položka spojená s čekající nebo běžící kartou je řádek karty (akce karty), odložená karta je řádek položky. Karta bez položky je ve skupině seznamu podle úkolu nebo názvu složky, jinak `Not in the plan`. Stav sbalení je v `agendaStore` (přežije přepnutí pohledu).
@@ -402,6 +402,6 @@ Obrazovka Insights a její položka v panelu zmizely (`src/components/Progress/*
 
 **Snímky a kontrast.** `node e2e/screens.mjs --out cely-c12-final --schemes dark,light`: 13 obrazovek × 2 velikosti × 2 režimy = **52 snímků** v `e2e/screenshots/cely-c12-final/` (Waiting on you, Today, Later, Overview List, Overview Board, History, Now ready / running / paused / break, Review s časovou osou a běžícím blokem, Review, Settings). Kontrast (axe `color-contrast`): **0 prohřešků na všech 52**. Vodorovné posouvání stránky: **žádné** (`scrollWidth ≤ clientWidth` u všech 52; tabule a tabulky, které se při 800 px posouvají uvnitř rámu, jsou záměr). Přepnutí režimu bez znovunačtení 4 z 4, hover zapnutého přepínače 4 z 4. Stejná chůze s vypnutým serverem Agendy: `--only offline` (12 snímků, kontrast 0).
 
-**Smoke.** `e2e/smoke.mjs` navštíví Waiting on you, Today, Later, Overview (List i Board), History, Now, Review a Settings při 1 200 × 800 i 800 × 600 a dodržuje pravidla jen čtení (nové pohledy se jen otevřou; žádná akce na řádku). `node --check` prošlo; `npm run e2e:smoke` **odloženo: běží Drip** (pid 4750), spustí ho product owner s Markem.
+**Smoke.** `e2e/smoke.mjs` navštívil Waiting on you, Today, Later, Overview (List i Board), History (od dávky 1 zastaralé: nový panel nemá Waiting on you ani List, viz CLAUDE.md §5), Now, Review a Settings při 1 200 × 800 i 800 × 600 a dodržuje pravidla jen čtení (nové pohledy se jen otevřou; žádná akce na řádku). `node --check` prošlo; `npm run e2e:smoke` **odloženo: běží Drip** (pid 4750), spustí ho product owner s Markem.
 
 **Návrh textu pro `Work/Drip/CLAUDE.md`** po sloučení: `Work/Drip/Drip v2 - testy/celý-drip/CLAUDE-md-po-sloučení.md` (344 řádků, `Work/Drip/CLAUDE.md` je beze změny).

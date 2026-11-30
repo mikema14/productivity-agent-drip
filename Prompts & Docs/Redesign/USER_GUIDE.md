@@ -4,20 +4,20 @@ Drip is one app with one sidebar. The loop is the same as before, **decide what 
 
 ## The sidebar
 
-- **Agenda**: Waiting on you, Running, Today, Later, Overview, History, Log time, For info. Each has a number (History has none).
+- **Agenda**: Today (with `N waiting`), Running, Later, Log time, For info, Overview, History. Each has a number (History has none). There is no separate Waiting on you view: its cards are a group of Today.
 - **Time**: Now (shows the running clock while a focus runs) and Review (shows how many entries are still to log).
 - **Bottom**: how fresh Easy8, Teams and mail are, the weekly score of suggestions, Step rules, Refresh, Feedback, Classic (the old Agenda page, one click away), Settings.
 - Below 1,000 px wide the sidebar hides; the button at the top left opens it over the content.
 
 ## Start the day: Today
 
-1. Open **Today**. One list for the day in three groups: **Meetings** (from your calendar, read only), **Waiting on you** (the same cards as that view, client first) and **Planned for today** (your Today column of the plan). The header says how much of your 6 h is free after meetings and the focus already done, the running session included.
+1. Open **Today**. One list for the day in three groups: **Meetings** (from your calendar, read only), **Waiting on you** (the cards waiting on you, client first) and **Planned for today** (your Today column of the plan). The header says how much of your 6 h is free after meetings and the focus already done, the running session included.
 2. Press **Focus** on a card or a plan item. The timer starts at once on that task, the session note is the card's title, and the length is the one you used last. When the session is saved it is joined to the card, so the card shows `Focus today` and History counts the time on it. Focus is off while a focus or a break is running, with the reason on the button.
 3. Not a card day? **Now** works as before: pick a task (recent or planned), choose 15 / 25 / 50 / 90, press Enter. **Kickoff 2m** is the gentle start that rolls into a full session.
 
 ## Work through the cards
 
-- **Waiting on you** lists what needs you, from Easy8, Teams and mail. Run the suggested step, **Seen, nothing**, **Not for me**, or press **H** for **Later**.
+- The **Waiting on you** group of Today lists what needs you, from Easy8, Teams and mail. A card has one row: **Run step**, **Other step**, **Close** (1 Nothing to do, 2 Not mine) and **More** (Later on **H**, Focus). When Drip is not sure which project a card belongs to it asks **Which project?**: type to search the folder, Enter picks, and the step is proposed after that.
 - **Later** (H, then 1 Today, 2 This week, 3 Backlog) puts the card into your plan as an item and puts the card to sleep. It comes back if the item is deleted, or if a new message arrives. Done in the plan = the card is done. Undo is in the toast.
 - **Running** shows steps the agent is working on, with the live time.
 - **Log time** is cards that are finished and want a time: 30 / 45 / 60 / your own, or **No time**.
