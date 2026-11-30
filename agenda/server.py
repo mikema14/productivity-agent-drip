@@ -545,8 +545,8 @@ def save_shots(images) -> tuple[list[str], str | None]:
 
 
 def feedback(item, body: dict) -> dict:
-    """A note: always one line in the notes file (act feedback); a note on no card (sidebar) is also one Backlog item
-    in the list "Drip feedback" through drip_plan.py. Screenshots are saved first and listed in both."""
+    """A note: one line in the notes file and one row in the notes list (act feedback), also when it is about a card or comes
+    from the sidebar. It becomes no card and no Backlog item. Screenshots are saved first and listed in the note."""
     text = " ".join(str(body.get("text") or "").split())
     if not text and not body.get("images"):
         return {"ok": False, "error": "Write a note or add a screenshot."}
@@ -559,16 +559,9 @@ def feedback(item, body: dict) -> dict:
     if item is not None:
         args += ["--item", str(item)]
     out = drip(args)
-    if item is not None or not out.get("ok"):
+    if not out.get("ok"):
         return out
-    stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-    title = text[:80].strip() or f"Screenshot feedback {stamp[:10]}"
-    desc = f"From Drip feedback ({stamp}): {text or '(screenshot only)'}" + \
-           (f"\nScreenshots ({len(files)}):\n" + "\n".join(files) if files else "")
-    plan = add_to_backlog(title, FEEDBACK_LIST, desc)
-    if not plan.get("ok"):
-        return {"ok": False, "error": f"The note was saved, but the Backlog item was not made: {plan.get('error')}"}
-    return dict(out, backlog=plan.get("item"), files=files)
+    return dict(out, files=files)  # batch 1 (30 Nov): a note is a row in the notes list, not a card and not a Backlog item
 
 
 # ---------- daily lessons run ----------
@@ -586,7 +579,8 @@ def daily_tick() -> bool:
         g = drip(["daily"])
         if g.get("due"):
             called = daily_lessons(g)
-    run_feedback_prep()  # after the lessons part, outside the lock: a prep run takes minutes
+    if dv.load_config().get("feedback_prep") is True:  # off since batch 1 (30 Nov): notes no longer become cards
+        run_feedback_prep()  # after the lessons part, outside the lock: a prep run takes minutes
     return called
 
 
@@ -1702,6 +1696,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(now_payload())
         if self.path == "/api/rules":
             return self._json(step_rules())
+        if self.path == "/api/notes":  # the feedback notes with their state (the sidebar's Feedback button opens the list)
+            return self._json(drip(["notes"]))
         if self.path.split("?")[0] == "/api/history":  # Whole Drip C11: one week, read only (a read-only connection)
             raw = (parse_qs(urlparse(self.path).query).get("week") or [None])[0]
             if raw is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):

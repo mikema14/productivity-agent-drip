@@ -273,7 +273,7 @@ export function useDeskActions(onUndone: (id: number) => void) {
       const err = problem(await agendaPost<Reply>('/api/feedback', body), 'The feedback was not saved.');
       if (err) { say(err, { error: true }); return; }
       saved = true;
-      say(id === null ? 'Feedback saved \u00b7 added to Backlog' : 'Feedback saved.');
+      say('Feedback saved.');
     });
     return saved;
   }, [once, say]);

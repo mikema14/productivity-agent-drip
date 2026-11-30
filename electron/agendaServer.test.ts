@@ -91,6 +91,8 @@ describe('agenda:request (allow-list and target)', () => {
     }
     expect(send).not.toHaveBeenCalled();
     expect(isAllowedAgendaRequest('GET', '/api/rules')).toBe(true);
+    expect(isAllowedAgendaRequest('GET', '/api/notes')).toBe(true);
+    expect(isAllowedAgendaRequest('POST', '/api/notes')).toBe(false);
     expect(isAllowedAgendaRequest('POST', '/api/time')).toBe(true);
     expect(isAllowedAgendaRequest('POST', '/api/link')).toBe(true);
     expect(isAllowedAgendaRequest('GET', '/api/link')).toBe(false);

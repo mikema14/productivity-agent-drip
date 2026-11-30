@@ -11,6 +11,8 @@ Errors print {"ok": false, "error": "..."} and exit non-zero.
   act --item ID --action dismiss|snooze|start|running|done|notime|promote|stuck|retry|waiting|seen|feedback
       [--session-id S] [--text T] [--check]   (--check: only say whether it is allowed now)        (feedback without --item = panel-level note)
   link --item ID --kind plan_item|focus_session|time_entry --ref R [--detail JSON]   one row in agenda_links, never twice
+  notes                                  the feedback notes with their state (new, batched, built, installed)
+  note-state --id N --state new|batched|built|installed [--batch NAME]   move a note along
   finish --item ID [--minutes M] [--comment C] [--by session|drip]   close the card; with minutes one Review row on its task, never two
   act --action later --to today|this_week|backlog [--list-id L]   Whole Drip C3: the card becomes a plan item (via drip_plan.py)
   act --action unlater                   Undo of the latest Later: the card is back, the item it made is removed / moved back
@@ -117,6 +119,18 @@ SCHEMA = {
         detail TEXT NOT NULL DEFAULT '{}',
         at TEXT NOT NULL,
         UNIQUE(item_id, kind, ref))""",
+    # Batch 1 (30 Nov): Marek's feedback notes about Drip, one row each, with where they stand. They are no longer cards;
+    # the sidebar's Feedback button opens the list. Additive.
+    "agenda_notes": """CREATE TABLE agenda_notes (
+        id INTEGER PRIMARY KEY,
+        note_key TEXT NOT NULL UNIQUE,
+        at TEXT NOT NULL,
+        about TEXT NOT NULL DEFAULT 'panel',
+        text TEXT NOT NULL,
+        files TEXT NOT NULL DEFAULT '[]',
+        state TEXT NOT NULL DEFAULT 'new',
+        batch TEXT,
+        updated_at TEXT NOT NULL)""",
 }
 INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_agenda_items_thread ON agenda_items(thread_key, state)",
@@ -483,6 +497,18 @@ def parse_connections(text: str) -> dict:
 
 
 _task_cache: dict = {}
+
+
+def picked_task(conn, folder: str | None) -> str | None:
+    """The Easy8 task Marek last logged time on for this folder when its CLAUDE.md names none (a Drip card, a new project): Drip
+    fills it in next time. Marek 30 Nov: Drip work "does not even offer" a task to log on."""
+    if not folder:
+        return None
+    try:
+        t = (meta_get(conn, "task_picks", {}) or {}).get(folder)
+    except sqlite3.Error:
+        return None
+    return str(t) if t and str(t).isdigit() else None
 
 
 def folder_task(folder: str | None) -> str | None:
@@ -1873,7 +1899,7 @@ def feedback_prep(conn, cfg: dict, force: bool = False) -> dict:
     card carrying the note, so nothing is lost. Never edits a file."""
     import feedback_prep as fp
     from concurrent.futures import ThreadPoolExecutor
-    if cfg.get("feedback_prep", True) is False:
+    if cfg.get("feedback_prep") is not True:  # batch 1 (30 Nov): notes no longer become cards; switch on only by config
         return {"ok": True, "prepared": 0, "why": "off"}
     now = now_utc()
     if not force and now.astimezone().hour < DAILY_HOUR:
@@ -1960,7 +1986,7 @@ def plan_session(conn, plan_item: str, cfg: dict) -> dict:
     at_s = iso(now_utc())
     key = f"plan-session:{plan_item}:{uuid.uuid4().hex[:6]}"
     step = {"label": "session", "prompt": text, "minutes_hint": None, "rule": "backlog",
-            "why": "started from a Backlog item; plan mode by default"}
+            "why": "started from a Backlog item"}
     alt = {"label": "other prompt", "prompt": text, "minutes_hint": None}
     facts = {"date": at_s[:10], "source": "plan", "sender": row["list_name"], "sender_is_person": False, "title": title,
              "url": None, "latest_text": snippet(text, 2000), "project_folder_exists": bool(folder),
@@ -2120,7 +2146,7 @@ def card_out(conn, r) -> dict:
            "step_source": r["step_source"] if "step_source" in r.keys() else None,
            "facts": json.loads(r["card_facts"]) if "card_facts" in r.keys() and r["card_facts"] else None,
            "last_time": last_time(conn, r["issue_id"]),
-           "connection_task": None if r["issue_id"] else folder_task(folder),
+           "connection_task": None if r["issue_id"] else (folder_task(folder) or picked_task(conn, folder)),
            "state_since": state_since(conn, r)}
     out["focus_minutes_today"], out["focus_sessions_today"] = focus_today(conn, r["id"])
     out["plan"] = plan_of(conn, r["id"])
@@ -2484,7 +2510,65 @@ def shots_dir() -> Path:
     return Path(os.environ.get("DRIP_V2_SHOTS_DIR", SHOTS_DIR))
 
 
-def append_feedback(text: str, item=None, files: list[str] | None = None):
+NOTE_STATES = ("new", "batched", "built", "installed")  # shown as: new, in a batch, built, installed
+NOTE_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) · ([^:]+?): (.*?)(?: \[screenshots: ([^\]]*)\])?\s*$")
+
+
+def note_key(at: str, text: str) -> str:
+    return hashlib.sha256(f"{at}\x00{' '.join(text.split())}".encode("utf-8")).hexdigest()[:20]
+
+
+def note_add(conn, at: str, about: str, text: str, files: list[str] | None = None, state: str = "new", batch: str | None = None) -> bool:
+    """One note, once (the same minute and words again adds nothing). True when a row was added."""
+    now = iso(now_utc())
+    cur = conn.execute("INSERT OR IGNORE INTO agenda_notes (note_key, at, about, text, files, state, batch, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+                       (note_key(at, text), at, about, " ".join(text.split()), json.dumps(files or [], ensure_ascii=False), state, batch, now))
+    return cur.rowcount == 1
+
+
+def import_notes(conn) -> int:
+    """The first time the list is asked for, the notes already in the notes file come in as "in a batch": they were written
+    before this list existed and went into batch 1 (Marek, 30 Nov). Never again after that (an empty table only)."""
+    if conn.execute("SELECT 1 FROM agenda_notes LIMIT 1").fetchone():
+        return 0
+    path = feedback_file()
+    if not path.exists():
+        return 0
+    n = 0
+    conn.execute("BEGIN IMMEDIATE")
+    for ln in path.read_text(encoding="utf-8").splitlines():
+        m = NOTE_LINE.match(ln)
+        if m:
+            files = [x.strip() for x in (m.group(4) or "").split(";") if x.strip()]
+            n += note_add(conn, m.group(1), m.group(2), m.group(3), files, "batched", "batch 1")
+    conn.execute("COMMIT")
+    return n
+
+
+def notes_view(conn) -> dict:
+    import_notes(conn)
+    rows = conn.execute("SELECT * FROM agenda_notes ORDER BY at DESC, id DESC").fetchall()
+    notes = [{"id": r["id"], "at": r["at"], "about": r["about"], "text": r["text"], "files": json.loads(r["files"] or "[]"),
+              "state": r["state"], "batch": r["batch"]} for r in rows]
+    return {"ok": True, "notes": notes, "counts": {st: sum(n["state"] == st for n in notes) for st in NOTE_STATES}}
+
+
+def note_state(conn, note_id: int, state: str, batch: str | None = None) -> dict:
+    """The builder moves a note along: new, in a batch, built, installed (nothing else changes)."""
+    if state not in NOTE_STATES:
+        raise Fail(f"state must be one of {', '.join(NOTE_STATES)}")
+    conn.execute("BEGIN IMMEDIATE")
+    cur = conn.execute("UPDATE agenda_notes SET state = ?, batch = COALESCE(?, batch), updated_at = ? WHERE id = ?",
+                       (state, batch, iso(now_utc()), note_id))
+    conn.execute("COMMIT")
+    if cur.rowcount != 1:
+        raise Fail(f"no note {note_id}", 1)
+    return {"ok": True, "note": note_id, "state": state}
+
+
+def append_feedback(text: str, item=None, files: list[str] | None = None, conn=None):
+    if conn is not None and "agenda_notes" in existing_tables(conn):
+        import_notes(conn)  # first the older notes (an empty list takes them in), so this new one is never mistaken for one of them
     path = feedback_file()
     if not path.exists():
         path.write_text("# Drip v2 – zpětná vazba\n\nJedna řádka = jedna poznámka z panelu (datum, položka, text).\n\n",
@@ -2494,6 +2578,10 @@ def append_feedback(text: str, item=None, files: list[str] | None = None):
     with path.open("a", encoding="utf-8") as f:
         shots = f" [screenshots: {'; '.join(files)}]" if files else ""
         f.write(f"- {stamp} · {where}: {text.strip()}{shots}\n")
+    if conn is not None and "agenda_notes" in existing_tables(conn):
+        conn.execute("BEGIN IMMEDIATE")
+        note_add(conn, stamp, where, text.strip(), files)
+        conn.execute("COMMIT")
 
 
 ACT_FROM = {
@@ -2560,7 +2648,7 @@ def act(conn, item_id, action, session_id=None, text=None, check=False, to=None,
         item = get_item(conn, item_id)
         if not set_reason(conn, item_id, text, True):
             raise Fail("There is no step choice on this card to give a reason for.", 1)
-        append_feedback(f"why not the suggested step: {text}", item)
+        append_feedback(f"why not the suggested step: {text}", item, None, conn)
         add_event(conn, item["id"], item["state"], item["state"], {"feedback": text, "reason": True})
         return {"ok": True, "action": "reason", "item": item_id}
     if action == "feedback":
@@ -2568,7 +2656,7 @@ def act(conn, item_id, action, session_id=None, text=None, check=False, to=None,
             raise Fail("feedback needs --text or a screenshot")
         text = (text or "").strip() or "(screenshot only)"
         item = get_item(conn, item_id) if item_id is not None else None
-        append_feedback(text, item, files)
+        append_feedback(text, item, files, conn)
         filled = False
         if item:
             add_event(conn, item["id"], item["state"], item["state"], {"feedback": text, **({"files": files} if files else {})})
@@ -3244,6 +3332,15 @@ def billable_for(conn, folder: str | None, task: str, fmap: dict) -> int:
 ENTRY_ID = re.compile(r"^(?:new entry|session)\s+(\S+?):")
 
 
+def remember_task(conn, item, task: str, typed: bool):
+    """Marek typed or picked the task for a card whose folder names none: remember it for that folder (inside the open write)."""
+    folder = item["folder"]
+    if typed and folder and not item["issue_id"] and not folder_task(folder) and str(task).isdigit():
+        picks = meta_get(conn, "task_picks", {}) or {}
+        picks[folder] = str(task)
+        meta_set(conn, "task_picks", picks)
+
+
 def adoptable_entry(conn, task: str, minutes: int, day: str) -> str | None:
     """A Review row that a session's own /log wrote for exactly this time, not yet joined to any card: the finish command takes
     it over instead of writing a second one ("never two rows", B check 3)."""
@@ -3262,6 +3359,7 @@ def log_time(conn, db: Path, item_id, minutes: int, comment: str, task=None, bil
     item = get_item(conn, item_id)
     fmap = folder_map(conn)
     conn.commit()  # a refreshed folder map is a write: let go of the lock before drip_log writes the same file
+    typed = bool(task)
     if not task:
         task = item["issue_id"]
         if not task and item["folder"]:
@@ -3269,6 +3367,8 @@ def log_time(conn, db: Path, item_id, minutes: int, comment: str, task=None, bil
                 if v == item["folder"]:
                     task = k
                     break
+        if not task and item["folder"]:
+            task = picked_task(conn, item["folder"])
     if not task or not str(task).isdigit():
         raise Fail("no Easy8 task for this item; pass --task")
     if not comment.strip():
@@ -3290,6 +3390,7 @@ def log_time(conn, db: Path, item_id, minutes: int, comment: str, task=None, bil
                 set_state(conn, item, "done", detail)
             add_event(conn, item_id, "done", "done", detail, kind="time")
             add_link(conn, item_id, "time_entry", taken)
+            remember_task(conn, item, task, typed)
             conn.execute("COMMIT")
             return {"ok": True, "item": item_id, "task": task, "minutes": minutes, "billable": billable,
                     "comment": comment, "state": "done", "drip_log": lines}
@@ -3316,6 +3417,7 @@ def log_time(conn, db: Path, item_id, minutes: int, comment: str, task=None, bil
         m = ENTRY_ID.match(ln)
         if m:
             add_link(conn, item_id, "time_entry", m.group(1))
+    remember_task(conn, item, task, typed)
     conn.execute("COMMIT")
     return {"ok": True, "item": item_id, "task": task, "minutes": minutes, "billable": billable,
             "comment": comment, "state": "done", "drip_log": lines}
@@ -3450,6 +3552,11 @@ def main(argv=None) -> int:
     s.add_argument("--comment")
     s.add_argument("--by", choices=["session", "drip"], default="session")
     s.add_argument("--task")
+    s = sub.add_parser("notes", parents=[common])
+    s = sub.add_parser("note-state", parents=[common])
+    s.add_argument("--id", type=int, required=True)
+    s.add_argument("--state", required=True, choices=list(NOTE_STATES))
+    s.add_argument("--batch")
     s = sub.add_parser("suggest", parents=[common])
     s.add_argument("--item", type=int, required=True)
     s = sub.add_parser("score", parents=[common])
@@ -3480,7 +3587,7 @@ def main(argv=None) -> int:
         return int(e.code or 0)
     try:
         cfg = load_config()
-        if a.cmd in ("draft", "act", "link", "finish", "shadow", "feedback-prep", "plan-session"):
+        if a.cmd in ("draft", "act", "link", "finish", "note-state", "shadow", "feedback-prep", "plan-session"):
             # Cards and drafts go only into the database the Agenda server runs on (DATA/items-db) = Drip's
             # real DB in the installed app (R38), its agenda_* tables only. Any other --db is refused.
             pinned = DATA / "items-db"
@@ -3576,6 +3683,10 @@ def main(argv=None) -> int:
                 out = plan_session(conn, a.item, cfg)
             elif a.cmd == "feedback-prep":
                 out = feedback_prep(conn, cfg, a.now)
+            elif a.cmd == "notes":
+                out = notes_view(conn)
+            elif a.cmd == "note-state":
+                out = note_state(conn, a.id, a.state, a.batch)
             elif a.cmd == "finish":
                 out = finish_card(conn, a.db, a.item, a.minutes, a.comment, a.by, a.task)
             elif a.cmd == "time":

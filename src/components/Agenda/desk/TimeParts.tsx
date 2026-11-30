@@ -143,7 +143,7 @@ export function DetailLogTime({ card, actions }: { card: AgendaCard; actions: De
         </div>
         {task ? (
           <div className="ad-taskrow">
-            <span className="ad-lbl">{fromFolder ? "Easy8 task · from the project folder's Connections" : 'Easy8 task · this card has none'}</span>
+            <span className="ad-lbl">{fromFolder ? 'Easy8 task · from this project folder' : 'Easy8 task · this card has none'}</span>
             <TaskField
               shown={d.query ?? chosen}
               edited={d.query !== null}

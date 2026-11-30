@@ -305,3 +305,11 @@ nav[aria-label='Primary'] :focus-visible { outline: 2px solid var(--b-acc); outl
 .ad-sessum { margin-top: 12px; font-size: 13px; color: var(--b-2); } .ad-sessum .k { display: block; font-size: 11.5px; color: var(--b-3); margin-bottom: 2px; }
 .ad-sessum ul { margin: 0; padding-left: 18px; } .ad-sessum li { margin: 2px 0; overflow-wrap: anywhere; color: var(--b-fg); }
 .ad-report { margin-top: 14px; border-radius: 8px; padding: 9px 12px; font-size: 13.5px; background: var(--b-hover); } .ad-report p { margin: 2px 0; overflow-wrap: anywhere; }
+.ad-notes { margin: 8px 12px; border: 1px solid var(--b-line); border-radius: 8px; padding: 8px 10px; background: var(--b-panel); }
+.ad-noteshead { display: flex; align-items: center; gap: 8px; font-size: 13px; } .ad-noteshead .sp { flex: 1; } .ad-noteshead .c { color: var(--b-2); }
+.ad-notescount { margin-top: 4px; font-size: 12px; color: var(--b-2); }
+.ad-noteslist { list-style: none; margin: 6px 0 0; padding: 0; max-height: 260px; overflow-y: auto; }
+.ad-noteslist li { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; padding: 5px 0; border-top: 1px solid var(--b-line); font-size: 12.5px; align-items: start; }
+.ad-noteslist .t { overflow-wrap: anywhere; color: var(--b-fg); } .ad-noteslist .m { grid-column: 2; font-size: 11.5px; color: var(--b-3); }
+.ad-notestate { border-radius: 999px; padding: 1px 8px; font-size: 11.5px; background: var(--b-hover); color: var(--b-2); white-space: nowrap; }
+.ad-notestate.new { color: var(--b-acc-tx); } .ad-notestate.installed { color: var(--b-gr); }

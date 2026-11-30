@@ -209,7 +209,11 @@ export interface AgendaHistory {
   closed: HistoryClosed[];
 }
 
-export const agendaGet = <T>(path: '/api/now' | '/api/rules') => call<T>('GET', path);
+export const agendaGet = <T>(path: '/api/now' | '/api/rules' | '/api/notes') => call<T>('GET', path);
+/** Marek's feedback notes about Drip (batch 1): one row each, with where it stands. */
+export type NoteState = 'new' | 'batched' | 'built' | 'installed';
+export interface AgendaNote { id: number; at: string; about: string; text: string; files: string[]; state: NoteState; batch: string | null }
+export interface AgendaNotes { ok: boolean; notes: AgendaNote[]; counts: Record<NoteState, number> }
 /** One read of a week of History (`week` = its Monday, YYYY-MM-DD; none = this week). */
 export const agendaHistory = (week?: string | null) => call<AgendaHistory>('GET', week ? `/api/history?week=${week}` : '/api/history');
 /** Answer of /api/folder: may a session run in the folder Marek typed or chose? `folder` is the full path when it may. */

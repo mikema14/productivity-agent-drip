@@ -69,6 +69,16 @@ class Prep(Base):
         return dict(self.q("SELECT k.ref, a.id FROM agenda_links k JOIN agenda_items a ON a.id = k.item_id "
                            "WHERE k.kind = 'plan_item' AND a.source = 'drip'"))
 
+    def test_by_default_notes_become_no_cards_the_prep_is_off_until_the_config_says_true(self):
+        # batch 1 (30 Nov): "feedback notes no longer become Drip fix cards" (the morning job is switched off)
+        self.cfg.write_text(json.dumps({"approve_issue_ids": "all"}))
+        self.note("The Later key is hard to find")
+        server.daily_tick()
+        self.assertEqual((self.runs(), self.drip_cards()), ([], []))
+        out = self.cli("feedback-prep", "--now")
+        self.assertEqual((out["prepared"], out["why"]), (0, "off"))
+        self.assertEqual(self.runs(), [])
+
     def test_three_notes_three_runs_three_cards_joined_and_a_second_tick_does_nothing(self):
         for t in ("The Later key is hard to find", "Feedback field is too small", "Toast hides the Undo button"):
             self.note(t)

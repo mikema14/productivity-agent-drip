@@ -332,6 +332,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(now_payload())
         if self.path == "/api/rules":
             return self._json(rules_payload())
+        if self.path == "/api/notes":  # made-up notes in each state (batch 1: the hidden Drip-only backlog)
+            notes = [
+                {"id": 4, "at": "2026-11-30 14:02", "about": "panel", "text": "The Later key is hard to find", "files": [], "state": "new", "batch": None},
+                {"id": 3, "at": "2026-11-30 12:14", "about": "item 22 (Drip fix: folder pick)", "text": "Drip tasks do not offer Log time", "files": [], "state": "batched", "batch": "batch 1"},
+                {"id": 2, "at": "2026-11-30 10:31", "about": "panel", "text": "Show a 2 to 3 bullet summary on the card", "files": ["a.png", "b.png"], "state": "built", "batch": "batch 1"},
+                {"id": 1, "at": "2026-11-30 10:17", "about": "panel", "text": "The folder pick should be searchable", "files": ["a.png"], "state": "installed", "batch": "batch 1"}]
+            return self._json({"ok": True, "notes": notes, "counts": {st: sum(n["state"] == st for n in notes) for st in ("new", "batched", "built", "installed")}})
         if self.path.split("?")[0] == "/api/history":
             raw = (parse_qs(urlparse(self.path).query).get("week") or [None])[0]
             try:

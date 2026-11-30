@@ -89,7 +89,7 @@ class Links(Base):
         names = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         cols = [r[1] for r in c.execute("PRAGMA table_info(agenda_links)")]
         c.close()
-        self.assertEqual(names, {"agenda_items", "agenda_events", "agenda_meta", "agenda_links"})
+        self.assertEqual(names, {"agenda_items", "agenda_events", "agenda_meta", "agenda_links", "agenda_notes"})
         self.assertEqual(cols, ["id", "item_id", "kind", "ref", "detail", "at"])
         # the three C1 tables are exactly as before: init on a database that has them adds only agenda_links
         old = self.tmp / "c1.db"
@@ -99,7 +99,7 @@ class Links(Base):
         c.commit()
         c.close()
         conn = d.connect(old)
-        self.assertEqual(d.ensure_schema(conn), ["agenda_links"])
+        self.assertEqual(d.ensure_schema(conn), ["agenda_links", "agenda_notes"])
         conn.close()
 
     def test_a_card_carries_its_focus_of_today(self):

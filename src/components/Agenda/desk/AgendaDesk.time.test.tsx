@@ -169,7 +169,7 @@ describe('AgendaDesk: Log time (M5)', () => {
     await user.keyboard('j');
     const field = await screen.findByLabelText('Easy8 task');
     expect(field).toHaveValue('704999');
-    expect(screen.getByText(/from the project folder's Connections/)).toBeInTheDocument();
+    expect(screen.getByText(/from this project folder/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '45 min' }));
     expect(screen.getByRole('button', { name: 'Log 45 min to 704999' })).toBeEnabled();
     await user.clear(field);

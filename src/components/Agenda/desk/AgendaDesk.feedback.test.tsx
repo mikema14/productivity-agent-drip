@@ -69,7 +69,7 @@ describe('Sidebar feedback with screenshots', () => {
     expect(body.id).toBeUndefined();
     expect(body.images).toHaveLength(2);
     expect(body.images[0]).toMatch(/^data:image\/png;base64,/);
-    expect(await screen.findByText('Feedback saved · added to Backlog')).toBeInTheDocument();
+    expect(await screen.findByText('Feedback saved.')).toBeInTheDocument();
   });
 
   it('a sixth image, a gif and a file over 10 MB are refused with a plain note; a screenshot alone can be saved; Esc closes', async () => {

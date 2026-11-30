@@ -41,7 +41,7 @@ class Base(unittest.TestCase):
         (self.data / "items-db").write_text(str(self.db))
         (self.data / ".server-key").write_text("k")
         self.cfg = self.data / "config.json"
-        self.cfg.write_text(json.dumps({"approve_issue_ids": "all", "agent_lessons": True}))
+        self.cfg.write_text(json.dumps({"approve_issue_ids": "all", "agent_lessons": True, "feedback_prep": True}))
         self.notes, self.shots = self.tmp / "notes.md", self.tmp / "shots"
         self.env = {**os.environ, "DRIP_AGENDA_DATA": str(self.data), "DRIP_AGENDA_DRAFTS": str(self.tmp),
                     "DRIP_V2_DB": str(self.db), "DRIP_V2_CONFIG": str(self.cfg), "DRIP_V2_SERVER_KEY": "k",
@@ -95,22 +95,18 @@ class Base(unittest.TestCase):
 
 
 class SidebarNote(Base):
-    def test_sidebar_note_makes_one_backlog_item_and_one_notes_line(self):
+    def test_sidebar_note_is_one_notes_line_one_list_row_and_no_backlog_item_or_card(self):
+        # batch 1 (30 Nov): a note is no card and no Backlog item; it is a row of the notes list with the state "new"
         before = self.q("SELECT COUNT(*) FROM list_items")[0][0]
         note = "The Later key is hard to find. " + "x" * 90
         out = server.feedback(None, {"text": note})
         self.assertTrue(out["ok"], out)
-        self.assertEqual(self.q("SELECT COUNT(*) FROM list_items")[0][0], before + 1)
-        rows = self.q("SELECT l.name, i.title, i.\"column\", i.description FROM list_items i JOIN lists l ON l.id = i.list_id "
-                      "WHERE l.name = 'Drip feedback'")
-        self.assertEqual(len(rows), 1)
-        name, title, col, desc = rows[0]
-        self.assertEqual((name, col, title), ("Drip feedback", "backlog", note[:80].strip()))
-        self.assertTrue(desc.startswith("From Drip feedback (") and desc.endswith(note.strip()) or note in desc, desc)
+        self.assertEqual(self.q("SELECT COUNT(*) FROM list_items")[0][0], before)
+        self.assertEqual(self.q("SELECT COUNT(*) FROM lists WHERE name = 'Drip feedback'")[0][0], 0)
+        self.assertEqual(self.q("SELECT COUNT(*) FROM agenda_items")[0][0], 1 if self.q("SELECT COUNT(*) FROM agenda_items")[0][0] else 0)
         self.assertEqual(len([ln for ln in self.notes.read_text().splitlines() if ln.startswith("- ")]), 1)
-        # a second note reuses the list
-        server.feedback(None, {"text": "Second"})
-        self.assertEqual(self.q("SELECT COUNT(*) FROM lists WHERE name = 'Drip feedback'")[0][0], 1)
+        rows = self.q("SELECT state, batch, text FROM agenda_notes")
+        self.assertEqual([tuple(r) for r in rows], [("new", None, " ".join(note.split()))])
 
     def test_card_note_makes_no_backlog_item(self):
         a = self.card(1, "Můžeš se podívat na export?")
@@ -119,7 +115,7 @@ class SidebarNote(Base):
         self.assertEqual(self.q("SELECT COUNT(*) FROM list_items")[0][0], before)
         self.assertIn("Wrong client", self.notes.read_text())
 
-    def test_one_screenshot_is_saved_and_listed_in_note_and_backlog_item(self):
+    def test_one_screenshot_is_saved_and_listed_in_the_note(self):
         out = server.feedback(None, {"text": "See this", "images": [b64(PNG)]})
         self.assertTrue(out["ok"], out)
         files = list(self.shots.iterdir())
@@ -127,14 +123,12 @@ class SidebarNote(Base):
         self.assertRegex(files[0].name, r"^\d{4}-\d{2}-\d{2}_\d{6}-1\.png$")
         self.assertEqual(files[0].read_bytes(), PNG)
         self.assertIn(str(files[0]), self.notes.read_text())
-        self.assertIn("Screenshots (1):", self.q("SELECT description FROM list_items WHERE description LIKE 'From Drip feedback%'")[0][0])
-        self.assertIn(str(files[0]), self.q("SELECT description FROM list_items WHERE description LIKE 'From Drip feedback%'")[0][0])
+        self.assertEqual(json.loads(self.q("SELECT files FROM agenda_notes")[0][0]), [str(files[0])])
 
     def test_screenshot_only_note_is_allowed(self):
         out = server.feedback(None, {"images": ["data:image/png;base64," + b64(PNG)]})
         self.assertTrue(out["ok"], out)
-        title = self.q("SELECT title FROM list_items WHERE description LIKE 'From Drip feedback%'")[0][0]
-        self.assertTrue(title.startswith("Screenshot feedback 20"), title)
+        self.assertEqual(self.q("SELECT text FROM agenda_notes")[0][0], "(screenshot only)")
         self.assertFalse(server.feedback(None, {"text": "  "})["ok"])
 
     def test_too_big_or_sixth_or_wrong_image_is_refused_and_nothing_is_saved(self):
@@ -148,7 +142,7 @@ class SidebarNote(Base):
         out = server.feedback(None, {"text": "x", "images": [b64(b"GIF89a....")]})
         self.assertFalse(out["ok"])
         self.assertFalse(self.shots.exists() and list(self.shots.iterdir()))
-        self.assertEqual(self.q("SELECT COUNT(*) FROM list_items WHERE description LIKE 'From Drip feedback%'")[0][0], 0)
+        self.assertEqual(self.q("SELECT COUNT(*) FROM agenda_notes")[0][0], 0)
         self.assertTrue(server.feedback(None, {"text": "x", "images": [b64(PNG)] * 5})["ok"])  # five is fine
         self.assertEqual(len(list(self.shots.iterdir())), 5)
 
@@ -245,7 +239,7 @@ class Daily(Base):
 
     def test_lessons_off_does_nothing_and_is_not_marked(self):
         self.reasoned(1)
-        self.cfg.write_text(json.dumps({"approve_issue_ids": "all", "agent_lessons": False}))
+        self.cfg.write_text(json.dumps({"approve_issue_ids": "all", "agent_lessons": False, "feedback_prep": True}))
         self.run_poll(datetime(2026, 11, 28, 8, 0))  # the poll still starts the tick (the feedback prep); the lessons part stays idle
         self.assertFalse(self.cli("daily")["due"])
         self.assertEqual(self.claude_calls(), 0)

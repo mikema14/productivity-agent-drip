@@ -141,7 +141,7 @@ export function stopAgenda(): void {
 // The screen never talks to the server itself: it asks the main process, which lets only these paths through,
 // always to 127.0.0.1 and the Agenda (or fixture) port, with the X-Drip header the server demands.
 
-export const AGENDA_GET_PATHS: readonly string[] = ['/api/now', '/api/rules'];
+export const AGENDA_GET_PATHS: readonly string[] = ['/api/now', '/api/rules', '/api/notes'];
 export const AGENDA_POST_PATHS: readonly string[] = [
   '/api/collect', '/api/click', '/api/idea', '/api/preview', '/api/start', '/api/open', '/api/act',
   '/api/feedback', '/api/reason', '/api/plan-session', '/api/approve', '/api/draft', '/api/time', '/api/link', '/api/shadow',
