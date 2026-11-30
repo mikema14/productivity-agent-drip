@@ -260,9 +260,19 @@ def rules_payload():
     return {"ok": True, "file": "step-rules.json", "rules": load()["rules"]}
 
 
+PLAN_SESSION_CARD = {
+    "id": 9800, "source": "plan", "title": "The Later key is hard to find", "who": "Drip feedback", "snippet": "The Later key is hard to find",
+    "url": None, "folder": "/fixture/Work/Drip", "folder_label": "Drip", "client": False, "urgency": 0, "trigger": "your Backlog item",
+    "suggested_step": {"label": "session", "rule": "backlog", "why": "started from a Backlog item; plan mode by default",
+                       "prompt": "The Later key is hard to find\n\nFrom Drip feedback (2026-11-30 08:15): The Later key is hard to find when the list is long.\nScreenshots (1):\n/Work/Drip/Drip v2 - feedback screenshots/2026-11-30_081500-1.png"},
+    "alt_step": None, "state": "snoozed", "session_id": None, "task_id": None, "reason": None, "draft": None, "created_ago_min": 5,
+    "mail_id": None, "out_link": None, "step_source": "rules", "facts": None, "last_time": None,
+}
+
+
 def find(item):
     data, now = load(), utcnow()
-    for c in data["cards"] + data["to_log"] + [FOCUS_CARD] + LATER_CARDS:
+    for c in data["cards"] + data["to_log"] + [FOCUS_CARD, PLAN_SESSION_CARD] + LATER_CARDS:
         if c["id"] == item:
             return fresh_card(c, now)
     return None
@@ -360,6 +370,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path in ("/api/feedback", "/api/reason"):
             return self._json({"ok": True})
+        if path == "/api/plan-session":  # Session on a Backlog item: its card (made up), ready for the launch panel
+            if not str(body.get("plan_item") or "").strip():
+                return self._json({"ok": False, "error": "The Backlog item is missing."}, 400)
+            return self._json({"ok": True, "created": True, "card": fresh_card(PLAN_SESSION_CARD, utcnow())})
         if path == "/api/shadow":
             choice = body.get("choice")
             if choice == "opened":

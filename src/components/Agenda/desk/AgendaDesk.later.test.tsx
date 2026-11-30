@@ -103,14 +103,14 @@ describe('AgendaDesk: Later (C10)', () => {
 
   it('the detail of a deferred card has Move to Today, Run a step, Focus and Drop (and Done, Move to Backlog)', async () => {
     await open();
-    expect(buttonNames()).toEqual(['Focus', 'Run a step', 'Done', 'Move to Today', 'Move to Backlog', 'Drop']);
+    expect(buttonNames()).toEqual(['Focus', 'Run a step', 'Session', 'Done', 'Move to Today', 'Move to Backlog', 'Drop']);
     expect(within(detail()).getByText(/This week · from card/)).toBeInTheDocument();
   });
 
   it('a plain item has no Run a step and no Drop; its moves are the other two columns', async () => {
     const { user } = await open();
     await user.click(within(screen.getByRole('group', { name: 'Backlog' })).getByText('Backlog thing'));
-    expect(buttonNames()).toEqual(['Focus', 'Done', 'Move to Today', 'Move to This week']);
+    expect(buttonNames()).toEqual(['Focus', 'Session', 'Done', 'Move to Today', 'Move to This week']);
   });
 
   it('Move to Today makes the same listsStore call as Plan\'s board move, with one click line', async () => {

@@ -51,6 +51,7 @@ const ONLY_C10 = arg('only', '') === 'c10'; // C10: Later, Overview (list, one g
 const ONLY_OFFLINE = arg('only', '') === 'offline'; // C12: the Agenda server is off (as in the smoke): Waiting on you note, Today / Later / Overview with the plan only
 const ONLY_C11 = arg('only', '') === 'c11'; // C11: History (the made-up populated week, then this week: zeros)
 const ONLY_SHADOW = arg('only', '') === 'shadow'; // the shadow's prepared draft inside a card, and a card it left alone (a row is selected, nothing is pressed)
+const ONLY_SESSION = arg('only', '') === 'session'; // Session on a Backlog item: the item with its Session button, the launch panel in plan mode with the folder search
 const ONLY_FB = arg('only', '') === 'feedback'; // the feedback loop: sidebar note with screenshots, the Why line in the launch panel, the daily Lessons card, a Drip feedback item in Later
 const SIZES = arg('sizes', '1200x800,800x600').split(',').map(s => s.split('x').map(Number));
 
@@ -329,7 +330,7 @@ async function main() {
           if (!ok) problems.push('the colour set did not follow the system switch without a reload');
         }
 
-        const ONLY_ANY = ONLY_OFFLINE || ONLY_NOW || ONLY_REVIEW || ONLY_C8 || ONLY_C9 || ONLY_C10 || ONLY_C11 || ONLY_SHADOW || ONLY_FB;
+        const ONLY_ANY = ONLY_OFFLINE || ONLY_NOW || ONLY_REVIEW || ONLY_C8 || ONLY_C9 || ONLY_C10 || ONLY_C11 || ONLY_SHADOW || ONLY_FB || ONLY_SESSION;
         // Shadow: select (never press) the fixture card that has a prepared draft, then the one the shadow left alone.
         const shadowWalk = async () => {
           await go('Waiting on you');
@@ -379,6 +380,37 @@ async function main() {
           await page.getByText(/Screenshots \(2\)/).waitFor({ timeout: 20_000 });
           await measure('fb-backlog-item');
         };
+        // Session: select the Drip feedback item in Later, press Session (it only makes the made-up card and opens the panel), type into the folder search; Esc closes (nothing is run).
+        const sessionWalk = async () => {
+          await go('Later');
+          await page.getByText('The Later key is hard to find').first().click();
+          await page.getByRole('button', { name: 'Session', exact: true }).waitFor({ timeout: 20_000 });
+          await measure('session-item');
+          await page.getByRole('button', { name: 'Session', exact: true }).click();
+          const dlg = page.getByRole('dialog');
+          await dlg.waitFor({ timeout: 20_000 });
+          await dlg.getByRole('button', { name: 'Plan', exact: true }).waitFor();
+          await measure('session-panel');
+          await dlg.getByLabel('Search folders').fill('dri');
+          await measure('session-folder-search');
+          await page.keyboard.press('Escape');
+          // the Board's opened Backlog item: Session next to Start and Log (title click opens it; nothing is started)
+          await go('Overview');
+          await page.getByRole('button', { name: 'Board', exact: true }).click();
+          await page.getByTestId('plan-subheader').waitFor({ timeout: 20_000 });
+          await page.locator('.ad-scrim').waitFor({ state: 'detached', timeout: 20_000 }).catch(() => {});
+          await page.waitForTimeout(500);
+          // open the card with the keyboard (Enter on its title, never a mouse click: the hover actions Move to ... sit over the title)
+          await page.getByTestId('plan-card-title').filter({ hasText: 'The Later key is hard to find' }).first().focus();
+          await page.keyboard.press('Enter');
+          await page.getByRole('button', { name: 'Session', exact: true }).waitFor({ timeout: 8_000 }).catch(async e => { await page.screenshot({ path: '/tmp/board-debug2.png' }); throw e; });
+          await measure('session-board-item');
+        };
+        if (ONLY_SESSION) {
+          await sessionWalk();
+          await ctx.close();
+          continue;
+        }
         if (ONLY_FB) {
           await fbWalk();
           await ctx.close();

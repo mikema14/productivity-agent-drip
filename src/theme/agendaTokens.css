@@ -58,7 +58,7 @@ nav[aria-label='Primary'] :focus-visible { outline: 2px solid var(--b-acc); outl
 .ad-id { font: 500 11.5px 'JetBrains Mono', Menlo, monospace; color: var(--b-2); }
 .ad-src { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; font: 700 9px Inter, system-ui, sans-serif; color: var(--b-on); flex: none; }
 .ad-src.easy8 { background: var(--b-src-e8); } .ad-src.teams { background: var(--b-src-tm); }
-.ad-src.mail { background: var(--b-src-ml); } .ad-src.idea { background: var(--b-src-id); } .ad-src.lesson { background: var(--b-acc); }
+.ad-src.mail { background: var(--b-src-ml); } .ad-src.idea { background: var(--b-src-id); } .ad-src.lesson, .ad-src.drip, .ad-src.plan { background: var(--b-acc); }
 .ad-step { font: 500 11.5px 'JetBrains Mono', Menlo, monospace; color: var(--b-acc-tx); background: color-mix(in srgb, var(--b-acc) 12%, transparent); padding: 1px 6px; border-radius: 5px; white-space: nowrap; }
 .ad-tag { font-size: 11.5px; font-weight: 600; padding: 0 6px; border-radius: 5px; border: 1px solid var(--b-line); color: var(--b-2); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .ad-tag.cl { color: var(--b-cl); border-color: color-mix(in srgb, var(--b-cl) 40%, transparent); }
@@ -160,6 +160,8 @@ nav[aria-label='Primary'] :focus-visible { outline: 2px solid var(--b-acc); outl
 .ad-fbcount, .ad-fbnote { font-size: 12px; color: var(--b-2); } .ad-fbnote { color: var(--b-red); }
 .ad-why { position: absolute; z-index: 29; left: 50%; bottom: 66px; transform: translateX(-50%); width: min(460px, calc(100% - 24px)); background: var(--b-panel); border: 1px solid var(--b-line); border-radius: 10px; box-shadow: var(--b-sh); }
 .ad-why .ad-fb { margin: 0; padding: 8px 10px; }
+.ad-palfind { width: 100%; margin-bottom: 6px; border: 1px solid var(--b-line); border-radius: 7px; background: var(--b-panel); color: var(--b-fg); font: inherit; font-size: 13px; padding: 5px 9px; }
+.ad-palfind::placeholder { color: var(--b-3); } .ad-palfind:focus { outline: none; border-color: var(--b-acc); }
 .ad-palwhy { margin-top: 12px; display: grid; gap: 4px; }
 .ad-palwhy .k span { color: var(--b-3); font-weight: 400; }
 .ad-palwhy input { border: 1px solid var(--b-line); border-radius: 7px; background: var(--b-panel); color: var(--b-fg); font: inherit; font-size: 13px; padding: 5px 9px; }

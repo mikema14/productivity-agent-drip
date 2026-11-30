@@ -96,7 +96,7 @@ def env(**extra) -> dict:
 
 
 def drip(args: list[str], stdin: str | None = None, **extra) -> dict:
-    if args and args[0] in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow", "daily"):
+    if args and args[0] in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow", "daily", "plan-session"):
         extra["DRIP_V2_SERVER_KEY"] = SERVER_KEY
     with lock:
         try:
@@ -584,31 +584,44 @@ def daily_tick() -> bool:
     called = False
     with daily_lock:
         g = drip(["daily"])
-        if not g.get("due"):
-            return False
-        lessons = []
-        try:
-            called = True
-            p = subprocess.run(step_agent.daily_command_line(CLAUDE, g.get("cards") or [], g.get("feedback") or []),
-                               capture_output=True, text=True, timeout=step_agent.TIMEOUT_S, cwd=str(DATA), env=env())
-            lessons = step_agent.parse_daily(p.stdout) if p.returncode == 0 else []
-        except (subprocess.TimeoutExpired, OSError):
-            lessons = []
-        if lessons:
-            ids = [c["id"] for c in g.get("cards") or [] if c.get("id")]
-            drip(["lessons"], stdin=json.dumps({"lessons": lessons, "cards": ids}, ensure_ascii=False))
+        if g.get("due"):
+            called = daily_lessons(g)
+    run_feedback_prep()  # after the lessons part, outside the lock: a prep run takes minutes
     return called
 
 
+def run_feedback_prep() -> dict:
+    """The Drip feedback notes' daily prep: `drip_v2.py feedback-prep` runs the read-only claude calls itself (up to 15 min
+    each, 2 at once, 5 notes a day) and writes the cards. Not through drip(): that holds the server lock."""
+    try:
+        p = subprocess.run([sys.executable, str(DRIP_V2), "feedback-prep"], capture_output=True, text=True, timeout=3600,
+                           env=env(DRIP_V2_SERVER_KEY=SERVER_KEY))
+        return json.loads(p.stdout or "{}")
+    except (subprocess.TimeoutExpired, OSError, ValueError):
+        return {"ok": False}
+
+
+def daily_lessons(g: dict) -> bool:
+    """The lessons part: one claude call with no tools turns the day's reasons into at most 3 rules."""
+    lessons = []
+    try:
+        p = subprocess.run(step_agent.daily_command_line(CLAUDE, g.get("cards") or [], g.get("feedback") or []),
+                           capture_output=True, text=True, timeout=step_agent.TIMEOUT_S, cwd=str(DATA), env=env())
+        lessons = step_agent.parse_daily(p.stdout) if p.returncode == 0 else []
+    except (subprocess.TimeoutExpired, OSError):
+        lessons = []
+    if lessons:
+        ids = [c["id"] for c in g.get("cards") or [] if c.get("id")]
+        drip(["lessons"], stdin=json.dumps({"lessons": lessons, "cards": ids}, ensure_ascii=False))
+    return True
+
+
 def maybe_daily(now: datetime | None = None):  # -> the thread it started, or None
-    """Called on every poll, cheap: only the first poll after 07:00 of a local day (and, while agent_lessons is off,
-    one look every 10 minutes) starts the daily run in a thread."""
+    """Called on every poll, cheap: only the first poll after 07:00 of a local day starts the daily run in a thread
+    (the lessons part, which does nothing while agent_lessons is off, then the feedback notes' prep)."""
     now = now or datetime.now()
     day = now.date().isoformat()
     if daily["day"] == day or now.hour < dv.DAILY_HOUR or time.time() < daily["recheck"]:
-        return None
-    if not dv.lessons_on(dv.load_config()):
-        daily["recheck"] = time.time() + 600
         return None
     daily["day"] = day
     t = threading.Thread(target=daily_tick, daemon=True)
@@ -1115,17 +1128,22 @@ def find_card(item_id: int) -> dict | None:
     return None
 
 
+PERMISSION_MODES = ("auto", "plan")  # never bypassPermissions (kontrola-7); plan = the session proposes a plan first
+
+
 def start(item_id: int, custom: str | None, reply: bool = False, text: str | None = None,
-          folder: str | None = None, label: str | None = None, alt: bool = False) -> dict:
+          folder: str | None = None, label: str | None = None, alt: bool = False, mode: str = "auto") -> dict:
     with start_lock:  # two clicks at once must not launch two sessions for one card
-        return _start(item_id, custom, reply, text, folder, label, alt)
+        return _start(item_id, custom, reply, text, folder, label, alt, mode)
 
 
 def _start(item_id: int, custom: str | None, reply: bool = False, text: str | None = None,
-           folder: str | None = None, label: str | None = None, alt: bool = False) -> dict:
+           folder: str | None = None, label: str | None = None, alt: bool = False, mode: str = "auto") -> dict:
     """text = the prompt Marek saw (and maybe edited) in the launch preview: it goes to the session exactly as is,
     plus only fixed_rules(card), which the preview also showed (R47). Without text (reply in own words, an old
     page) the prompt is built from the step as before."""
+    if mode not in PERMISSION_MODES:
+        return {"ok": False, "error": "The mode must be plan or auto."}
     card = find_card(item_id)
     if not card:
         return {"ok": False, "error": "Card not found."}
@@ -1157,7 +1175,7 @@ def _start(item_id: int, custom: str | None, reply: bool = False, text: str | No
     tools = session_tools(card, home)
     # R47a: auto mode, like Marek's own sessions: what auto refuses is refused without asking, so a background
     # session never hangs; it is never bypassPermissions (kontrola-7); sending tools are refused by name and, by verb, by the guard hook (session_tools.py).
-    args = [CLAUDE, "--bg", "-n", name, "--permission-mode", "auto", "--add-dir", str(DRAFTS),
+    args = [CLAUDE, "--bg", "-n", name, "--permission-mode", mode, "--add-dir", str(DRAFTS),
             "--settings", tools["settings"],
             "--disallowedTools", *[t for g in tools["deny"] for t in g["tools"]], *tools["own_deny"],
             "--", prompt]
@@ -1396,6 +1414,13 @@ class Handler(BaseHTTPRequestHandler):
             if where not in ("now", "backlog"):
                 return self._json({"ok": False, "error": "unknown target"}, 400)
             return self._json(add_idea(body.get("text"), where))
+        if p == "/api/plan-session":  # Session on a Backlog item: its card (made or reused), ready for the launch panel
+            pid = body.get("plan_item")
+            if not isinstance(pid, str) or not pid.strip() or len(pid) > 80:
+                return self._json({"ok": False, "error": "The Backlog item is missing."}, 400)
+            out = drip(["plan-session", "--item", pid.strip()])
+            card = find_card(out["card"]) if out.get("ok") else None
+            return self._json(dict(out, card=card) if card else dict(out, ok=False, error=out.get("error") or "The card was not found."))
         if item is None and p != "/api/feedback":
             return self._json({"ok": False, "error": "card id missing"}, 400)
         if p == "/api/preview":
@@ -1406,7 +1431,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(start(item, body.get("prompt"), bool(body.get("reply")),
                                     text if isinstance(text, str) else None,
                                     folder if isinstance(folder, str) and folder else None,
-                                    str(body.get("label") or "") or None, bool(body.get("alt"))))
+                                    str(body.get("label") or "") or None, bool(body.get("alt")),
+                                    body.get("mode") if body.get("mode") is not None else "auto"))
         if p == "/api/open":
             return self._json(open_chat(item))
         if p == "/api/act":
