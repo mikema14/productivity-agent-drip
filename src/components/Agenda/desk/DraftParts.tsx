@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { AgendaCard } from './agendaApi';
 import { ACT, LABEL } from './deskActions';
-import { canApprove, elapsedText, hasOpenDraft } from './deskLogic';
+import { canApprove, elapsedText, hasOpenDraft, minutesText } from './deskLogic';
 import type { DetailActions } from './CardDetail';
 import Markdown from './markdown';
 
@@ -39,8 +39,8 @@ export function DetailRunning({ card, actions }: { card: AgendaCard; actions: De
   const approving = card.state === 'approving';
   const base = approving
     ? (card.source === 'mail' ? 'Creating a draft in Outlook…' : 'Posting to Easy8…')
-    : card.session?.quiet ? `Running · ${card.session.label ?? 'waiting in chat'}` : 'Running';
-  const time = elapsedText(card.state_since, tick);
+    : 'Running';
+  const time = approving ? elapsedText(card.state_since, tick) : minutesText(card.state_since, tick);
   const key = `reply-${card.id}`;
   const value = actions.textOf(key) ?? '';
   const quiet = !!card.session?.quiet;
@@ -53,7 +53,7 @@ export function DetailRunning({ card, actions }: { card: AgendaCard; actions: De
           button="Reply" primary busy={actions.busy || !quiet} locked={!quiet} max={500}
           onChange={v => actions.setText(key, v)} onSend={() => { if (value.trim() && quiet) actions.onReply(card, value, true); }} onEscape={() => undefined} />
       )}
-      {approving ? null : (
+      {approving || quiet ? null : (  // a session that handed over has the finish screen below, with its own Open chat
         <div className="ad-acts"><button type="button" className="ad-btn" disabled title="The chat can be opened once the session hands over the result">{LABEL.openChat}</button></div>
       )}
     </>

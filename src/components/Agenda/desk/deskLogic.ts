@@ -248,6 +248,12 @@ export const hasOpenDraft = (c: AgendaCard): boolean => !!c.draft && (c.state ==
 export const isQuestion = (c: AgendaCard): boolean => c.state === 'waiting' && !c.draft;
 
 /** "3 min 40 s" since a time (the running time of a session). */
+/** Whole minutes, as the Running line says them: `12 min` (`0 min` in the first minute). */
+export const minutesText = (iso: string | null | undefined, nowMs = Date.now()): string => {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isNaN(t) ? '' : `${Math.max(0, Math.floor((nowMs - t) / 60000))} min`;
+};
+
 export function elapsedText(iso: string | null | undefined, nowMs = Date.now()): string {
   const t = iso ? Date.parse(iso) : NaN;
   if (Number.isNaN(t)) return '';
@@ -263,8 +269,9 @@ export function elapsedText(iso: string | null | undefined, nowMs = Date.now()):
  * The finish screen's report for a card Approve has just posted: at most 5 lines, each one short. The first says where it went, the
  * next ones are the session's own latest answer (at most 3), the last what the post changed on the task.
  */
-export function finishReport(c: Pick<AgendaCard, 'source' | 'task_id' | 'session' | 'posted'>): string[] {
+export function finishReport(c: Pick<AgendaCard, 'source' | 'task_id' | 'session' | 'posted'> & { state?: AgendaCard['state'] }): string[] {
   const mail = c.source === 'mail';
+  if (c.state === 'running') return ['The session has finished its work.', ...(c.session?.summary ?? []).slice(0, 3)].slice(0, 5);
   const lines = [mail ? 'The reply is a draft in Outlook; sending it is up to you.' : `Posted to Easy8${c.task_id ? ` ${c.task_id}` : ''}`];
   lines.push(...(c.session?.summary ?? []).slice(0, 3));
   const changed = [c.posted?.assignee_name && `assignee → ${c.posted.assignee_name}`, c.posted?.status_name && `status → ${c.posted.status_name}`].filter(Boolean);
