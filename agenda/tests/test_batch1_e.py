@@ -75,6 +75,23 @@ class ProjectFirst(unittest.TestCase):
         (self.delcap / "CLAUDE.md").write_text("x" * 9000)
         self.assertLessEqual(len(sa.project_extract(str(self.delcap))["claude"]), 3000)
 
+    def test_run_step_agent_sends_the_folders_claude_md_ssot_and_state_to_the_agent(self):
+        c = self.ingest(issue(704300, "Export fails"))[704300]
+        card = {"id": c["id"], "facts": {"source": "easy8"}, "source": "easy8", "folder": c["folder"]}
+        seen = {}
+
+        def fake_run(args, **k):
+            seen["args"] = args
+            return mock.Mock(returncode=0, stderr="", stdout=json.dumps({"type": "result", "is_error": False, "result": json.dumps(
+                {"first_step": "research", "backup_step": "/grill-me", "chain": [], "prompt": "Look into the export please.", "reason": "r"})}))
+        with mock.patch.object(server, "drip", return_value={}), mock.patch.object(server.subprocess, "run", side_effect=fake_run), \
+                mock.patch.object(server, "card_folder", return_value=c["folder"]), mock.patch.object(server, "card_images", return_value=[]):
+            server.agent_inflight.add(card["id"])
+            server.run_step_agent(card)
+        prompt = seen["args"][seen["args"].index("-p") + 1]
+        for text in ("### CLAUDE.md", "staging first", "### SSOT.md", "nightly", "### PROJECT_STATE.md", "client asked for CSV"):
+            self.assertIn(text, prompt)
+
     def test_a_card_with_no_match_asks_which_project_and_has_no_step_and_no_agent_call(self):
         c = self.ingest(issue(704500, "Something new", project=88))[704500]
         self.assertEqual((c["folder"], c["step_source"], c["suggested_step"], c["alt_step"]), (None, "needs_folder", None, None))
