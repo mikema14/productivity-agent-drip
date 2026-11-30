@@ -74,6 +74,8 @@ export interface AgendaCard {
   step_source: string | null;
   facts: Record<string, unknown> | null;
   last_time: string | null;
+  /** The Easy8 task the card's project folder names in the Connections block of its CLAUDE.md (only when the card has no task of its own). */
+  connection_task?: string | null;
   /** Focus saved today on this card (sessions joined to it by `agenda_links`); the running one is not in it yet. */
   focus_minutes_today?: number;
   focus_sessions_today?: number;

@@ -481,6 +481,29 @@ def parse_connections(text: str) -> dict:
     return out
 
 
+_task_cache: dict = {}
+
+
+def folder_task(folder: str | None) -> str | None:
+    """The Easy8 task a project folder's own CLAUDE.md names in its `## Connections` block (`issue_id: 704233`), or None
+    ("per-session", no block, no file). Only the strict block counts here: this fills a task field Marek then sees. Cached
+    by file time, so every poll can ask."""
+    if not folder:
+        return None
+    f = Path(folder) / "CLAUDE.md"
+    try:
+        mt = f.stat().st_mtime
+        hit = _task_cache.get(str(f))
+        if hit and hit[0] == mt:
+            return hit[1]
+        conn = parse_connections(f.read_text(encoding="utf-8"))
+    except OSError:
+        return None
+    ids = [] if not conn or conn.get("loose") else conn["issue_ids"]
+    _task_cache[str(f)] = (mt, str(ids[0]) if ids else None)
+    return _task_cache[str(f)][1]
+
+
 def scan_folders(root: Path) -> dict:
     issues, projects, billable = {}, {}, {}
     issues_loose, projects_loose = {}, {}
@@ -2096,6 +2119,7 @@ def card_out(conn, r) -> dict:
            "step_source": r["step_source"] if "step_source" in r.keys() else None,
            "facts": json.loads(r["card_facts"]) if "card_facts" in r.keys() and r["card_facts"] else None,
            "last_time": last_time(conn, r["issue_id"]),
+           "connection_task": None if r["issue_id"] else folder_task(folder),
            "state_since": state_since(conn, r)}
     out["focus_minutes_today"], out["focus_sessions_today"] = focus_today(conn, r["id"])
     out["plan"] = plan_of(conn, r["id"])

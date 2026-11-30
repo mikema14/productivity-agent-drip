@@ -5,7 +5,7 @@ import { todayString } from '../../DailyLog/reviewLogic';
 import type { AgendaCard } from './agendaApi';
 import type { DetailActions } from './CardDetail';
 import { LABEL } from './deskActions';
-import { LENGTH_LABEL, canLog, logLabel, needsTask, taskOk } from './deskTime';
+import { LENGTH_LABEL, canLog, logLabel, needsTask, taskOf } from './deskTime';
 
 /** Time of a card in Log time (B25 to B27): length (nothing preselected), custom minutes, the Easy8 task for a card without one, Log, No time. */
 
@@ -24,31 +24,32 @@ function useRecentTasks(): TaskCache[] {
   return tasks;
 }
 
-function TaskField({ value, onChange, disabled }: { value: string; onChange: (v: string) => void; disabled: boolean }) {
+/** The field takes a number or a name: digits are the task, any other text searches the tasks Drip knows by title and project. */
+function TaskField({ shown, edited, onType, onPick, disabled }: {
+  shown: string; edited: boolean; onType: (text: string) => void; onPick: (t: TaskCache) => void; disabled: boolean;
+}) {
   const recents = useRecentTasks();
-  const { results } = useTaskSearch(value, recents);
+  const { results } = useTaskSearch(edited ? shown : '', recents);
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(-1);
   const list = results.slice(0, SUGGESTIONS);
   const id = useId();
   const show = open && list.length > 0;
-  const pick = (t: TaskCache) => { onChange(String(t.task_id).replace(/\D/g, '').slice(0, 9)); setOpen(false); setHi(-1); };
+  const pick = (t: TaskCache) => { onPick(t); setOpen(false); setHi(-1); };
   return (
     <div className="ad-taskwrap">
       <input
         className="ad-taskf"
         type="text"
-        inputMode="numeric"
         autoComplete="off"
-        maxLength={9}
-        placeholder="Easy8 task"
-        aria-label="Easy8 task number"
+        placeholder="Easy8 task number or name"
+        aria-label="Easy8 task"
         aria-autocomplete="list"
         aria-expanded={show}
         aria-controls={`${id}-sugg`}
         disabled={disabled}
-        value={value}
-        onChange={e => { onChange(e.target.value.replace(/\D/g, '').slice(0, 9)); setHi(-1); setOpen(true); }}
+        value={shown}
+        onChange={e => { onType(e.target.value); setHi(-1); setOpen(true); }}
         onFocus={() => setOpen(true)}
         onBlur={() => { setOpen(false); setHi(-1); }}
         onKeyDown={e => {
@@ -85,7 +86,9 @@ export function DetailLogTime({ card, actions }: { card: AgendaCard; actions: De
   const off = actions.busy;
   const ok = canLog(card, d);
   const task = needsTask(card);
-  const hint = d.len === null ? 'Choose how long it took.' : !ok && task && !taskOk(d.task) ? 'Type the Easy8 task number to log it.' : !ok ? 'Enter the minutes, 1 to 600.' : null;
+  const chosen = taskOf(card, d);
+  const fromFolder = d.query === null && !!chosen;
+  const hint = d.len === null ? 'Choose how long it took.' : !ok && task && !chosen ? 'Type an Easy8 task number or name to log it.' : !ok ? 'Enter the minutes, 1 to 600.' : null;
   const done = card.state !== 'approved' ? '' : card.source === 'mail' ? 'The draft is in Outlook; sending is up to you. ' : 'Posted to Easy8. ';
   const choose = (len: 30 | 45 | 60) => actions.setTime(card.id, { len });
   return (
@@ -128,8 +131,14 @@ export function DetailLogTime({ card, actions }: { card: AgendaCard; actions: De
         </div>
         {task ? (
           <div className="ad-taskrow">
-            <span className="ad-lbl">Easy8 task · this card has none</span>
-            <TaskField value={d.task} onChange={v => actions.setTime(card.id, { task: v })} disabled={off} />
+            <span className="ad-lbl">{fromFolder ? "Easy8 task · from the project folder's Connections" : 'Easy8 task · this card has none'}</span>
+            <TaskField
+              shown={d.query ?? chosen}
+              edited={d.query !== null}
+              disabled={off}
+              onType={text => actions.setTime(card.id, { query: text, task: /^[0-9]{1,9}$/.test(text.trim()) ? text.trim() : '' })}
+              onPick={t => { const id = String(t.task_id).replace(/\D/g, '').slice(0, 9); actions.setTime(card.id, { task: id, query: `${id} ${t.title ?? ''}`.trim() }); }}
+            />
           </div>
         ) : null}
       </div>

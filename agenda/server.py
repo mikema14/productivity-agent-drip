@@ -641,6 +641,7 @@ def run_step_agent(card: dict):
     If a message joined the card meanwhile (kontrola-5), the answer is stale: logged only, and the card is asked again."""
     out = {}
     try:
+        images = card_images(card)  # before the slot and the clock: an Easy8 attachment download takes its own time
         with agent_slots:
             t0 = time.time()
             try:
@@ -649,9 +650,12 @@ def run_step_agent(card: dict):
                 lessons = dv.load_lessons() if dv.lessons_on(dv.load_config()) else None
                 examples = (drip(["examples", "--item", str(card["id"])]) or {}).get("examples") or []
                 project = step_agent.project_extract(card_folder(card))
-                p = subprocess.run(step_agent.command_line(CLAUDE, card.get("facts") or {}, examples, project, lessons),
+                blocks = step_agent.image_blocks(images)
+                p = subprocess.run(step_agent.command_line(CLAUDE, card.get("facts") or {}, examples, project, lessons,
+                                                           images=bool(blocks)),
                                    capture_output=True, text=True, timeout=step_agent.TIMEOUT_S, cwd=str(DATA),
-                                   env=env())
+                                   env=env(), input=step_agent.stdin_message(card.get("facts") or {}, examples, project, blocks)
+                                   if blocks else None)
                 res = step_agent.parse(p.stdout, card.get("source") or "") if p.returncode == 0 else \
                     {"ok": False, "error": f"agent exit {p.returncode}: {(p.stderr or p.stdout)[-160:]}"}
             except subprocess.TimeoutExpired:
@@ -856,6 +860,49 @@ def fetch_images(card: dict) -> list[str]:
     return out
 
 
+SHOT_PATH_EXT = re.compile(r"\.(png|jpe?g|gif|webp)$", re.I)
+
+
+def shot_images(card: dict) -> list[str]:
+    """Screenshots named in the card's own text (a feedback note lists its saved files, one path per line or after
+    "[screenshots: ...]"): only files that lie in the screenshots folder or the drafts folder are taken, and each is
+    copied into the drafts folder, which a session may read (a session may read nothing else outside its project)."""
+    facts = card.get("facts") or {}
+    text = "\n".join(str(x) for x in (card.get("snippet"), facts.get("latest_text"), card.get("title")) if x)
+    roots = [os.path.realpath(str(dv.shots_dir())), os.path.realpath(str(DRAFTS))]
+    out = []
+    for seg in re.split(r"[\n;]", text):
+        seg = seg.strip().strip("[]() ")
+        seg = re.sub(r"^.*?(screenshots?:\s*)", "", seg, flags=re.I) if "/" in seg and not seg.startswith("/") else seg
+        if not seg.startswith("/") or not SHOT_PATH_EXT.search(seg):
+            continue
+        real = os.path.realpath(seg)
+        if not any(real.startswith(r + os.sep) for r in roots) or not os.path.isfile(real):
+            continue
+        if os.path.getsize(real) > 5_000_000:
+            continue
+        dest = DRAFTS / f"card-{card['id']}-shot-{Path(real).name}"
+        try:
+            if not dest.exists():
+                dest.write_bytes(Path(real).read_bytes())
+        except OSError:
+            continue
+        if str(dest) not in out:
+            out.append(str(dest))
+    return out[:5]
+
+
+def card_images(card: dict) -> list[str]:
+    """Every image that came with the card: the task's image attachments and the screenshots of a note. Both the step
+    agent's input and the session prompt carry them (Marek 30 Nov: "screenshot missing, thus context missing")."""
+    seen, out = set(), []
+    for f in shot_images(card) + fetch_images(card):
+        if f not in seen:
+            seen.add(f)
+            out.append(f)
+    return out[:5]
+
+
 GUARD = HERE / "session_guard.py"
 
 
@@ -940,9 +987,12 @@ def editable_prompt(card: dict, step_prompt: str, images: list[str] | None = Non
     mail = card.get("source") == "mail"
     if folder is _CARD_FOLDER:
         folder = card.get("folder")
+    task = card.get("task_id") or dv.folder_task(folder)
     lines = [
         READ_FIRST if folder else NO_FOLDER_LINE,
         f"Drip Agenda, card {card['id']}: {card['title']}",
+        (f"Easy8 task of this work: #{task}" + ("" if card.get("task_id") else " (from the Connections block of this folder's CLAUDE.md)"))
+        if task else "",
         f"From: {SOURCE_CS.get(card['source'], card['source'])}" + (f", {card['who']}" if card.get("who") else "") +
         (f" ({card['url']})" if card.get("url") else ""),
         f"What came in: {card['snippet']}" if card.get("snippet") else "",
@@ -960,7 +1010,8 @@ def editable_prompt(card: dict, step_prompt: str, images: list[str] | None = Non
         "\"Retry with currently saved workflow\", not just Retry); take the steps all the way to the point where the "
         "change really takes effect (in n8n 2 and later Save is not enough, the new version runs only after "
         "Publish); for deletions or edits say exactly which item (e.g. which of two headers).",
-        ("The images attached to the task are already downloaded; read them with the Read tool: " + ", ".join(images))
+        ("The images that came with this card are already downloaded. Look at each one with the Read tool before anything "
+         "else and say in your first answer what it shows (which project, which screen, which error): " + ", ".join(images))
         if images else "",
     ]
     return re.sub(r"\n{3,}", "\n\n", "\n".join(x for x in lines if x is not None)).strip()
@@ -1140,12 +1191,13 @@ def preview(item_id: int, alt: bool = False) -> dict:
         return {"ok": False, "error": "Card not found."}
     step = (card.get("alt_step") if alt else card.get("suggested_step")) or {}
     folder = card_folder(card)
-    text = editable_prompt(card, step.get("prompt") or "", fetch_images(card), folder)
+    text = editable_prompt(card, step.get("prompt") or "", card_images(card), folder)
     tools = session_tools(card, folder)
     return {"ok": True, "id": item_id, "alt": bool(alt), "text": text, "rules": fixed_rules(card), "label": step.get("label") or "Own step",
             "skill": skill_of(step.get("prompt") or ""), "rule": step.get("rule"), "why": step.get("why"),
             "note": step.get("note"),
             "folder": folder, "folder_label": rel(folder) if folder else None,
+            "task": card.get("task_id") or dv.folder_task(folder),
             "suggested": [] if folder else folder_suggestions(card),
             # the picker is on every card (F2): a found folder is preselected, Marek may point the session elsewhere
             "folders": [{"path": f, "label": rel(f)} for f in sorted(set(folders()) | ({folder} if folder else set()),
@@ -1255,7 +1307,7 @@ def _start(item_id: int, custom: str | None, reply: bool = False, text: str | No
         if not step_prompt:
             return {"ok": False, "error": "The card has no suggested step; write your own."}
         label = "Own step" if (custom or "").strip() else step.get("label", "Krok")
-        prompt = session_prompt(card, step_prompt, fetch_images(card), home)
+        prompt = session_prompt(card, step_prompt, card_images(card), home)
     if home != card.get("folder"):
         set_card_folder(item_id, home, card.get("project_id") if picked else None)
     name = f"Drip · {label}: {card['title']}"[:60]
@@ -1310,7 +1362,7 @@ def _start(item_id: int, custom: str | None, reply: bool = False, text: str | No
         shown = (card.get("alt_step") if alt else step) or {}
         scored = drip(["score", "--item", str(item_id)], stdin=json.dumps({
             "alt": bool(alt), "label": label,
-            "orig": editable_prompt(card, shown.get("prompt") or "", fetch_images(card), home), "text": text.strip()},
+            "orig": editable_prompt(card, shown.get("prompt") or "", card_images(card), home), "text": text.strip()},
             ensure_ascii=False))
     return {"ok": not out.get("error"), "session": sid, "folder": home, "error": out.get("error"),
             "score": (scored or {}).get("score")}

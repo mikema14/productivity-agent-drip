@@ -18,7 +18,7 @@ export interface PlanItemActions {
   onFocusCard: (card: AgendaCard) => void;
   onMove: (row: PlanRow, to: ListItemColumn) => void;
   onDone: (row: PlanRow) => void;
-  /** Session: a Claude session on this item (its card is made or found, the launch panel opens in plan mode). */
+  /** Session: a Claude session on this item (its card is made or found, the launch panel opens in auto mode). */
   onSession?: (row: PlanRow) => void;
   /** Later and Overview, a card that was put off: Run a step (the card's launch panel) and Drop. */
   onRun?: (card: AgendaCard) => void;
@@ -88,7 +88,7 @@ export function PlanItemDetail({ row, actions, home = 'Today', ...navProps }: Na
           <div className="ad-acts">
             {row.card ? <FocusButton card={row.card} actions={{ busy: actions.busy, onFocus: actions.onFocusCard }} /> : <PlanFocusButton row={row} actions={actions} />}
             {putOff && row.card ? <PutOffButtons card={row.card} itemId={item.id} actions={actions} part="run" /> : null}
-            {actions.onSession ? <button type="button" className="ad-btn" disabled={actions.busy} title="Start a Claude session on this item (plan mode by default)" onClick={() => actions.onSession?.(row)}>Session</button> : null}
+            {actions.onSession ? <button type="button" className="ad-btn" disabled={actions.busy} title="Start a Claude session on this item (auto mode by default)" onClick={() => actions.onSession?.(row)}>Session</button> : null}
             <button type="button" className="ad-btn" disabled={actions.busy} onClick={() => actions.onDone(row)}>{LABEL.done}</button>
           </div>
           <div className="ad-acts sec">

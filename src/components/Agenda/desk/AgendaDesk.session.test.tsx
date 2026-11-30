@@ -104,12 +104,12 @@ async function openItem(title: string, bridge: Partial<NonNullable<Window['agend
 }
 
 describe('Session on a Backlog item', () => {
-  it('a Drip feedback item opens the launch panel with folder Drip, mode Plan and the note and screenshot path in the prompt', async () => {
+  it('a Drip feedback item opens the launch panel with folder Drip, mode Auto and the note and screenshot path in the prompt', async () => {
     const { srv, dlg } = await openItem(NOTE);
     expect(srv.of('/api/plan-session')).toEqual([{ plan_item: 'i-fb' }]);
     expect(within(dlg).getByTestId('folder-picked')).toHaveTextContent(/^Drip$/);
-    expect(within(dlg).getByRole('button', { name: 'Plan' })).toHaveAttribute('aria-pressed', 'true');
-    expect(within(dlg).getByRole('button', { name: 'Auto' })).toHaveAttribute('aria-pressed', 'false');
+    expect(within(dlg).getByRole('button', { name: 'Auto' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(dlg).getByRole('button', { name: 'Plan' })).toHaveAttribute('aria-pressed', 'false');
     const prompt = within(dlg).getByLabelText(/Session prompt/) as HTMLTextAreaElement;
     expect(prompt.value).toContain(NOTE);
     expect(prompt.value).toContain(SHOT);
@@ -173,19 +173,19 @@ describe('Session on a Backlog item', () => {
     expect(within(dlg).getByRole('button', { name: /^Run/ })).toBeDisabled();
   });
 
-  it('Run sends the mode: Plan by default, Auto when it is chosen', async () => {
+  it('Run sends the mode: Auto by default, Plan when it is chosen', async () => {
     const { user, srv, dlg } = await openItem(NOTE);
     await user.click(within(dlg).getByRole('button', { name: /^Run/ }));
     await waitFor(() => expect(srv.of('/api/start')).toHaveLength(1));
-    expect(srv.of('/api/start')[0]).toMatchObject({ id: 9701, folder: '/fx/Drip', mode: 'plan' });
+    expect(srv.of('/api/start')[0]).toMatchObject({ id: 9701, folder: '/fx/Drip', mode: 'auto' });
   });
 
-  it('Auto can be chosen instead', async () => {
+  it('Plan can be chosen instead', async () => {
     const { user, srv, dlg } = await openItem(NOTE);
-    await user.click(within(dlg).getByRole('button', { name: 'Auto' }));
+    await user.click(within(dlg).getByRole('button', { name: 'Plan' }));
     await user.click(within(dlg).getByRole('button', { name: /^Run/ }));
     await waitFor(() => expect(srv.of('/api/start')).toHaveLength(1));
-    expect(srv.of('/api/start')[0]).toMatchObject({ mode: 'auto' });
+    expect(srv.of('/api/start')[0]).toMatchObject({ mode: 'plan' });
   });
 });
 
@@ -290,7 +290,7 @@ describe('Folder search in the launch panel', () => {
 
 
 describe('Session on the Board\'s opened item', () => {
-  it('the opened Backlog item on the Board has Session next to Start and Log; it opens the same launch panel in plan mode', async () => {
+  it('the opened Backlog item on the Board has Session next to Start and Log; it opens the same launch panel in auto mode', async () => {
     useAgendaStore.setState({ view: 'overview', overviewMode: 'board' });
     const user = userEvent.setup();
     const srv = server();
@@ -305,7 +305,7 @@ describe('Session on the Board\'s opened item', () => {
     const dlg = await screen.findByRole('dialog');
     expect(srv.of('/api/plan-session')).toEqual([{ plan_item: 'i-fb' }]);
     expect(within(dlg).getByTestId('folder-picked')).toHaveTextContent(/^Drip$/);
-    expect(within(dlg).getByRole('button', { name: 'Plan' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(dlg).getByRole('button', { name: 'Auto' })).toHaveAttribute('aria-pressed', 'true');
     expect((within(dlg).getByLabelText(/Session prompt/) as HTMLTextAreaElement).value).toContain(SHOT);
   });
 });

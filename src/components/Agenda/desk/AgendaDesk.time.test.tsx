@@ -14,8 +14,9 @@ import type { AgendaNow } from './agendaApi';
 type Post = { path: string; body: Record<string, unknown> };
 
 /** A stand-in for the Agenda server: /api/time moves a to-log card to Logged, notime removes it. Records every POST. */
-function fakeServer(opts: { timeReply?: Record<string, unknown> } = {}) {
+function fakeServer(opts: { timeReply?: Record<string, unknown>; connectionTask?: string } = {}) {
   const base = fixtureNow();
+  if (opts.connectionTask) base.to_log = base.to_log.map(c => (c.id === 9021 ? { ...c, connection_task: opts.connectionTask } : c));
   const timed = new Map<number, { minutes: number; task: unknown }>();
   const gone = new Set<number>();
   const posts: Post[] = [];
@@ -112,19 +113,21 @@ describe('AgendaDesk: Log time (M5)', () => {
     expect(screen.getAllByText('Logged 25 min').length).toBeGreaterThan(0);
   });
 
-  it('a card without a task: Log stays disabled until the field holds digits; letters are not accepted; the body carries task; no task field on a card that has one', async () => {
+  it('a card without a task: Log stays disabled until the field holds a task number; a name is a search, not a task; the body carries task; no task field on a card that has one', async () => {
     const { user, srv } = await openLog();
-    expect(screen.queryByLabelText('Easy8 task number')).toBeNull();
+    expect(screen.queryByLabelText('Easy8 task')).toBeNull();
     await user.keyboard('j'); // next card: the idea card without a task
-    const field = await screen.findByLabelText('Easy8 task number');
+    const field = await screen.findByLabelText('Easy8 task');
     await user.keyboard('2');
     expect(screen.getByRole('button', { name: 'Log 45 min' })).toBeDisabled();
     await user.keyboard('{Enter}');
     await settle();
     expect(srv.of('/api/time')).toHaveLength(0);
     await user.type(field, 'ab7x042');
-    expect(field).toHaveValue('7042');
-    await user.type(field, '33');
+    expect(field).toHaveValue('ab7x042');
+    expect(screen.getByRole('button', { name: 'Log 45 min' })).toBeDisabled();
+    await user.clear(field);
+    await user.type(field, '704233');
     const log = screen.getByRole('button', { name: 'Log 45 min to 704233' });
     expect(log).toBeEnabled();
     await user.click(log);
@@ -135,15 +138,57 @@ describe('AgendaDesk: Log time (M5)', () => {
   it('the suggestions are Drip task memory (logAPI), a click fills the field and enables Log', async () => {
     const { user } = await openLog();
     await user.keyboard('j');
-    const field = await screen.findByLabelText('Easy8 task number');
+    const field = await screen.findByLabelText('Easy8 task');
     await user.click(field);
     const opts = await screen.findAllByRole('option', { name: /Training 2026|Data import/ });
     expect(opts.map(o => o.textContent)).toEqual(['704233Training 2026 · Client Beta', '704212Data import · Client Gamma']);
     expect(window.logAPI!.getRankedRecentTasks).toHaveBeenCalled();
     fireEvent.mouseDown(opts[1]);
-    expect(field).toHaveValue('704212');
+    expect(field).toHaveValue('704212 Data import');
     await user.click(screen.getByRole('button', { name: '45 min' }));
     expect(screen.getByRole('button', { name: 'Log 45 min to 704212' })).toBeEnabled();
+  });
+
+  it('typing the name of a task finds it (searchTasks); picking it fills the number and enables Log', async () => {
+    window.logAPI = { ...window.logAPI!, searchTasks: vi.fn(async (q: string) => (/train/i.test(q) ? [TASKS[0]] : [])) } as unknown as Window['logAPI'];
+    const { user, srv } = await openLog();
+    await user.keyboard('j');
+    const field = await screen.findByLabelText('Easy8 task');
+    await user.type(field, 'training');
+    const opt = await screen.findByRole('option', { name: /Training 2026/ });
+    expect(window.logAPI!.searchTasks).toHaveBeenCalledWith('training', expect.any(Number));
+    fireEvent.mouseDown(opt);
+    await user.click(screen.getByRole('button', { name: '30 min' }));
+    await user.click(screen.getByRole('button', { name: 'Log 30 min to 704233' }));
+    await settle();
+    expect(srv.of('/api/time')).toEqual([{ id: 9021, minutes: 30, task: '704233' }]);
+  });
+
+  it("the task fills itself from the project folder's Connections block and can be changed", async () => {
+    const { user, srv } = await openLog({ connectionTask: '704999' });
+    await user.keyboard('j');
+    const field = await screen.findByLabelText('Easy8 task');
+    expect(field).toHaveValue('704999');
+    expect(screen.getByText(/from the project folder's Connections/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '45 min' }));
+    expect(screen.getByRole('button', { name: 'Log 45 min to 704999' })).toBeEnabled();
+    await user.clear(field);
+    expect(field).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Log 45 min' })).toBeDisabled();
+    await user.type(field, '704233');
+    await user.click(screen.getByRole('button', { name: 'Log 45 min to 704233' }));
+    await settle();
+    expect(srv.of('/api/time')).toEqual([{ id: 9021, minutes: 45, task: '704233' }]);
+  });
+
+  it('Log with the folder task sends it without any typing', async () => {
+    const { user, srv } = await openLog({ connectionTask: '704999' });
+    await user.keyboard('j');
+    await screen.findByLabelText('Easy8 task');
+    await user.click(screen.getByRole('button', { name: '1 h' }));
+    await user.click(screen.getByRole('button', { name: 'Log 60 min to 704999' }));
+    await settle();
+    expect(srv.of('/api/time')).toEqual([{ id: 9021, minutes: 60, task: '704999' }]);
   });
 
   it('0 is No time but needs a second press: the first shows the hint and sends nothing, the second within 2 s sends one /api/act notime; the button stays one click', async () => {

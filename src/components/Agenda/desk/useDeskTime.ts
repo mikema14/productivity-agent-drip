@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { agendaPost, logClick, type AgendaCard } from './agendaApi';
-import { EMPTY_TIME, canLog, minutesOf, needsTask, type TimeDraft } from './deskTime';
+import { EMPTY_TIME, canLog, minutesOf, needsTask, taskOf, type TimeDraft } from './deskTime';
 import { titleOf } from './deskLogic';
 
 interface Deps {
@@ -14,7 +14,7 @@ type TimeReply = { ok?: boolean; error?: string; message?: string };
 /**
  * Time of the Log time view: what is chosen or typed per card (kept per card id, so a refresh or a card switch loses nothing)
  * and the one write, `/api/time`. Time goes to Drip's Review only; nothing here calls Easy8. Log sends one `/api/click` ("Log")
- * and one `/api/time {id, minutes[, task]}`, and nothing at all unless the length and (for a card without a task) the task number are valid.
+ * and one `/api/time {id, minutes[, task]}`, and nothing at all unless the length and (for a card without a task) the task is valid: typed, picked by name or number, or filled in from the project folder's Connections block.
  */
 export function useDeskTime({ once, say, reload }: Deps) {
   const [drafts, setDrafts] = useState<Record<number, TimeDraft>>({});
@@ -27,7 +27,7 @@ export function useDeskTime({ once, say, reload }: Deps) {
     if (minutes === null || !canLog(card, d)) return Promise.resolve();
     return once(`time${card.id}`, card.id, async () => {
       await logClick(card.id, 'Log');
-      const body: Record<string, unknown> = needsTask(card) ? { id: card.id, minutes, task: d.task } : { id: card.id, minutes };
+      const body: Record<string, unknown> = needsTask(card) ? { id: card.id, minutes, task: taskOf(card, d) } : { id: card.id, minutes };
       const r = await agendaPost<TimeReply>('/api/time', body);
       const err = !r.ok ? r.error : r.data && r.data.ok === false ? r.data.message || r.data.error || 'The time was not logged.' : null;
       if (err) { say(err, { error: true }); return; }

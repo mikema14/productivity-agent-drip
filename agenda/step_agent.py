@@ -64,11 +64,14 @@ STEPS = {
 SEEN = "nothing, seen"
 
 
-def card_message(facts: dict, examples: list | None = None, project: dict | None = None) -> str:
+def card_message(facts: dict, examples: list | None = None, project: dict | None = None, images: int = 0) -> str:
     """The card as the test sent it: '## The card' + JSON with the fields of the test's point 5.2. R58: up to 5 of
     Marek's choices on similar cards where he did not take the suggestion; R59: what the card's project folder
     already holds (none without a folder)."""
     out = "## The card\n" + json.dumps(facts, ensure_ascii=False, indent=1)
+    if images:  # Marek 30 Nov: he picked his own step because only he could see which project the screenshot shows
+        out += (f"\n\n## Images that came with the card\nThe {images} image(s) follow this text in the same message. "
+                "Use what they show (which project, which screen, which error) to choose the step and write the prompt.")
     if project:
         out += "\n\n## The project folder of this card (use what exists; base the step and the prompt on it)\n"
         if project.get("ssot"):
@@ -152,20 +155,60 @@ def prompt_version(lessons: dict | None = None) -> str:
     return hashlib.sha256(active_prompt(lessons).encode()).hexdigest()[:16]
 
 
+IMAGE_MIME = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
+
+
+def image_blocks(images: list[str] | None) -> list[dict]:
+    """The card's image files as message content blocks (base64), at most 5 of up to 5 MB; unreadable ones are left out."""
+    import base64
+    out = []
+    for path in (images or [])[:5]:
+        try:
+            raw = Path(path).read_bytes()
+        except OSError:
+            continue
+        mime = IMAGE_MIME.get(Path(path).suffix.lower().lstrip("."))
+        if mime and 0 < len(raw) <= 5_000_000:
+            out.append({"type": "image", "source": {"type": "base64", "media_type": mime,
+                                                    "data": base64.b64encode(raw).decode()}})
+    return out
+
+
+def stdin_message(facts: dict, examples: list | None, project: dict | None, blocks: list[dict]) -> str:
+    """With images the call is a stream-json message (text + image blocks) on stdin; checked live 30 Nov: a 64 px red square
+    came back as "Red."."""
+    content = [{"type": "text", "text": card_message(facts, examples, project, len(blocks))}] + blocks
+    return json.dumps({"type": "user", "message": {"role": "user", "content": content}}, ensure_ascii=False) + "\n"
+
+
 def command_line(claude: str, facts: dict, examples: list | None = None, project: dict | None = None,
-                 lessons: dict | None = None) -> list[str]:
+                 lessons: dict | None = None, images: bool = False) -> list[str]:
     """No tools, no MCP, no skills, no settings or CLAUDE.md of Marek's: the prompt and the card only (R53).
-    Runs on his Claude subscription like the collector (R52)."""
-    return [claude, "-p", card_message(facts, examples, project), "--model", MODEL, "--system-prompt",
-            active_prompt(lessons), "--tools", "", "--strict-mcp-config", "--disable-slash-commands",
-            "--setting-sources", "", "--output-format", "json", "--no-session-persistence"]
+    Runs on his Claude subscription like the collector (R52). `images`: the card goes in on stdin (see stdin_message)."""
+    common = ["--model", MODEL, "--system-prompt", active_prompt(lessons), "--tools", "", "--strict-mcp-config",
+              "--disable-slash-commands", "--setting-sources", "", "--no-session-persistence"]
+    if images:
+        return [claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", *common]
+    return [claude, "-p", card_message(facts, examples, project), *common, "--output-format", "json"]
+
+
+def result_of(stdout: str) -> str:
+    """stream-json output -> the one {"type": "result"} line, so parse() reads both shapes alike."""
+    for ln in reversed((stdout or "").strip().splitlines()):
+        try:
+            j = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(j, dict) and j.get("type") == "result":
+            return ln
+    return stdout
 
 
 def parse(stdout: str, source: str) -> dict:
     """The agent's answer -> {ok, first_step, backup_step, chain, prompt, reason} or {ok: False, error}.
     Nonsense (no JSON, a step not on the list, no prompt for real work) is an error -> rules v2."""
     try:
-        outer = json.loads(stdout or "")
+        outer = json.loads(result_of(stdout) or "")
         text = outer.get("result") if isinstance(outer, dict) else None
         if not isinstance(text, str) or outer.get("is_error"):
             return {"ok": False, "error": "agent error: " + str((outer or {}).get("result") or "no result")[:200]}

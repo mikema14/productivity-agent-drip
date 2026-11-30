@@ -19,7 +19,7 @@ const TOAST_ERR_MS = 6000;
 
 export type DraftMode = 'edit' | 'reply';
 
-export interface LaunchState { card: AgendaCard; preview: LaunchPreview; /** Opened from a Backlog item: the mode chosen in the panel starts at Plan. */ mode?: 'plan' | 'auto' }
+export interface LaunchState { card: AgendaCard; preview: LaunchPreview; /** Opened from a Backlog item: the panel starts in Auto like every other launch (Plan stays one click away). */ mode?: 'plan' | 'auto' }
 
 type Result = { ok: true; data: unknown } | { ok: false; error: string };
 
@@ -144,7 +144,7 @@ export function useDeskActions(onUndone: (id: number) => void) {
     else setLaunch({ card, preview: r.data });
   }), [once, say]);
 
-  /** Session on a Backlog item: its card is made (or found) by the server, then the same launch panel opens, with the mode at Plan. */
+  /** Session on a Backlog item: its card is made (or found) by the server, then the same launch panel opens (Auto, like every launch). */
   const sessionFromItem = useCallback((itemId: string) => once(`plan${itemId}`, null, async () => {
     await logClick(null, 'Session');
     const r = await agendaPost<Reply>('/api/plan-session', { plan_item: itemId });
@@ -154,7 +154,7 @@ export function useDeskActions(onUndone: (id: number) => void) {
     const p = await agendaPost<LaunchPreview>('/api/preview', { id: card.id, alt: false });
     const perr = problem(p, 'The preview did not load.');
     if (perr || !p.ok) say(perr || 'The preview did not load.', { error: true });
-    else setLaunch({ card, preview: p.data, mode: 'plan' });
+    else setLaunch({ card, preview: p.data, mode: 'auto' });
   }), [once, say]);
 
   /** Run in the panel: exactly one `/api/start` with the edited text; nothing without a folder or text. */
