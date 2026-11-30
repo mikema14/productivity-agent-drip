@@ -537,10 +537,14 @@ def client_by_name(fmap: dict, hay: str) -> str | None:
 
 
 def folders_by_name(fmap: dict, hay: str) -> list[str]:
-    """Every project folder under Work/ whose name appears as whole words (3+ letters) in the text."""
+    """Every project root under Work/ whose name appears as whole words (3+ letters) in the text. Folders nested inside
+    another project (Workflow catalogue/Workflows/Level 2) and names with a digit are too loose to guess from a title."""
     words = _words(hay)
     out = []
-    for f in fmap.get("folders") or []:
+    every = fmap.get("folders") or []
+    for f in every:
+        if any(f.startswith(o + "/") for o in every) or re.search(r"\d", Path(f).name):
+            continue
         key = _words(Path(f).name).strip()
         if len(key.replace(" ", "")) >= 3 and f" {key} " in words:
             out.append(f)
