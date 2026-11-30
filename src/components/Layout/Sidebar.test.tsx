@@ -111,6 +111,26 @@ describe('Sidebar Agenda numbers', () => {
     expect(placeOf(nav, 'Running')).toHaveTextContent('1');
   });
 
+  it('has no Waiting on you item; Today carries the number of cards waiting on you and is the first place', async () => {
+    serve(3);
+    const { nav, buttons } = renderSidebar('timer');
+    expect(within(nav).queryByRole('button', { name: /Waiting on you/ })).toBeNull();
+    expect(names(buttons)[0]).toBe('Today');
+    await waitFor(() => expect(placeOf(nav, 'Today')).toHaveTextContent('3 waiting'));
+  });
+
+  it('shows a quiet Drip backlog link with the open notes next to Feedback; it opens the notes through the Feedback command', async () => {
+    window.agendaAPI = {
+      ...window.agendaAPI!,
+      request: vi.fn(async () => ({ status: 200, data: { cards: [], info: [], to_log: [], logged: [], counts: { waiting: 0, cards: 0, info: 0, to_log: 0 }, sources: {}, notes_open: 4 } })) as never,
+    };
+    const user = userEvent.setup();
+    const { nav } = renderSidebar('timer');
+    const link = await within(nav).findByRole('button', { name: 'Drip backlog 4' });
+    await user.click(link);
+    expect(useAgendaStore.getState().command?.kind).toBe('feedback');
+  });
+
   it('shows 0 at zero (the view rows always carry their number)', async () => {
     serve(0);
     const { nav } = renderSidebar('timer');

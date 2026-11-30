@@ -35,7 +35,7 @@ PORT = int(os.environ.get("DRIP_AGENDA_FIXTURE_PORT", "8799"))
 REAL_PORT = 8766
 DATA_FILE = Path(os.environ.get("DRIP_FIXTURE_DATA", HERE / "fixtures" / "fixture_agenda.json"))
 POSTS_LOG = Path(os.environ.get("DRIP_FIXTURE_POSTS_LOG", HERE / "posts.log"))
-ACT_ACTIONS = ("dismiss", "snooze", "retry", "notime", "done", "promote", "seen", "restore", "later", "unlater")
+ACT_ACTIONS = ("dismiss", "snooze", "retry", "notime", "done", "promote", "seen", "notmine", "restore", "later", "unlater")
 PLAN_COLUMNS = ("today", "this_week", "backlog")
 log_lock = threading.Lock()
 # Stateful answers (M3): act/start change what /api/now returns until the server restarts, so Undo can be tried.
@@ -203,6 +203,14 @@ LESSON_CARD = {
 }
 
 
+ASKS_CARD = {  # screens (DRIP_FIXTURE_PROJECT=1): the step agent is not sure of the project, so the card asks "Which project?"
+    "id": 9040, "source": "teams", "title": "Teams: Elen Dess", "who": "Elen Dess", "snippet": "Ahoj, toho je moc exekucí, jde to nějak očistit? Díky...",
+    "url": None, "folder": None, "folder_label": None, "client": False, "urgency": 1, "trigger": "question or request in 1:1",
+    "suggested_step": None, "alt_step": None, "state": "new", "session_id": None, "task_id": None, "reason": None, "draft": None,
+    "created_ago_min": 240, "mail_id": None, "out_link": None, "step_source": "needs_folder", "facts": None, "last_time": None,
+}
+
+
 def now_payload():
     data, now = load(), utcnow()
     cards = []
@@ -222,6 +230,10 @@ def now_payload():
         if st:
             c["state"] = st
         cards.append(c)
+    if os.environ.get("DRIP_FIXTURE_PROJECT") == "1":
+        c = fresh_card(ASKS_CARD, now)
+        if OVERRIDES.get(c["id"]) not in ("dismissed", "snoozed"):
+            cards.append(c)
     if os.environ.get("DRIP_FIXTURE_LESSON") == "1":  # screens: the daily "Lessons for the agent" card (made up)
         c = fresh_card(LESSON_CARD, now)
         if OVERRIDES.get(c["id"]) not in ("dismissed", "snoozed"):
@@ -250,6 +262,8 @@ def now_payload():
             "counts": {"waiting": sum(c["state"] in ("new", "waiting") for c in cards), "cards": len(cards),
                        "info": len(info), "to_log": len(to_log)},
             "sources": {s: {"fetched_at": stamp} for s in ("easy8", "teams", "mail")},
+            "noise_suggestions": ([{"key": "sender:easy8:fixture sender", "label": "Stop making cards from fixture sender?", "count": 3}] if os.environ.get("DRIP_FIXTURE_PROJECT") == "1" else []),
+            "notes_open": 3,
             "cursor": None, "scores": data["scores"], "shadow": {**SHADOW_COUNTS, "on": _STATE != "off", "paused": _STATE == "paused", "hold": _STATE == "hold"},
             "server": {"collecting": False, "last_collect": stamp, "last_errors": ["Mail: Outlook did not answer"] if SHOW_ERRORS else [], "last_counts": None,
                        "next_collect": iso(now + timedelta(minutes=12)), "notice": "Made-up notice from the server" if SHOW_ERRORS else "",
@@ -390,6 +404,13 @@ class Handler(BaseHTTPRequestHandler):
             if choice != "shown":
                 SHADOW_DONE[item] = choice
             return self._json({"ok": True, "item": item, "choice": choice, "logged": True, "fixture": True})
+        if path == "/api/folders":  # "Which project?": made-up folders, the name match first
+            return self._json({"ok": True, "id": body.get("id"), "suggested": [{"path": "/fixture/Work/Consulting/Clients/Acme Corp", "label": "Consulting/Clients/Acme Corp"}],
+                               "folders": [{"path": "/fixture/Work/Consulting/Clients/Acme Corp", "label": "Consulting/Clients/Acme Corp"},
+                                           {"path": "/fixture/Work/Consulting/Internal/Hubspot sync", "label": "Consulting/Internal/Hubspot sync"},
+                                           {"path": "/fixture/Work/Consulting/Internal/Team AI", "label": "Consulting/Internal/Team AI"}]})
+        if path in ("/api/pick-folder", "/api/noise-rule"):  # logged by the POST log; nothing changes in the made-up data
+            return self._json({"ok": True})
         if path == "/api/folder":  # a typed or chosen folder: the fixture accepts a path inside its made-up Work/ and nothing else
             raw = str(body.get("path") or "").strip()
             known = [f for f in load()["folders"] if f == raw or f.endswith("/" + raw.strip("/"))]

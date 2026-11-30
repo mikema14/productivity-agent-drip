@@ -249,7 +249,8 @@ describe('AgendaDesk: the draft (M4)', () => {
   it('a running card shows the live time; a posting card shows its state without buttons', async () => {
     await open();
     await select(9005);
-    expect(screen.getByTestId('elapsed').textContent).toMatch(/^running \d+ (s|min)/);
+    expect(screen.getByTestId('elapsed').textContent).toMatch(/^\d+ (s|min)/);
+    expect(within(screen.getByRole('region', { name: 'Detail' })).getByText(/^Running/)).toBeInTheDocument();
     await select(9013);
     expect(within(screen.getByRole('region', { name: 'Detail' })).getAllByText(/Posting to Easy8/).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: /^Approve/ })).toBeNull();

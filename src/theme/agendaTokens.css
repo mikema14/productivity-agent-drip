@@ -318,3 +318,5 @@ nav[aria-label='Primary'] :focus-visible { outline: 2px solid var(--b-acc); outl
 .ad-moremenu .ad-btn { justify-content: space-between; text-align: left; }
 .ad-which { margin-top: 14px; display: grid; gap: 6px; } .ad-whichh { margin: 0; font-size: 15px; font-weight: 600; color: var(--b-fg); }
 .ad-which .ad-palfind { margin-bottom: 0; }
+.ad-list > .ad-noise, .ad-list > .ad-notes { flex: none; } .ad-noise { display: grid; gap: 6px; margin: 8px 12px 0; }
+.ad-duration { display: inline-flex; align-items: center; gap: 8px; } .ad-duration .ad-min { width: 132px; } .ad-duration .ad-sub { margin: 0; }

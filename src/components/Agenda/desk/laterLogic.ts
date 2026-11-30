@@ -1,5 +1,6 @@
 import type { AgendaCard, AgendaNow } from './agendaApi';
 import { allCards, keyOf, type CardRow, type PlanRow, type TodayRow } from './todayLogic';
+import { isWaiting } from './deskLogic';
 import type { ListItem, ListItemColumn, TaskList } from '../../../types';
 
 /**
@@ -50,7 +51,8 @@ export function planRow(item: ListItem, lists: TaskList[], cards: AgendaCard[]):
 export function buildLater({ now, items, lists }: LaterInput): LaterGroup[] {
   const cards = allCards(now);
   const open = openItems(items, lists);
-  const column = (col: ListItemColumn): TodayRow[] => open.filter(i => i.column === col).map(i => planRow(i, lists, cards));
+  // a card that waits on you is a row of Today; its plan item is not listed here again (batch 1: no card in both Today and Later)
+  const column = (col: ListItemColumn): TodayRow[] => open.filter(i => i.column === col).map(i => planRow(i, lists, cards)).filter(r => !(r.card && r.card.state !== 'snoozed' && isWaiting(r.card)));
   const sleeping = sleepingCards(now)
     .filter(c => !c.plan)
     .sort((a, b) => (wakeDate(a) ?? '').localeCompare(wakeDate(b) ?? '') || a.id - b.id)

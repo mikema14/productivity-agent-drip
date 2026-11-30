@@ -264,6 +264,9 @@ export default function Sidebar({ view, onNavigate }: SidebarProps) {
           {rules?.ok && rules.rules?.length ? (
             <button type="button" className="ad-linkbtn" style={noDragRegion} onClick={() => toAgenda('rules')} title="How the suggested step is chosen when the agent does not answer">Step rules · {rules.rules.length}</button>
           ) : null}
+          {now?.notes_open ? (
+            <button type="button" className="ad-linkbtn" style={noDragRegion} onClick={() => toAgenda('feedback')} title="Your notes about Drip and where they stand (new, in a batch, built, installed)">Drip backlog {now.notes_open}</button>
+          ) : null}
           {problems && <div className="ad-foot-line">{problems}</div>}
           {error && <div className="ad-foot-line" role="alert" style={{ color: 'var(--b-red)' }}>{error}</div>}
           {refreshError && <div className="ad-foot-line" role="alert" style={{ color: 'var(--b-red)' }}>{refreshError}</div>}
@@ -272,9 +275,7 @@ export default function Sidebar({ view, onNavigate }: SidebarProps) {
           <button type="button" className="ad-btn" style={noDragRegion} data-key={view === 'agenda' && focused ? '⌘R' : undefined} disabled={refreshing || !!srv?.collecting} onClick={() => void refresh()} title="Read Easy8, Teams and mail again">{refreshing || srv?.collecting ? 'Loading…' : 'Refresh'}</button>
           <button type="button" className="ad-btn ghost" style={noDragRegion} onClick={() => toAgenda('feedback')} title="Feedback on Drip v2">Feedback</button>
         </div>
-        {now?.notes_open ? (
-          <button type="button" className="ad-linkbtn" style={noDragRegion} onClick={() => toAgenda('feedback')} title="Your notes about Drip and where they stand (new, in a batch, built, installed)">Drip backlog {now.notes_open}</button>
-        ) : null}
+
         <button type="button" className="ad-btn ghost" style={noDragRegion} onClick={() => { useAgendaStore.getState().sendCommand('classic'); go('agenda'); }} title="Back to the classic Agenda page">Classic</button>
         {navItem(SETTINGS_ITEM)}
       </nav>

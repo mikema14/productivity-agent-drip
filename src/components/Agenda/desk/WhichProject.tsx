@@ -71,7 +71,7 @@ export default function WhichProject({ card, busy, onPick }: { card: AgendaCard;
               key={f.path}
               id={`which-opt-${card.id}-${i}`}
               role="option"
-              aria-selected={i === hi}
+              aria-selected={false}
               className={i === hi ? 'hi' : undefined}
               onMouseDown={e => e.preventDefault()}
               onClick={() => pick(f)}

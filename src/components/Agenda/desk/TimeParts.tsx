@@ -6,7 +6,8 @@ import type { AgendaCard } from './agendaApi';
 import type { DetailActions } from './CardDetail';
 import { LABEL } from './deskActions';
 import { finishReport } from './deskLogic';
-import { LENGTH_LABEL, canLog, finishLabel, logLabel, needsTask, taskOf } from './deskTime';
+import { LENGTH_LABEL, canLog, finishLabel, logLabel, minutesOf, needsTask, taskOf } from './deskTime';
+import { parseDuration } from '../../DailyLog/reviewLogic';
 
 /** Time of a card in Log time (B25 to B27): length (nothing preselected), custom minutes, the Easy8 task for a card without one, Log, No time. */
 
@@ -82,6 +83,36 @@ function TaskField({ shown, edited, onType, onPick, disabled }: {
   );
 }
 
+/** The finish screen's duration: "2h", "45m", "1h30" or minutes; a good value is the length Finish and log sends. */
+function DurationField({ cardId, disabled, onSet, onEnter }: { cardId: number; disabled: boolean; onSet: (id: number, minutes: number | null) => void; onEnter: () => void }) {
+  const [text, setText] = useState('');
+  const m = parseDuration(text);
+  const bad = text.trim() !== '' && (m === null || m > 600);
+  return (
+    <label className="ad-duration">
+      <span className="ad-lbl">Duration</span>
+      <input
+        className="ad-min"
+        data-time-custom=""
+        type="text"
+        autoComplete="off"
+        maxLength={8}
+        placeholder="2h, 45m, 1h30"
+        aria-label="Duration"
+        aria-invalid={bad || undefined}
+        disabled={disabled}
+        value={text}
+        onChange={e => { setText(e.target.value); const v = parseDuration(e.target.value); onSet(cardId, v !== null && v <= 600 ? v : null); }}
+        onKeyDown={e => {
+          if (e.key === 'Escape') { e.stopPropagation(); (e.target as HTMLElement).blur(); }
+          else if (e.key === 'Enter') { e.preventDefault(); onEnter(); }
+        }}
+      />
+      {bad ? <span className="ad-sub" role="status">Write it like 2h, 45m or 1h30 (up to 10 h).</span> : null}
+    </label>
+  );
+}
+
 export function DetailLogTime({ card, actions }: { card: AgendaCard; actions: DetailActions }) {
   const d = actions.timeOf(card.id);
   const off = actions.busy;
@@ -89,7 +120,7 @@ export function DetailLogTime({ card, actions }: { card: AgendaCard; actions: De
   const task = needsTask(card);
   const chosen = taskOf(card, d);
   const fromFolder = d.query === null && !!chosen;
-  const hint = d.len === null ? 'Choose how long it took.' : !ok && task && !chosen ? 'Type an Easy8 task number or name to log it.' : !ok ? 'Enter the minutes, 1 to 600.' : null;
+  const hint = d.len === null ? (card.state === 'approved' ? 'Write how long it took, like 2h or 45m.' : 'Choose how long it took.') : !ok && task && !chosen ? 'Type an Easy8 task number or name to log it.' : !ok ? 'Enter the minutes, 1 to 600.' : null;
   const choose = (len: 30 | 45 | 60) => actions.setTime(card.id, { len });
   const finishing = card.state === 'approved';  // after Approve the screen offers Finish: it logs and, with a session, tells it "/finish, log 45m"
   const report = card.state === 'approved' ? finishReport(card) : [];
@@ -99,7 +130,7 @@ export function DetailLogTime({ card, actions }: { card: AgendaCard; actions: De
         <div className="ad-report" data-testid="finish-report">
           {report.map((l, i) => (
             <p key={i}>{i === 0 && card.out_link
-              ? <>{l} <a href={card.out_link} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--b-acc-tx)' }}>{card.source === 'mail' ? 'Open the draft' : 'Open the comment'}</a></>
+              ? <>{l} · <a href={card.out_link} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--b-acc-tx)' }}>{card.source === 'mail' ? 'open the draft' : 'see comment'}</a></>
               : l}</p>
           ))}
         </div>
@@ -108,6 +139,9 @@ export function DetailLogTime({ card, actions }: { card: AgendaCard; actions: De
         How much time did it take? It goes to Review in Drip, nothing to Easy8.
       </div>
       <div className="ad-time" role="group" aria-label="Time">
+        {finishing ? (
+          <DurationField cardId={card.id} disabled={off} onSet={(id, minutes) => actions.setTime(id, minutes === null ? { len: null, custom: '' } : { len: 'custom', custom: String(minutes) })} onEnter={() => { if (ok) actions.onLog(card); }} />
+        ) : (
         <div className="ad-seg" role="group" aria-label="Length">
           {([30, 45, 60] as const).map((m, i) => (
             <button key={m} type="button" className="ad-btn" data-key={String(i + 1)} aria-pressed={d.len === m} disabled={off} onClick={() => choose(m)}>{LENGTH_LABEL[m]}</button>
@@ -139,6 +173,7 @@ export function DetailLogTime({ card, actions }: { card: AgendaCard; actions: De
             }}
           />
         </div>
+        )}
         {task ? (
           <div className="ad-taskrow">
             <span className="ad-lbl">{fromFolder ? 'Easy8 task · from this project folder' : 'Easy8 task · this card has none'}</span>
@@ -153,7 +188,7 @@ export function DetailLogTime({ card, actions }: { card: AgendaCard; actions: De
         ) : null}
       </div>
       <div className="ad-acts">
-        <button type="button" className="ad-btn pri lg" data-key="↵" disabled={!ok || off} onClick={() => actions.onLog(card)}>{finishing ? finishLabel(card, d) : logLabel(card, d)}</button>
+        <button type="button" className="ad-btn pri lg" data-key="↵" disabled={!ok || off} title={finishing && minutesOf(d) !== null ? finishLabel(card, d) : undefined} onClick={() => actions.onLog(card)}>{finishing ? 'Finish and log' : logLabel(card, d)}</button>
         <button type="button" className="ad-btn ghost" data-key="0" disabled={off} onClick={() => actions.onAct(card, 'notime')}>{LABEL.noTime}</button>
         <span className="sp" />
         {card.session_id ? <button type="button" className="ad-btn ghost" onClick={() => actions.onChat(card)}>{LABEL.openChat}</button> : null}

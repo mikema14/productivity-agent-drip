@@ -200,7 +200,7 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
     review: view === 'log' ? () => openReview(logCard?.id ?? (item?.kind === 'logged' ? item.id : null))
       : todayRow?.kind === 'meeting' ? () => openReview(null) : undefined,
     card: {
-      length: logCard ? n => {
+      length: logCard && logCard.state !== 'approved' ? n => {
         if (!detailVisible()) return;
         actions.setTime(logCard.id, { len: KEY_LENGTH[n] });
         if (n === 4) setTimeout(() => rootRef.current?.querySelector<HTMLInputElement>('[data-time-custom]')?.focus(), 0);

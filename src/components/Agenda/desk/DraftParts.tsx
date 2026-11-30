@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { AgendaCard } from './agendaApi';
 import { ACT, LABEL } from './deskActions';
-import { canApprove, elapsedText, hasOpenDraft, sessionText } from './deskLogic';
+import { canApprove, elapsedText, hasOpenDraft } from './deskLogic';
 import type { DetailActions } from './CardDetail';
 import Markdown from './markdown';
 
@@ -39,18 +39,18 @@ export function DetailRunning({ card, actions }: { card: AgendaCard; actions: De
   const approving = card.state === 'approving';
   const base = approving
     ? (card.source === 'mail' ? 'Creating a draft in Outlook…' : 'Posting to Easy8…')
-    : sessionText(card.session);
+    : card.session?.quiet ? `Running · ${card.session.label ?? 'waiting in chat'}` : 'Running';
   const time = elapsedText(card.state_since, tick);
   const key = `reply-${card.id}`;
   const value = actions.textOf(key) ?? '';
   const quiet = !!card.session?.quiet;
   return (
     <>
-      <div className="ad-note or" style={wide}>{base}{time ? <> · <span className="ad-id" data-testid="elapsed">{approving ? 'for' : 'running'} {time}</span></> : null}</div>
+      <div className="ad-note or" style={wide}>{base}{time ? <> · <span className="ad-id" data-testid="elapsed">{time}</span></> : null}</div>
       {approving ? null : <SessionSummary card={card} />}
       {approving || !card.session ? null : (
-        <Field id={key} value={value} placeholder={quiet ? 'Answer the session… (Enter sends)' : 'The session is working; you can answer when it hands over'} label="Your answer to the session"
-          button={LABEL.answer} primary busy={actions.busy || !quiet} locked={!quiet} max={500}
+        <Field id={key} value={value} placeholder={quiet ? 'Reply to the session ↵' : 'The session is working; you can reply when it hands over'} label="Reply to the session"
+          button="Reply" primary busy={actions.busy || !quiet} locked={!quiet} max={500}
           onChange={v => actions.setText(key, v)} onSend={() => { if (value.trim() && quiet) actions.onReply(card, value, true); }} onEscape={() => undefined} />
       )}
       {approving ? null : (

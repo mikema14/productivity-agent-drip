@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildToday, capacityOf, capacityText, ensureToday, flatRows, hoursText, stepToday, todayCount, openTodayItems } from './todayLogic';
 import { buildGroups, flatItems } from './deskLogic';
+import { buildLater, laterRows } from './laterLogic';
 import { card, fixtureNow, nowOf } from './testData';
 import { DAY_TARGET_MINUTES } from '../../Timer/TimerDayTimeline';
 import type { CalendarProposal, ListItem, TaskList } from '../../../types';
@@ -133,5 +134,28 @@ describe('todayLogic', () => {
     const c = capacityOf([meeting('a', 'Holiday', 0, 0, { duration_minutes: 1440 }), meeting('b', 'Sync', 9, 0, { duration_minutes: 60 })], 0);
     expect(c.meetingMinutes).toBe(60);
     expect(c.freeMinutes).toBe(DAY_TARGET_MINUTES - 60);
+  });
+
+  it('no card and no plan item is in both Today and Later (batch 1, check 9)', () => {
+    const plan = (id: string, column: 'today' | 'this_week' | 'backlog') => ({ item_id: id, column, title: 'x', task_id: null });
+    const now = nowOf([
+      card(1, { client: true }),                                                 // waits on you, plain
+      card(2, { plan: plan('i2', 'this_week') }),                                // waits on you AND has a plan item in This week
+      card(3, { state: 'snoozed', snooze_until: '', plan: plan('i3', 'today') }),   // put off into Today
+      card(4, { state: 'snoozed', snooze_until: '', plan: plan('i4', 'backlog') }), // put off into Backlog
+      card(5, { state: 'snoozed', snooze_until: '2026-12-02' }),                 // asleep until a day
+    ]);
+    const items = [item('i2', 'Two', 'this_week', 0), item('i3', 'Three', 'today', 0), item('i4', 'Four', 'backlog', 0), item('i5', 'Five', 'today', 1), item('i6', 'Six', 'this_week', 1)];
+    const todayRows = flatRows(buildToday({ now, lists: LISTS, today: TODAY, proposals: [], items }));
+    const laterRowsAll = laterRows(buildLater({ now, items, lists: LISTS }));
+    const ids = (rows: Array<{ kind: string; key: string }>) => rows.map(r => r.key);
+    expect(ids(todayRows).filter(k => ids(laterRowsAll).includes(k))).toEqual([]);
+    // and by card id, also through the plan item a card stands for
+    const cardOf = (r: { kind: string; card?: { id: number } | null }) => (r.kind === 'card' || r.kind === 'plan') ? r.card?.id ?? null : null;
+    const todayCards = todayRows.map(cardOf).filter((x): x is number => x !== null);
+    const laterCards = laterRowsAll.map(cardOf).filter((x): x is number => x !== null);
+    expect(todayCards.filter(x => laterCards.includes(x))).toEqual([]);
+    expect(todayCards.sort()).toEqual([1, 2, 3]);
+    expect(laterCards.sort()).toEqual([4, 5]);
   });
 });

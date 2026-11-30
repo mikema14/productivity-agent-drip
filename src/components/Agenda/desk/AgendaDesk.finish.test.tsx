@@ -54,13 +54,13 @@ describe('Summary and reply on a running or waiting card', () => {
 
   it('a card with no answer yet shows no summary box', async () => {
     await openCard(card(701, { state: 'running', session_id: 'bg:s1', session: session(true, { summary: [] }), state_since: new Date().toISOString() }), 'running');
-    await screen.findByText(/Session waiting in chat/);
+    await screen.findAllByText(/^Running/);
     expect(screen.queryByTestId('session-summary')).toBeNull();
   });
 
   it('a reply typed on a running card goes to /api/start as a reply with only Marek\'s words in `instruction`', async () => {
     const { user, srv } = await openCard(card(701, { state: 'running', session_id: 'bg:s1', session: session(true), state_since: new Date().toISOString() }), 'running');
-    const field = await screen.findByLabelText('Your answer to the session');
+    const field = await screen.findByLabelText('Reply to the session');
     await user.type(field, 'Use the Delcap sample{Enter}');
     await settle();
     const starts = srv.of('/api/start');
@@ -71,7 +71,7 @@ describe('Summary and reply on a running or waiting card', () => {
 
   it('the reply field takes at most 500 characters, so the session always gets a short message', async () => {
     const { user } = await openCard(card(701, { state: 'running', session_id: 'bg:s1', session: session(true), state_since: new Date().toISOString() }), 'running');
-    const field = await screen.findByLabelText('Your answer to the session');
+    const field = await screen.findByLabelText('Reply to the session');
     await user.click(field);
     await user.paste('x'.repeat(700));
     expect((field as HTMLInputElement).value).toHaveLength(500);
@@ -79,7 +79,7 @@ describe('Summary and reply on a running or waiting card', () => {
 
   it('a session that is still working cannot be answered: the field is locked and says why', async () => {
     const { user, srv } = await openCard(card(701, { state: 'running', session_id: 'bg:s1', session: session(false), state_since: new Date().toISOString() }), 'running');
-    const field = await screen.findByLabelText('Your answer to the session');
+    const field = await screen.findByLabelText('Reply to the session');
     expect(field).toBeDisabled();
     expect(field).toHaveAttribute('placeholder', expect.stringContaining('working'));
     await user.keyboard('{Enter}');
@@ -108,27 +108,50 @@ describe('Finish screen after Approve', () => {
     out_link: 'https://es.easy8.com/issues/697506#change-9911', posted: { assignee_name: 'Valeri', status_name: 'In progress' }, ...extra,
   });
 
-  it('shows a link to the posted comment, a report of at most 5 lines and a Finish button', async () => {
+  it('shows Posted to Easy8 with a link to the comment, a report of at most 5 lines, a duration field and Finish and log', async () => {
     await openCard(approved(), 'log', { to_log: [approved()] });
     const rep = await screen.findByTestId('finish-report');
     const lines = within(rep).getAllByText(/./, { selector: 'p' });
     expect(lines.length).toBeLessThanOrEqual(5);
-    expect(lines[0]).toHaveTextContent('Posted to Easy8 697506.');
-    expect(within(rep).getByRole('link', { name: 'Open the comment' })).toHaveAttribute('href', 'https://es.easy8.com/issues/697506#change-9911');
+    expect(lines[0]).toHaveTextContent('Posted to Easy8 697506 · see comment');
+    expect(within(rep).getByRole('link', { name: 'see comment' })).toHaveAttribute('href', 'https://es.easy8.com/issues/697506#change-9911');
     expect(lines.slice(1, 4).map(l => l.textContent)).toEqual(SUMMARY);
     expect(lines[4]).toHaveTextContent('Changed on the task: assignee → Valeri, status → In progress.');
-    expect(screen.getByRole('button', { name: 'Finish' })).toBeDisabled(); // no length chosen yet
+    expect(screen.getByLabelText('Duration')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Finish and log' })).toBeDisabled(); // no duration yet
   });
 
-  it('Finish with 2 h (custom 120) sends one /api/time {id, minutes: 120, task}: the server logs one row and tells the session', async () => {
+  it('Finish and log with "2h" sends one /api/time {id, minutes: 120, task}: the server logs one row and tells the session', async () => {
     const { user, srv } = await openCard(approved({ task_id: null, connection_task: '697506' }), 'log', { to_log: [approved({ task_id: null, connection_task: '697506' })] });
     await screen.findByTestId('finish-report');
-    await user.click(screen.getByRole('button', { name: 'Custom' }));
-    await user.type(screen.getByLabelText('Custom minutes'), '120');
-    const finish = screen.getByRole('button', { name: 'Finish · log 120 min to 697506' });
+    const field = screen.getByLabelText('Duration');
+    await user.type(field, 'soon');
+    expect(screen.getByRole('button', { name: 'Finish and log' })).toBeDisabled();
+    expect(screen.getByText(/Write it like 2h, 45m or 1h30/)).toBeInTheDocument();
+    await user.clear(field);
+    await user.type(field, '2h');
+    const finish = screen.getByRole('button', { name: 'Finish and log' });
+    expect(finish).toBeEnabled();
+    expect(finish).toHaveAttribute('title', 'Finish, log 120 min to 697506 and tell the session');
     await user.click(finish);
     await settle();
     expect(srv.of('/api/time')).toEqual([{ id: 710, minutes: 120, task: '697506' }]);
+  });
+
+  it('1h30, 45m, 90 and 2:15 are all understood; more than 10 hours is refused', async () => {
+    const { user } = await openCard(approved(), 'log', { to_log: [approved()] });
+    await screen.findByTestId('finish-report');
+    const field = screen.getByLabelText('Duration');
+    const finish = screen.getByRole('button', { name: 'Finish and log' });
+    for (const [text, minutes] of [['1h30', 90], ['45m', 45], ['90', 90], ['2:15', 135]] as const) {
+      await user.clear(field);
+      await user.type(field, text);
+      expect(finish, text).toBeEnabled();
+      expect(finish).toHaveAttribute('title', expect.stringContaining(`log ${minutes} min`));
+    }
+    await user.clear(field);
+    await user.type(field, '11h');
+    expect(finish).toBeDisabled();
   });
 
   it('the report is the same for a mail card, without a link to Easy8', () => {

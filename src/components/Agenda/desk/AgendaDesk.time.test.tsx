@@ -61,7 +61,7 @@ async function openLog(opts: Parameters<typeof fakeServer>[0] = {}, onReview?: (
   await screen.findByRole('group', { name: 'Client' });
   await settle();
   await user.click(screen.getByRole('button', { name: /^Log time/ }));
-  await screen.findByRole('group', { name: 'Length' });
+  await screen.findByRole('group', { name: 'Time' });
   srv.posts.length = 0; // the open:drip line of the screen itself is not part of what these tests count
   return { user, srv };
 }
@@ -69,9 +69,10 @@ const pressed = () => screen.getAllByRole('button').filter(b => b.getAttribute('
 
 describe('AgendaDesk: Log time (M5)', () => {
   it('opens with no length chosen; key 2 only chooses (nothing is sent); Enter then sends exactly one /api/time {id, minutes: 45}, even held or doubled', async () => {
-    const { user, srv } = await openLog();
+    const { user, srv } = await openLog({ connectionTask: '704999' });
+    await user.keyboard('j'); // the idea card Marek finished himself (an approved card has the duration field instead)
     expect(pressed()).toEqual([]);
-    expect(screen.getByRole('button', { name: 'Finish' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Log' })).toBeDisabled();
     await user.keyboard('{Enter}');
     await user.keyboard('2');
     await settle();
@@ -83,13 +84,14 @@ describe('AgendaDesk: Log time (M5)', () => {
     fireEvent.keyDown(window, { key: 'Enter' });
     fireEvent.keyDown(window, { key: 'Enter' });
     await settle();
-    expect(srv.of('/api/time')).toEqual([{ id: 9020, minutes: 45 }]);
-    expect(srv.clicks()).toEqual([{ id: 9020, what: 'Log' }]);
+    expect(srv.of('/api/time')).toEqual([{ id: 9021, minutes: 45, task: '704999' }]);
+    expect(srv.clicks()).toEqual([{ id: 9021, what: 'Log' }]);
     expect(await screen.findByRole('status')).toHaveTextContent(/Logged 45 min .* in Review\. Nothing went to Easy8\./);
   });
 
   it('the Logged row stays in the view after logging; keys 1 and 3 and the custom field give 30, 60 and a typed number; custom rejects letters and 0 and 601', async () => {
-    const { user, srv } = await openLog();
+    const { user, srv } = await openLog({ connectionTask: '704999' });
+    await user.keyboard('j'); // the idea card Marek finished himself (an approved card has the duration field instead)
     await user.keyboard('1');
     expect(pressed()).toEqual(['30 min']);
     await user.keyboard('3');
@@ -102,14 +104,14 @@ describe('AgendaDesk: Log time (M5)', () => {
     expect(custom).toHaveValue('70');
     await user.clear(custom);
     await user.type(custom, '0');
-    expect(screen.getByRole('button', { name: 'Finish' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Log' })).toBeDisabled();
     await user.clear(custom);
     await user.type(custom, '601');
-    expect(screen.getByRole('button', { name: 'Finish' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Log' })).toBeDisabled();
     await user.clear(custom);
     await user.type(custom, '25{Enter}');
     await settle();
-    expect(srv.of('/api/time')).toEqual([{ id: 9020, minutes: 25 }]);
+    expect(srv.of('/api/time')).toEqual([{ id: 9021, minutes: 25, task: '704999' }]);
     expect(screen.getAllByText('Logged 25 min').length).toBeGreaterThan(0);
   });
 
@@ -225,18 +227,18 @@ describe('AgendaDesk: Log time (M5)', () => {
     const style = document.createElement('style');
     style.textContent = ".ad-app[data-pane='list'] .ad-detail { display: none; }";
     try {
-      const { user, srv } = await openLog();
+      const { user, srv } = await openLog({ connectionTask: '704999' });
       document.head.appendChild(style);
       await user.keyboard('00');
       await user.keyboard('2');
       await user.keyboard('{Enter}');
       await settle();
       expect(srv.writes()).toEqual([]);
-      await user.click(document.querySelector('.ad-row[data-card-id="9020"]') as HTMLElement);
+      await user.click(document.querySelector('.ad-row[data-card-id="9021"]') as HTMLElement);
       await user.keyboard('2');
       await user.keyboard('{Enter}');
       await settle();
-      expect(srv.of('/api/time')).toEqual([{ id: 9020, minutes: 45 }]);
+      expect(srv.of('/api/time')).toEqual([{ id: 9021, minutes: 45, task: '704999' }]);
     } finally { style.remove(); }
   });
 
@@ -254,7 +256,8 @@ describe('AgendaDesk: Log time (M5)', () => {
   });
 
   it('a refused time shows the server reason and keeps the choice; nothing is cleared', async () => {
-    const { user, srv } = await openLog({ timeReply: { ok: false, error: 'Easy8 says no.' } });
+    const { user, srv } = await openLog({ timeReply: { ok: false, error: 'Easy8 says no.' }, connectionTask: '704999' });
+    await user.keyboard('j');
     await user.keyboard('3');
     await user.keyboard('{Enter}');
     expect(await screen.findByRole('alert')).toHaveTextContent('Easy8 says no.');
@@ -264,14 +267,15 @@ describe('AgendaDesk: Log time (M5)', () => {
 
   it('time keys do nothing in a field, outside the Log time view, and G then R calls Open Review once (G alone and R alone do nothing)', async () => {
     const onReview = vi.fn();
-    const { user, srv } = await openLog({}, onReview);
+    const { user, srv } = await openLog({ connectionTask: '704999' }, onReview);
+    await user.keyboard('j');
     await user.keyboard('r');
     await user.keyboard('g');
     await user.keyboard('{Escape}');
     expect(onReview).not.toHaveBeenCalled();
     await user.keyboard('gr');
     expect(onReview).toHaveBeenCalledTimes(1);
-    expect(srv.clicks().at(-1)).toEqual({ id: 9020, what: 'Open Review' });
+    expect(srv.clicks().at(-1)).toEqual({ id: 9021, what: 'Open Review' });
     await user.click(screen.getByLabelText('Custom minutes'));
     await user.keyboard('{Escape}');
     await user.click(screen.getByLabelText('Custom minutes'));
@@ -293,14 +297,15 @@ describe('AgendaView: Open Review', () => {
   it('switches Drip to Review with today\'s date, from the toast after logging', async () => {
     const onNavigate = vi.fn();
     const user = userEvent.setup();
-    fakeServer();
+    fakeServer({ connectionTask: '704999' });
     window.agendaAPI = { ...window.agendaAPI!, status: vi.fn(async () => ({ state: 'ready' as const, url: 'http://127.0.0.1:8766/?from=drip' })) };
     useLogStore.getState().setSelectedDate('2020-01-01');
     render(<><Sidebar view="agenda" onNavigate={onNavigate} /><AgendaView onNavigate={onNavigate} /></>);
     await screen.findByRole('group', { name: 'Client' });
     await settle();
     await user.click(screen.getByRole('button', { name: /^Log time/ }));
-    await screen.findByRole('group', { name: 'Length' });
+    await screen.findByRole('group', { name: 'Time' });
+    await user.keyboard('j');
     await user.keyboard('2');
     await user.keyboard('{Enter}');
     const toast = await screen.findByRole('status');

@@ -234,7 +234,7 @@ async function main() {
   const results = [];
   let browser = null;
   try {
-    spawnOwn('python3', ['agenda/tests/fixture_server.py'], { DRIP_FIXTURE_POSTS_LOG: postsLog, DRIP_AGENDA_FIXTURE_PORT: String(FIXTURE_PORT), DRIP_FIXTURE_SHADOW: arg('shadow-state', ''), DRIP_FIXTURE_LESSON: ONLY_FB ? '1' : '' });
+    spawnOwn('python3', ['agenda/tests/fixture_server.py'], { DRIP_FIXTURE_POSTS_LOG: postsLog, DRIP_AGENDA_FIXTURE_PORT: String(FIXTURE_PORT), DRIP_FIXTURE_SHADOW: arg('shadow-state', ''), DRIP_FIXTURE_LESSON: ONLY_FB ? '1' : '', DRIP_FIXTURE_PROJECT: '1' });
     spawnOwn('npx', ['vite', '--port', String(VITE_PORT), '--strictPort'], { DRIP_E2E: '1', DRIP_AGENDA_FIXTURE: '1' });
     await waitUrl(`http://127.0.0.1:${FIXTURE_PORT}/api/rules`, 30_000, 'the fixture server');
     await waitUrl(APP_URL, 60_000, 'vite');
@@ -333,7 +333,7 @@ async function main() {
         const ONLY_ANY = ONLY_OFFLINE || ONLY_NOW || ONLY_REVIEW || ONLY_C8 || ONLY_C9 || ONLY_C10 || ONLY_C11 || ONLY_SHADOW || ONLY_FB || ONLY_SESSION;
         // Shadow: select (never press) the fixture card that has a prepared draft, then the one the shadow left alone.
         const shadowWalk = async () => {
-          await go('Waiting on you');
+          await go('Today');
           await page.locator('[data-card-id="9001"]').first().click();
           await page.getByTestId('shadow-draft').waitFor({ timeout: 20_000 });
           await measure('shadow-draft');
@@ -341,13 +341,27 @@ async function main() {
           await page.getByTestId('shadow-flag').waitFor({ timeout: 20_000 });
           await measure('shadow-flag');
         };
-        // Batch 1: the session's summary and reply on a running and a waiting card, the finish screen after Approve. Rows are only selected.
+        // Batch 1: Today as home with the rule suggestion, "Which project?", the new card row with Close and More open, the session's summary and reply on a running and a waiting card, the finish screen after Approve. Rows are only selected; Close, More and a folder are opened or searched, never chosen.
         const batch1Walk = async () => {
+          await go('Today');
+          await page.getByRole('group', { name: 'Rule suggestion' }).waitFor({ timeout: 20_000 });
+          await measure('b1-today');
+          await page.locator('[data-card-id="9040"]').first().click();
+          await page.getByTestId('which-project').waitFor({ timeout: 20_000 });
+          await page.getByRole('option', { name: 'Consulting/Clients/Acme Corp' }).waitFor({ timeout: 20_000 });
+          await measure('b1-which');
+          await page.locator('[data-card-id="9001"]').first().click();
+          await page.getByRole('button', { name: /^Close/ }).first().click();
+          await page.getByRole('group', { name: /Close/ }).waitFor({ timeout: 20_000 });
+          await page.getByRole('button', { name: /^More/ }).first().click();
+          await page.getByRole('group', { name: 'More' }).waitFor({ timeout: 20_000 });
+          await measure('b1-row');
+          await page.keyboard.press('Escape');
           await go('Running');
           await page.locator('[data-card-id="9005"]').first().click();
           await page.getByTestId('session-summary').waitFor({ timeout: 20_000 });
           await measure('b1-running');
-          await go('Waiting on you');
+          await go('Today');
           await page.locator('[data-card-id="9010"]').first().click();
           await page.getByTestId('session-summary').waitFor({ timeout: 20_000 });
           await measure('b1-question');
@@ -378,7 +392,7 @@ async function main() {
           await page.getByAltText('Screenshot 2').waitFor({ timeout: 20_000 });
           await measure('fb-sidebar');
           await box.press('Escape');
-          await go('Waiting on you');
+          await go('Today');
           await page.locator('[data-card-id="9001"]').first().click();
           await page.getByRole('button', { name: /^Other step/ }).click();
           const dlg = page.getByRole('dialog');
@@ -413,7 +427,6 @@ async function main() {
           await page.keyboard.press('Escape');
           // the Board's opened Backlog item: Session next to Start and Log (title click opens it; nothing is started)
           await go('Overview');
-          await page.getByRole('button', { name: 'Board', exact: true }).click();
           await page.getByTestId('plan-subheader').waitFor({ timeout: 20_000 });
           await page.locator('.ad-scrim').waitFor({ state: 'detached', timeout: 20_000 }).catch(() => {});
           await page.waitForTimeout(500);
@@ -440,9 +453,6 @@ async function main() {
         }
         if (ONLY_OFFLINE) {
           // The same read-only walk as the smoke's `agendaViewWalk`, on the stubbed bridges with the Agenda server off.
-          await go('Waiting on you');
-          await page.getByText(/The Agenda runs in the installed Drip|Starting the Agenda/).first().waitFor({ timeout: 20_000 });
-          await measure('off-waiting');
           await go('Today');
           await page.locator('section[aria-label="Today"]').waitFor({ timeout: 20_000 });
           await page.getByText(/not answering/).first().waitFor({ timeout: 20_000 });
@@ -452,19 +462,15 @@ async function main() {
           await page.getByText(/not answering/).first().waitFor({ timeout: 20_000 });
           await measure('off-later');
           await go('Overview');
-          await page.getByRole('button', { name: 'List', exact: true }).click();
-          await page.locator('section[aria-label="Overview"]').waitFor({ timeout: 20_000 });
-          await measure('off-overview-list');
-          await page.getByRole('button', { name: 'Board', exact: true }).click();
           await page.getByTestId('plan-subheader').waitFor({ timeout: 20_000 });
           await measure('off-overview-board');
           await ctx.close();
           continue;
         }
         if (!ONLY_ANY) {
-          await go('Waiting on you');
+          await go('Today');
           await page.getByText('Fixture: Acme export fails on large files').first().waitFor({ timeout: 20_000 });
-          await measure('waiting');
+          await measure('today-waiting');
           await shadowWalk();
           await batch1Walk();
           await go('Today');
@@ -474,21 +480,6 @@ async function main() {
           await page.getByRole('group', { name: 'Sleeping' }).waitFor({ timeout: 20_000 });
           await measure('later');
           await go('Overview');
-          await page.getByRole('group', { name: 'Acme Corp' }).waitFor({ timeout: 20_000 });
-          await measure('overview-list');
-          // C10: a switch that is on keeps its pressed look under the pointer (the pressed List button vs the plain Board button)
-          const bgOf = async name => page.getByRole('button', { name, exact: true }).evaluate(el => getComputedStyle(el).backgroundColor);
-          await page.getByRole('button', { name: 'List', exact: true }).hover();
-          const pressedHover = await bgOf('List');
-          await page.getByRole('button', { name: 'Board', exact: true }).hover();
-          const plainHover = await bgOf('Board');
-          await page.mouse.move(0, 0);
-          const pressedRest = await bgOf('List');
-          const toggleOk = pressedHover !== plainHover && pressedRest !== plainHover;
-          results.push({ screen: 'overview-toggle-hover', size: `${w}x${h}`, scheme, toggleHover: { pressedHover, plainHover, pressedRest, ok: toggleOk } });
-          console.log(`[screens] overview switch hover ${w}x${h} ${scheme}: ${toggleOk ? 'OK' : 'FAILED'} (pressed ${pressedHover}, plain ${plainHover})`);
-          if (!toggleOk) problems.push('a pressed Overview switch shows the plain hover colour');
-          await page.getByRole('button', { name: 'Board', exact: true }).click();
           await page.getByTestId('plan-subheader').waitFor();
           await measure('overview-board');
           await go('History');
@@ -499,7 +490,6 @@ async function main() {
         // C10: Plan is the Overview's Board now
         const openBoard = async () => {
           await go('Overview');
-          await page.getByRole('button', { name: 'Board', exact: true }).click();
           await page.getByTestId('plan-subheader').waitFor();
         };
 
@@ -515,16 +505,11 @@ async function main() {
           continue;
         }
         if (ONLY_C10) {
-          // C10: Later, then the Overview as a list, with one group folded, then as a board; only rows are selected, groups folded and the switch pressed (nothing is moved, dropped or started).
+          // C10: Later, then the Overview board (batch 1: the Overview is the board only); nothing is moved, dropped or started.
           await go('Later');
           await page.getByRole('group', { name: 'Sleeping' }).waitFor({ timeout: 20_000 });
           await measure('c10-later');
           await go('Overview');
-          await page.getByRole('group', { name: 'Acme Corp' }).waitFor({ timeout: 20_000 });
-          await measure('c10-overview-list');
-          await page.getByRole('button', { name: /^Internal/ }).click();
-          await measure('c10-overview-folded');
-          await page.getByRole('button', { name: 'Board', exact: true }).click();
           await page.getByTestId('plan-subheader').waitFor();
           await measure('c10-overview-board');
           await ctx.close();

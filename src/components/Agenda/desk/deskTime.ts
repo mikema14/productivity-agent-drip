@@ -55,7 +55,7 @@ export function logLabel(c: AgendaCard, d: TimeDraft): string {
 /** The primary button on the finish screen of an approved card: closing it here also tells its session ("/finish, log 45m"). */
 export function finishLabel(c: AgendaCard, d: TimeDraft): string {
   const m = minutesOf(d);
-  if (m === null) return 'Finish';
+  if (m === null) return 'Finish and log';
   const task = taskOf(c, d);
-  return `Finish · log ${m} min${task ? ` to ${task}` : ''}`;
+  return `Finish, log ${m} min${task ? ` to ${task}` : ''} and tell the session`;
 }

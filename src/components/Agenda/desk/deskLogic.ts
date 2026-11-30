@@ -265,7 +265,7 @@ export function elapsedText(iso: string | null | undefined, nowMs = Date.now()):
  */
 export function finishReport(c: Pick<AgendaCard, 'source' | 'task_id' | 'session' | 'posted'>): string[] {
   const mail = c.source === 'mail';
-  const lines = [mail ? 'The reply is a draft in Outlook; sending it is up to you.' : `Posted to Easy8${c.task_id ? ` ${c.task_id}` : ''}.`];
+  const lines = [mail ? 'The reply is a draft in Outlook; sending it is up to you.' : `Posted to Easy8${c.task_id ? ` ${c.task_id}` : ''}`];
   lines.push(...(c.session?.summary ?? []).slice(0, 3));
   const changed = [c.posted?.assignee_name && `assignee → ${c.posted.assignee_name}`, c.posted?.status_name && `status → ${c.posted.status_name}`].filter(Boolean);
   if (!mail && changed.length) lines.push(`Changed on the task: ${changed.join(', ')}.`);
