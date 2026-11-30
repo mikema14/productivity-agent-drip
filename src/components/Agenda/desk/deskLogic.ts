@@ -20,8 +20,8 @@ export const VIEW_LABEL: Record<DeskView, string> = { waiting: 'Waiting on you',
 
 const PLAN_WORD: Record<string, string> = { today: 'Today', this_week: 'This week', backlog: 'Backlog' };
 
-export const SOURCE_LABEL: Record<AgendaCard['source'], string> = { easy8: 'Easy8', teams: 'Teams', mail: 'Mail', idea: 'Idea', lesson: 'Drip' };
-export const SOURCE_LETTER: Record<AgendaCard['source'], string> = { easy8: 'E', teams: 'T', mail: 'M', idea: 'I', lesson: 'L' };
+export const SOURCE_LABEL: Record<AgendaCard['source'], string> = { easy8: 'Easy8', teams: 'Teams', mail: 'Mail', idea: 'Idea', lesson: 'Drip', drip: 'Drip fix' };
+export const SOURCE_LETTER: Record<AgendaCard['source'], string> = { easy8: 'E', teams: 'T', mail: 'M', idea: 'I', lesson: 'L', drip: 'D' };
 
 const asCard = (card: AgendaCard): DeskItem => ({ kind: 'card', id: card.id, card });
 

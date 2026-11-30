@@ -46,7 +46,7 @@ export interface ShadowSummary {
 
 export interface AgendaCard {
   id: number;
-  source: 'easy8' | 'teams' | 'mail' | 'idea' | 'lesson';
+  source: 'easy8' | 'teams' | 'mail' | 'idea' | 'lesson' | 'drip';
   title: string;
   who: string | null;
   snippet: string | null;

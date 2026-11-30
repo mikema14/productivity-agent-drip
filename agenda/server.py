@@ -584,31 +584,44 @@ def daily_tick() -> bool:
     called = False
     with daily_lock:
         g = drip(["daily"])
-        if not g.get("due"):
-            return False
-        lessons = []
-        try:
-            called = True
-            p = subprocess.run(step_agent.daily_command_line(CLAUDE, g.get("cards") or [], g.get("feedback") or []),
-                               capture_output=True, text=True, timeout=step_agent.TIMEOUT_S, cwd=str(DATA), env=env())
-            lessons = step_agent.parse_daily(p.stdout) if p.returncode == 0 else []
-        except (subprocess.TimeoutExpired, OSError):
-            lessons = []
-        if lessons:
-            ids = [c["id"] for c in g.get("cards") or [] if c.get("id")]
-            drip(["lessons"], stdin=json.dumps({"lessons": lessons, "cards": ids}, ensure_ascii=False))
+        if g.get("due"):
+            called = daily_lessons(g)
+    run_feedback_prep()  # after the lessons part, outside the lock: a prep run takes minutes
     return called
 
 
+def run_feedback_prep() -> dict:
+    """The Drip feedback notes' daily prep: `drip_v2.py feedback-prep` runs the read-only claude calls itself (up to 15 min
+    each, 2 at once, 5 notes a day) and writes the cards. Not through drip(): that holds the server lock."""
+    try:
+        p = subprocess.run([sys.executable, str(DRIP_V2), "feedback-prep"], capture_output=True, text=True, timeout=3600,
+                           env=env(DRIP_V2_SERVER_KEY=SERVER_KEY))
+        return json.loads(p.stdout or "{}")
+    except (subprocess.TimeoutExpired, OSError, ValueError):
+        return {"ok": False}
+
+
+def daily_lessons(g: dict) -> bool:
+    """The lessons part: one claude call with no tools turns the day's reasons into at most 3 rules."""
+    lessons = []
+    try:
+        p = subprocess.run(step_agent.daily_command_line(CLAUDE, g.get("cards") or [], g.get("feedback") or []),
+                           capture_output=True, text=True, timeout=step_agent.TIMEOUT_S, cwd=str(DATA), env=env())
+        lessons = step_agent.parse_daily(p.stdout) if p.returncode == 0 else []
+    except (subprocess.TimeoutExpired, OSError):
+        lessons = []
+    if lessons:
+        ids = [c["id"] for c in g.get("cards") or [] if c.get("id")]
+        drip(["lessons"], stdin=json.dumps({"lessons": lessons, "cards": ids}, ensure_ascii=False))
+    return True
+
+
 def maybe_daily(now: datetime | None = None):  # -> the thread it started, or None
-    """Called on every poll, cheap: only the first poll after 07:00 of a local day (and, while agent_lessons is off,
-    one look every 10 minutes) starts the daily run in a thread."""
+    """Called on every poll, cheap: only the first poll after 07:00 of a local day starts the daily run in a thread
+    (the lessons part, which does nothing while agent_lessons is off, then the feedback notes' prep)."""
     now = now or datetime.now()
     day = now.date().isoformat()
     if daily["day"] == day or now.hour < dv.DAILY_HOUR or time.time() < daily["recheck"]:
-        return None
-    if not dv.lessons_on(dv.load_config()):
-        daily["recheck"] = time.time() + 600
         return None
     daily["day"] = day
     t = threading.Thread(target=daily_tick, daemon=True)

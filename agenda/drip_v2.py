@@ -1709,6 +1709,157 @@ def daily_gather(conn, cfg: dict) -> dict:
     return {"ok": True, "due": bool(cards or notes), "cards": cards, "feedback": notes}
 
 
+# ---------- Drip feedback notes: the daily prep ----------
+
+FEEDBACK_LIST = "Drip feedback"
+
+
+def drip_repo() -> Path:
+    """The Drip checkout the prep runs read (cwd of the claude call); a test points it at a scratch folder."""
+    return Path(os.environ.get("DRIP_V2_REPO_DIR") or WORK_ROOT / "Drip/productivity-agent-drip")
+
+
+def feedback_items(conn) -> list:
+    """Open Backlog items of list "Drip feedback" that have no prepared card yet (a card of source drip joined by a
+    plan_item link, in any state: a card Marek dropped is not prepared again), oldest first."""
+    try:
+        rows = conn.execute("""SELECT i.id, i.title, i.description FROM list_items i JOIN lists l ON l.id = i.list_id
+                               WHERE lower(l.name) = lower(?) AND COALESCE(l.archived, 0) = 0 AND COALESCE(i.archived, 0) = 0
+                               AND COALESCE(i.completed, 0) = 0 ORDER BY i.created_at, i.rowid""", (FEEDBACK_LIST,)).fetchall()
+    except sqlite3.OperationalError:  # a scratch DB without Drip's list tables
+        return []
+    return [r for r in rows if not conn.execute(
+        "SELECT 1 FROM agenda_links k JOIN agenda_items a ON a.id = k.item_id WHERE k.kind = 'plan_item' AND k.ref = ? "
+        "AND a.source = 'drip'", (r["id"],)).fetchone()]
+
+
+def feedback_card(conn, plan_item: str, note: str, files: list[str], diag: dict | None, error: str = "") -> int:
+    """One card in Waiting on you for a feedback note: its prepared diagnosis and plan (or "prep failed" with the note),
+    a build step with the ready prompt, joined to the Backlog item. Nothing runs until Marek's Run step."""
+    import feedback_prep as fp
+    at_s = iso(now_utc())
+    key = f"drip-fix:{plan_item}"
+    title = (f"Drip fix: {note[:70]}" if diag else f"Drip fix: prep failed, {note[:55]}").strip()
+    text = fp.body(note, diag, error)
+    step = {"label": "build fix", "prompt": fp.build_prompt(note, diag), "minutes_hint": None, "rule": "feedback",
+            "why": "prepared from your feedback note" if diag else "prep failed; the note is still yours to fix"}
+    alt = {"label": "other prompt", "prompt": f"Drip feedback note:\n{note}", "minutes_hint": None}
+    facts = {"date": at_s[:10], "source": "drip", "sender": "Drip feedback", "sender_is_person": False, "title": title,
+             "url": None, "latest_text": text[:6000], "project_folder_exists": True,
+             "note": "Prepared from a feedback note (read only); Marek starts the build himself.",
+             "screenshots": files}
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        cur = conn.execute(
+            """INSERT INTO agenda_items (key, source, thread_key, state, title, who, snippet, url, folder, client, urgency,
+               trigger, suggested_step, alt_step, event_at, last_event_at, created_at, updated_at, step_source, card_facts)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (key, "drip", key, "new", title, "Drip feedback", snippet(text, 600), None, str(WORK_ROOT / "Drip"), 0, 1,
+             "your feedback note", json.dumps(step, ensure_ascii=False), json.dumps(alt, ensure_ascii=False),
+             at_s, at_s, at_s, at_s, "rules", json.dumps(facts, ensure_ascii=False)))
+        add_event(conn, cur.lastrowid, None, "new", {"key": key, "reason": "feedback note prepared" if diag else "prep failed",
+                                                     **({"error": error} if error else {})})
+        conn.execute("INSERT OR IGNORE INTO agenda_links(item_id, kind, ref, detail, at) VALUES (?,?,?,?,?)",
+                     (cur.lastrowid, "plan_item", plan_item, "{}", at_s))
+        conn.execute("COMMIT")
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    return cur.lastrowid
+
+
+def feedback_run_one(note: str, files: list[str]) -> tuple[dict | None, str]:
+    """One read-only claude run for one note (no database here, so two can run at once): (diagnosis, error)."""
+    import feedback_prep as fp
+    shots = str(shots_dir()) if files else None
+    cwd = drip_repo()
+    try:
+        p = subprocess.run(fp.command_line(claude_bin(), note, files, shots), capture_output=True, text=True,
+                           timeout=fp.TIMEOUT_S, cwd=str(cwd))
+    except subprocess.TimeoutExpired:
+        return None, f"no answer in {fp.TIMEOUT_S // 60} min"
+    except OSError as e:
+        return None, f"claude did not start: {e}"
+    if p.returncode != 0:
+        return None, f"claude exit {p.returncode}: {(p.stderr or p.stdout)[-160:]}"
+    diag = fp.parse(p.stdout)
+    return (diag, "") if diag else (None, "the answer was not the expected JSON")
+
+
+def feedback_prep(conn, cfg: dict, force: bool = False) -> dict:
+    """The daily prep (the server starts it on its first poll after 07:00; `feedback-prep --now` runs it at once, for the
+    catch-up right after an install): every open "Drip feedback" item with no card gets one read-only run, at most 5 notes a
+    local day and 2 runs at once. A failed run leaves the note for the next day; the second failure makes a "prep failed"
+    card carrying the note, so nothing is lost. Never edits a file."""
+    import feedback_prep as fp
+    from concurrent.futures import ThreadPoolExecutor
+    if cfg.get("feedback_prep", True) is False:
+        return {"ok": True, "prepared": 0, "why": "off"}
+    now = now_utc()
+    if not force and now.astimezone().hour < DAILY_HOUR:
+        return {"ok": True, "prepared": 0, "why": "before 07:00"}
+    today = local_today().isoformat()
+    st = meta_get(conn, "feedback_prep", {}) or {}
+    if st.get("day") != today:
+        st["day"], st["n"] = today, 0
+    st.setdefault("items", {})
+    room = fp.MAX_PER_DAY if force else max(0, fp.MAX_PER_DAY - int(st.get("n") or 0))
+    todo = []
+    for r in feedback_items(conn):
+        seen = st["items"].get(r["id"]) or {}
+        if seen.get("day") == today and not force:  # tried today and failed: the next day
+            continue
+        todo.append(r)
+    todo = todo[:room]
+    jobs = [(r, *fp.split_description(r["description"], r["title"])) for r in todo]
+    with ThreadPoolExecutor(max_workers=fp.WORKERS) as pool:
+        results = list(pool.map(lambda j: feedback_run_one(j[1], j[2]), jobs))
+    made, failed = [], []
+    for (r, note, files), (diag, err) in zip(jobs, results):
+        if diag:
+            made.append(feedback_card(conn, r["id"], note, files, diag))
+            st["items"].pop(r["id"], None)
+            continue
+        tries = int((st["items"].get(r["id"]) or {}).get("tries") or 0) + 1
+        st["items"][r["id"]] = {"tries": tries, "day": today, "error": err}
+        failed.append(r["id"])
+        if tries >= fp.TRIES:
+            made.append(feedback_card(conn, r["id"], note, files, None, err))
+            st["items"].pop(r["id"], None)
+    st["n"] = int(st.get("n") or 0) + len(jobs)
+    conn.execute("BEGIN IMMEDIATE")
+    meta_set(conn, "feedback_prep", st)
+    conn.execute("COMMIT")
+    return {"ok": True, "prepared": len(jobs), "cards": made, "failed": failed}
+
+
+def sync_feedback_cards(conn):
+    """Every /api/now: a feedback card follows its Backlog item. Item done in the plan -> the card is done; item deleted
+    or removed -> the card leaves Waiting on you (dismissed, event "plan item gone")."""
+    try:
+        for r in conn.execute("SELECT * FROM agenda_items WHERE source = 'drip' AND state IN ('new', 'waiting')").fetchall():
+            st = plan_state(conn, r["id"])
+            if st and st[0] == "open":
+                continue
+            if st:
+                set_state(conn, r, "done", {"note": "done in plan", "plan_item": st[1]["id"]})
+            else:
+                set_state(conn, r, "dismissed", {"note": "plan item gone"})
+    except sqlite3.OperationalError:
+        return
+
+
+def feedback_item_done(conn, card_id: int):
+    """A feedback card Marek marked done: its Backlog item is done too (through drip_plan.py, the one writer)."""
+    st = plan_state(conn, card_id)
+    if st and st[0] == "open":
+        try:
+            plan_run(conn, ["done", st[1]["id"]])
+        except Fail:
+            pass
+
+
 def apply_lessons(conn, item_id, given_hash) -> dict:
     """Marek's ok on "Lessons for the agent": the lessons go into the agent's prompt as a new version; the version
     before is kept for a rollback."""
@@ -1880,6 +2031,7 @@ def shadow_lines(conn, cards: list[dict]) -> None:
 def now_view(conn, cfg: dict) -> dict:
     wake_snoozed(conn)
     sync_plan(conn)
+    sync_feedback_cards(conn)
     q = ",".join("?" * len(CARD_STATES))
     cards = [card_out(conn, r) for r in conn.execute(
         f"SELECT * FROM agenda_items WHERE state IN ({q})", CARD_STATES).fetchall()]
@@ -2315,6 +2467,8 @@ def act(conn, item_id, action, session_id=None, text=None, check=False, to=None,
     except Exception:
         conn.execute("ROLLBACK")
         raise
+    if item["source"] == "drip" and action in ("done", "notime"):
+        feedback_item_done(conn, item_id)
     return {"ok": True, "item": item_id, "state": to_state, "from": item["state"], **({"score": scored} if scored else {})}
 
 
@@ -3037,6 +3191,8 @@ def main(argv=None) -> int:
     s = sub.add_parser("lessons", parents=[common])
     s.add_argument("--rollback-check", action="store_true")
     s = sub.add_parser("daily", parents=[common])
+    s = sub.add_parser("feedback-prep", parents=[common])
+    s.add_argument("--now", action="store_true", help="run at once: no 07:00 gate, no daily date (catch-up after an install)")
     s = sub.add_parser("idea", parents=[common])
     s.add_argument("--text", required=True)
     s = sub.add_parser("shadow", parents=[common])
@@ -3054,14 +3210,14 @@ def main(argv=None) -> int:
         return int(e.code or 0)
     try:
         cfg = load_config()
-        if a.cmd in ("draft", "act", "link", "shadow"):
+        if a.cmd in ("draft", "act", "link", "shadow", "feedback-prep"):
             # Cards and drafts go only into the database the Agenda server runs on (DATA/items-db) = Drip's
             # real DB in the installed app (R38), its agenda_* tables only. Any other --db is refused.
             pinned = DATA / "items-db"
             target = Path(pinned.read_text().strip()) if pinned.exists() else None
             if target is None or Path(a.db).resolve() != target.resolve():
                 raise Fail("draft/act/link run only on the database of the Drip v2 page's server", 1)
-        if a.cmd in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow", "daily"):  # only the Agenda server
+        if a.cmd in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow", "daily", "feedback-prep"):  # only the Agenda server
             key_file = DATA / ".server-key"
             given = os.environ.get("DRIP_V2_SERVER_KEY", "")
             if not given or not key_file.exists() or given != key_file.read_text().strip():
@@ -3146,6 +3302,8 @@ def main(argv=None) -> int:
                     out = shadow_record(conn, a.item, a.phase, body)
             elif a.cmd == "daily":
                 out = daily_gather(conn, cfg)
+            elif a.cmd == "feedback-prep":
+                out = feedback_prep(conn, cfg, a.now)
             elif a.cmd == "time":
                 out = log_time(conn, a.db, a.item, a.minutes, a.comment, a.task, a.billable)
             elif a.cmd == "suggest":

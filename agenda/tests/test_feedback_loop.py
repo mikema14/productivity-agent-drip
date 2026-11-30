@@ -246,7 +246,7 @@ class Daily(Base):
     def test_lessons_off_does_nothing_and_is_not_marked(self):
         self.reasoned(1)
         self.cfg.write_text(json.dumps({"approve_issue_ids": "all", "agent_lessons": False}))
-        self.assertIsNone(self.run_poll(datetime(2026, 11, 28, 8, 0)))
+        self.run_poll(datetime(2026, 11, 28, 8, 0))  # the poll still starts the tick (the feedback prep); the lessons part stays idle
         self.assertFalse(self.cli("daily")["due"])
         self.assertEqual(self.claude_calls(), 0)
         self.assertEqual(self.q("SELECT COUNT(*) FROM agenda_meta WHERE key LIKE 'daily_lessons%'")[0][0], 0)

@@ -58,7 +58,7 @@ nav[aria-label='Primary'] :focus-visible { outline: 2px solid var(--b-acc); outl
 .ad-id { font: 500 11.5px 'JetBrains Mono', Menlo, monospace; color: var(--b-2); }
 .ad-src { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; font: 700 9px Inter, system-ui, sans-serif; color: var(--b-on); flex: none; }
 .ad-src.easy8 { background: var(--b-src-e8); } .ad-src.teams { background: var(--b-src-tm); }
-.ad-src.mail { background: var(--b-src-ml); } .ad-src.idea { background: var(--b-src-id); } .ad-src.lesson { background: var(--b-acc); }
+.ad-src.mail { background: var(--b-src-ml); } .ad-src.idea { background: var(--b-src-id); } .ad-src.lesson, .ad-src.drip { background: var(--b-acc); }
 .ad-step { font: 500 11.5px 'JetBrains Mono', Menlo, monospace; color: var(--b-acc-tx); background: color-mix(in srgb, var(--b-acc) 12%, transparent); padding: 1px 6px; border-radius: 5px; white-space: nowrap; }
 .ad-tag { font-size: 11.5px; font-weight: 600; padding: 0 6px; border-radius: 5px; border: 1px solid var(--b-line); color: var(--b-2); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .ad-tag.cl { color: var(--b-cl); border-color: color-mix(in srgb, var(--b-cl) 40%, transparent); }
