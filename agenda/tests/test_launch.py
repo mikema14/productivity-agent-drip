@@ -86,6 +86,9 @@ class Launch(unittest.TestCase):
         self.assertNotIn("Own step", args[args.index("-n") + 1])
         self.assertIn("druhý názor", args[args.index("-n") + 1])
         self.assertEqual(args[-2], "--")
+        # the skill runs where the answer says (after building), never "first"
+        self.assertIn("Run /finish with the Skill tool at the point the answer asks for it.", args[-1])
+        self.assertNotIn("first", args[-1])
 
     def test_redo_of_a_draft_says_redo_the_draft(self):
         c = card(folder=HUBSPOT, session_id="bg:s1abcdef", draft={"text": "old"})

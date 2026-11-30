@@ -1195,8 +1195,10 @@ def _start(item_id: int, custom: str | None, reply: bool = False, text: str | No
             only = "Marek's answer: " + words
             if card.get("draft"):
                 only += "\n\nRedo the draft with this."
-            if skill_line(words):
-                only += "\n\n" + skill_line(words)
+            cmd = SKILL_IN_STEP.search(words)
+            if cmd:
+                # not skill_line: that says "run it first", but "build and /finish" means finish after building
+                only += f"\n\nRun {cmd.group(1)} with the Skill tool at the point the answer asks for it."
             label = step.get("label", "Krok")
             name = f"Drip · {label}: {card['title']}"[:60]
             args = args[:args.index("-n") + 1] + [name] + args[args.index("-n") + 2:-1] + [only]
