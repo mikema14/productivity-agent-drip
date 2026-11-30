@@ -22,11 +22,10 @@ import { ensureToday, stepToday } from './todayLogic';
 import { useDayStore, useToday } from './useTodayData';
 import { isRowView, type CardView } from './agendaStore';
 import LaterView from './LaterView';
-import OverviewView, { OverviewHeader } from './OverviewView';
 import OverviewBoard from './OverviewBoard';
 import HistoryView from './HistoryView';
 import { SleepingDetail, type DetailHome } from './PlanItemDetail';
-import { todayDate, useLater, useOverview, useWeekMinutes } from './useRowViews';
+import { useLater, useOverview, useWeekMinutes } from './useRowViews';
 import { useListsStore } from '../../../stores/listsStore';
 import type { ViewId } from '../../Layout/views';
 
@@ -67,16 +66,12 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
   const today = useToday();
   const later = useLater();
   const overview = useOverview();
-  const overviewMode = useAgendaStore(s => s.overviewMode);
-  const collapsed = useAgendaStore(s => s.overviewCollapsed);
   const lists = useListsStore(s => s.lists);
   const week = useWeekMinutes();
   const loggedMinutes = Object.values(week).reduce((n, m) => n + m, 0);
-  const groupByList = useAgendaStore(s => s.overviewGroupByList);
-  const onlyWithTask = useAgendaStore(s => s.overviewOnlyWithTask);
-  const inBoard = view === 'overview' && overviewMode === 'board';
+  const inBoard = view === 'overview'; // Overview is the board only (decision 8)
   const inHistory = view === 'history';
-  const rows = view === 'later' ? later.rows : view === 'overview' ? overview.rows : today.rows;
+  const rows = view === 'later' ? later.rows : today.rows;
   const planLoaded = useDayStore(s => s.planLoaded);
   // the Overview shows the plan with the Agenda server off too (its cards come when it answers)
   const rowsLoaded = view === 'today' ? today.loaded : planLoaded && (view === 'overview' || now !== null || offline);
@@ -111,7 +106,7 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
     const st = useAgendaStore.getState();
     if (st.view === 'history') return; // History is read, not stepped through
     if (isRowView(st.view)) {
-      if (st.view === 'overview' && st.overviewMode === 'board') return;
+      if (st.view === 'overview') return;
       const key = stepToday(todayRowsRef.current, st.todayKey, dir);
       if (key !== st.todayKey) st.selectToday(key);
       return;
@@ -132,9 +127,9 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
   // Undo brought a card back: show it again in Waiting on you, selected
   const onUndone = useCallback((id: number) => {
     const st = useAgendaStore.getState();
-    st.setView('waiting');
+    st.setView('today');
     st.setSearch('');
-    st.select(id);
+    st.selectToday(`card:${id}`);
   }, []);
   const actions = useDeskActions(onUndone);
 
@@ -162,6 +157,7 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
     else if (command.kind === 'rules') { void logClick(null, LABEL.stepRules); setRulesOpen(true); }
   }, [command, showView, openFeedback]);
 
+  const feedbackProp = actions.feedback?.id === null ? { onSave: (t: string, images?: string[]) => actions.sendFeedback(null, t, images), onClose: actions.closeFeedback } : null;
   const todayRow = inRows && !inBoard ? rows.find(r => r.key === todayKey) ?? null : null;
   const home: DetailHome = view === 'later' ? 'Later' : view === 'overview' ? 'Overview' : 'Today';
   const item = findItem(now, inRows && (!todayRow || todayRow.kind !== 'card') ? null : selectedId);
@@ -259,12 +255,11 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
           waiting={overview.waiting}
           lists={lists.length}
           loggedMinutes={loggedMinutes}
-          onMode={m => useAgendaStore.getState().setOverviewMode(m)}
           onNavigate={v => onNavigate?.(v)}
           onCreateList={() => onCreateList?.()}
         />
       ) : (
-      <div className="ad-app" data-pane={pane} data-wide={view === 'overview' ? '' : undefined}>
+      <div className="ad-app" data-pane={pane}>
         {view === 'today' ? (
           <TodayView
             groups={today.groups}
@@ -273,23 +268,14 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
             loaded={today.loaded}
             offline={offline}
             onSelect={key => { useAgendaStore.getState().selectToday(key); setPane('detail'); }}
+            ideaRef={ideaRef}
+            onIdea={actions.addIdea}
+            feedback={feedbackProp}
+            noise={now?.noise_suggestions ?? []}
+            onNoise={actions.noiseRule}
           />
         ) : view === 'later' ? (
           <LaterView groups={later.groups} selectedKey={todayKey} loaded={now !== null} offline={offline} onSelect={key => { useAgendaStore.getState().selectToday(key); setPane('detail'); }} />
-        ) : view === 'overview' ? (
-          <OverviewView
-            groups={overview.groups}
-            collapsed={collapsed}
-            selectedKey={todayKey}
-            lists={lists}
-            today={todayDate()}
-            week={week}
-            loaded={now !== null}
-            offline={offline}
-            header={<OverviewHeader count={overview.count} waiting={overview.waiting} lists={lists.length} loggedMinutes={loggedMinutes} mode={overviewMode} onMode={m => useAgendaStore.getState().setOverviewMode(m)} toolbar={{ groupByList, onlyWithTask, onGroupByList: () => useAgendaStore.getState().toggleOverviewGroupByList(), onOnlyWithTask: () => useAgendaStore.getState().toggleOverviewOnlyWithTask() }} />}
-            onSelect={key => { useAgendaStore.getState().selectToday(key); setPane('detail'); }}
-            onToggle={key => useAgendaStore.getState().toggleOverviewGroup(key)}
-          />
         ) : (
           <CardList
             ref={searchRef}
@@ -302,7 +288,9 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
             onSearch={text => useAgendaStore.getState().setSearch(text)}
             ideaRef={ideaRef}
             onIdea={actions.addIdea}
-            feedback={actions.feedback?.id === null ? { onSave: (t, images) => actions.sendFeedback(null, t, images), onClose: actions.closeFeedback } : null}
+            feedback={feedbackProp}
+            noise={now?.noise_suggestions ?? []}
+            onNoise={actions.noiseRule}
           />
         )}
         {todayRow?.kind === 'plan' ? (

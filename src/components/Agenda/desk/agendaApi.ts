@@ -114,6 +114,8 @@ export interface AgendaLogged {
   task: string | number | null;
 }
 
+/** A sender or kind Marek said "Not mine" to three times: Drip asks before it filters anything. */
+export interface NoiseSuggestion { key: string; label: string; count: number }
 export interface AgendaNow {
   cards: AgendaCard[];
   info: AgendaCard[];
@@ -126,6 +128,9 @@ export interface AgendaNow {
   cursor: unknown;
   scores: unknown;
   shadow?: ShadowSummary;
+  noise_suggestions?: NoiseSuggestion[];
+  /** Feedback notes about Drip that are not installed yet (the hidden Drip backlog). */
+  notes_open?: number;
   server?: { collecting?: boolean; last_collect?: string | null; next_collect?: string | null; notice?: string; last_errors?: string[]; version?: string; fixture?: boolean };
 }
 

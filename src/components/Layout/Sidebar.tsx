@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react';
 import '../../theme/agendaTokens.css';
 import { useAgendaStore, type DeskView } from '../Agenda/desk/agendaStore';
 import { VIEW_LABEL, agoText, viewCounts, type DotKind } from '../Agenda/desk/deskLogic';
-import { useToday, useTodayLoader } from '../Agenda/desk/useTodayData';
+import { useTodayLoader } from '../Agenda/desk/useTodayData';
 import { useLater, useOverview } from '../Agenda/desk/useRowViews';
 import { LABEL } from '../Agenda/desk/deskActions';
 import { agendaPost, logClick } from '../Agenda/desk/agendaApi';
@@ -29,15 +29,15 @@ const STORAGE_KEY = 'drip.sidebar.hidden';
 const dragRegion = { WebkitAppRegion: 'drag' } as CSSProperties;
 const noDragRegion = { WebkitAppRegion: 'no-drag' } as CSSProperties;
 
+/** Batch 1, decision 8: Today is home and shows what waits on Marek (`N waiting`); Waiting on you is no longer a view of its own. */
 const AGENDA_VIEWS: Array<{ id: DeskView; dot: DotKind }> = [
-  { id: 'waiting', dot: 'new' },
-  { id: 'running', dot: 'run' },
   { id: 'today', dot: 'sq' },
+  { id: 'running', dot: 'run' },
   { id: 'later', dot: 'new' },
-  { id: 'overview', dot: 'sq' },
-  { id: 'history', dot: 'done' },
   { id: 'log', dot: 'done' },
   { id: 'info', dot: 'info' },
+  { id: 'overview', dot: 'sq' },
+  { id: 'history', dot: 'done' },
 ];
 
 const readHidden = (): boolean => {
@@ -138,7 +138,6 @@ export default function Sidebar({ view, onNavigate }: SidebarProps) {
   const [refreshError, setRefreshError] = useState<string | null>(null);
 
   useTodayLoader();
-  const todayCount = useToday().count;
   const laterCount = useLater().count;
   const overviewCount = useOverview().count;
   const counts = now ? viewCounts(now) : null;
@@ -233,7 +232,7 @@ export default function Sidebar({ view, onNavigate }: SidebarProps) {
           <Item key={v.id} active={view === 'agenda' && deskView === v.id} onClick={() => pickView(v.id)}>
             <span className={`ad-st ${v.dot}`} aria-hidden="true" />
             {VIEW_LABEL[v.id]}
-            {counts && v.id !== 'history' && <span className="c">{v.id === 'today' ? todayCount : v.id === 'later' ? laterCount : v.id === 'overview' ? overviewCount : counts[v.id]}</span>}
+            {counts && v.id !== 'history' && <span className="c">{v.id === 'today' ? `${counts.waiting} waiting` : v.id === 'later' ? laterCount : v.id === 'overview' ? overviewCount : counts[v.id]}</span>}
           </Item>
         ))}
 
@@ -273,6 +272,9 @@ export default function Sidebar({ view, onNavigate }: SidebarProps) {
           <button type="button" className="ad-btn" style={noDragRegion} data-key={view === 'agenda' && focused ? '⌘R' : undefined} disabled={refreshing || !!srv?.collecting} onClick={() => void refresh()} title="Read Easy8, Teams and mail again">{refreshing || srv?.collecting ? 'Loading…' : 'Refresh'}</button>
           <button type="button" className="ad-btn ghost" style={noDragRegion} onClick={() => toAgenda('feedback')} title="Feedback on Drip v2">Feedback</button>
         </div>
+        {now?.notes_open ? (
+          <button type="button" className="ad-linkbtn" style={noDragRegion} onClick={() => toAgenda('feedback')} title="Your notes about Drip and where they stand (new, in a batch, built, installed)">Drip backlog {now.notes_open}</button>
+        ) : null}
         <button type="button" className="ad-btn ghost" style={noDragRegion} onClick={() => { useAgendaStore.getState().sendCommand('classic'); go('agenda'); }} title="Back to the classic Agenda page">Classic</button>
         {navItem(SETTINGS_ITEM)}
       </nav>

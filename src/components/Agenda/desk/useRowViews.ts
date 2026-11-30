@@ -4,7 +4,7 @@ import { useListsStore } from '../../../stores/listsStore';
 import { getCurrentDate } from '../../../utils/time';
 import { weekRange } from '../../Plan/boardLogic';
 import { buildLater, laterCount, laterRows, type LaterGroup } from './laterLogic';
-import { arrangeOverview, buildOverview, overviewCount, overviewRows, waitingRows, type OverviewGroup } from './overviewLogic';
+import { buildOverview, overviewCount, waitingRows } from './overviewLogic';
 import type { TodayRow } from './todayLogic';
 
 /** Later and Overview read the same data as Today (cards, plan items, lists); `useTodayLoader` keeps it fresh. */
@@ -21,10 +21,7 @@ export function useLater(): LaterData {
 }
 
 export interface OverviewData {
-  groups: OverviewGroup[];
-  /** The rows on screen: the folded groups' rows are not in it (J / K skip them). */
-  rows: TodayRow[];
-  /** Every open thing once, folded or filtered or not. */
+  /** Every open thing once. */
   count: number;
   waiting: number;
 }
@@ -33,15 +30,10 @@ export function useOverview(): OverviewData {
   const now = useAgendaStore(s => s.now);
   const items = useListsStore(s => s.items);
   const lists = useListsStore(s => s.lists);
-  const collapsed = useAgendaStore(s => s.overviewCollapsed);
-  const groupByList = useAgendaStore(s => s.overviewGroupByList);
-  const onlyWithTask = useAgendaStore(s => s.overviewOnlyWithTask);
   return useMemo(() => {
     const all = buildOverview({ now, items, lists });
-    // the numbers are of everything open; the toolbar only changes what is on screen
-    const groups = arrangeOverview(all, lists, getCurrentDate(), { groupByList, onlyWithTask });
-    return { groups, rows: overviewRows(groups, collapsed), count: overviewCount(all), waiting: waitingRows(all) };
-  }, [now, items, lists, collapsed, groupByList, onlyWithTask]);
+    return { count: overviewCount(all), waiting: waitingRows(all) };
+  }, [now, items, lists]);
 }
 
 const WEEK_REFRESH_MS = 60_000;

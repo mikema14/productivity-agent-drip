@@ -64,15 +64,14 @@ describe('AgendaView', () => {
     expect(useLogStore.getState().selectedDate).toBe(todayString());
   });
 
-  it('the Overview opens with its List | Board switch, and the Board works, even when the Agenda server is not running', async () => {
+  it('the Overview opens straight on the Board, even when the Agenda server is not running', async () => {
     localStorage.removeItem('drip.agenda.look');
-    useAgendaStore.setState({ view: 'overview', overviewMode: 'list' }); // the sidebar's Overview opens as a list
+    useAgendaStore.setState({ view: 'overview' });
     window.agendaAPI = { status: vi.fn(async (): Promise<AgendaStatus> => ({ state: 'failed', url: URL, error: 'Agenda server stopped (exit 1)' })), restart: vi.fn() };
     render(<AgendaView onNavigate={vi.fn()} />);
-    await userEvent.setup().click(await screen.findByRole('button', { name: 'Board' })); // the switch is there with the server off
     expect(await screen.findByTestId('plan-subheader')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Restart Agenda' })).toBeNull();
-    useAgendaStore.setState({ view: 'waiting', overviewMode: 'list' });
+    useAgendaStore.setState({ view: 'today' });
   });
 
   it('Later and Today open with the server off too: the plan items are listed, with one line saying the cards are missing', async () => {

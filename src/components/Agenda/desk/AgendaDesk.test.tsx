@@ -40,7 +40,7 @@ describe('AgendaDesk (read-only)', () => {
     expect(screen.getByRole('group', { name: 'Other' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Running' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Primary' });
-    expect(within(nav).getByRole('button', { name: /Waiting on you/ })).toHaveTextContent('11');
+    expect(within(nav).getByRole('button', { name: /^Today/ })).toHaveTextContent('11 waiting');
     expect(within(nav).getByRole('button', { name: /Running/ })).toHaveTextContent('3');
     expect(within(nav).getByRole('button', { name: /Log time/ })).toHaveTextContent('2');
     expect(within(nav).getByRole('button', { name: /For info/ })).toHaveTextContent('3');

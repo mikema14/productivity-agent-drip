@@ -278,7 +278,7 @@ describe('AgendaDesk: Log time (M5)', () => {
     await user.keyboard('2');
     expect(screen.getByLabelText('Custom minutes')).toHaveValue('2');
     expect(srv.of('/api/time')).toHaveLength(0);
-    await user.click(screen.getByRole('button', { name: /^Waiting on you/ }));
+    await user.click(screen.getByRole('button', { name: /^Today/ }));
     onReview.mockClear();
     await user.keyboard('0');
     await user.keyboard('gr');

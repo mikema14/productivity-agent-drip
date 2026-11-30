@@ -38,9 +38,6 @@ export type RowView = 'today' | 'later' | 'overview';
 export type CardView = Exclude<DeskView, RowView | 'history'>;
 export const isRowView = (v: DeskView): v is RowView => v === 'today' || v === 'later' || v === 'overview';
 
-/** Overview shows a list (default) or today's Plan board with its lists. */
-export type OverviewMode = 'list' | 'board';
-
 /** What the sidebar asks the Agenda to do (it lives outside the desk): consumed once by AgendaDesk (`view`, `feedback`, `rules`); AgendaView also switches to the desk for those and handles `classic`. */
 export type AgendaCommandKind = 'view' | 'feedback' | 'rules' | 'classic';
 export interface AgendaCommand { kind: AgendaCommandKind; n: number }
@@ -54,16 +51,6 @@ interface AgendaStoreState {
   /** Today, Later and Overview (C9, C10): the selected row by key (`card:<id>`, `plan:<item id>`, `meeting:<proposal id>`); a card row also selects that card, any other row selects no card. */
   todayKey: string | null;
   selectToday: (key: string | null) => void;
-  /** Overview (C10): List or Board, and the groups folded away (kept here so they survive switching views). */
-  overviewMode: OverviewMode;
-  setOverviewMode: (mode: OverviewMode) => void;
-  overviewCollapsed: string[];
-  toggleOverviewGroup: (key: string) => void;
-  /** Overview's toolbar: Group by list (on by default; off = one flat list, latest move first) and Only with task id. */
-  overviewGroupByList: boolean;
-  overviewOnlyWithTask: boolean;
-  toggleOverviewGroupByList: () => void;
-  toggleOverviewOnlyWithTask: () => void;
   /** History (C11): the week on screen (its Monday; null = this week), its data, the last problem and whether a read is out. */
   historyWeek: string | null;
   history: AgendaHistory | null;
@@ -113,19 +100,12 @@ export const useAgendaStore = create<AgendaStoreState>((set, get) => {
 
   return {
     now: null,
-    view: 'waiting',
+    view: 'today',
     search: '',
-    setView: view => set({ view }),
+    // Waiting on you is no longer a view of its own (batch 1, decision 8): its cards are a group of Today, and the old id opens Today
+    setView: view => set({ view: view === 'waiting' ? 'today' : view }),
     todayKey: null,
     selectToday: key => set({ todayKey: key, selectedId: key && key.startsWith('card:') ? Number(key.slice(5)) : null }),
-    overviewMode: 'list',
-    setOverviewMode: overviewMode => set({ overviewMode }),
-    overviewGroupByList: true,
-    overviewOnlyWithTask: false,
-    toggleOverviewGroupByList: () => set(s => ({ overviewGroupByList: !s.overviewGroupByList })),
-    toggleOverviewOnlyWithTask: () => set(s => ({ overviewOnlyWithTask: !s.overviewOnlyWithTask })),
-    overviewCollapsed: [],
-    toggleOverviewGroup: key => set(s => ({ overviewCollapsed: s.overviewCollapsed.includes(key) ? s.overviewCollapsed.filter(k => k !== key) : [...s.overviewCollapsed, key] })),
     setSearch: search => set({ search }),
     historyWeek: null,
     history: null,

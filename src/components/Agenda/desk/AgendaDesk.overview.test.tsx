@@ -45,12 +45,10 @@ const settle = () => act(async () => { await new Promise(r => setTimeout(r, 30))
 const lists = () => window.listsAPI as unknown as Record<string, ReturnType<typeof vi.fn>>;
 const nav = () => within(screen.getByRole('navigation', { name: 'Primary' }));
 const detail = () => screen.getByRole('region', { name: 'Detail' });
-const rows = () => within(screen.getByRole('listbox', { name: 'Overview rows' })).getAllByRole('option');
-const rowOf = (text: string) => rows().find(r => r.textContent?.includes(text)) as HTMLElement;
 
 beforeEach(() => {
   useAgendaStore.getState().stopPolling();
-  useAgendaStore.setState({ now: null, rules: null, error: null, selectedId: null, todayKey: null, open: false, view: 'overview', search: '', overviewMode: 'list', overviewCollapsed: [], overviewGroupByList: true, overviewOnlyWithTask: false });
+  useAgendaStore.setState({ now: null, rules: null, error: null, selectedId: null, todayKey: null, open: false, view: 'overview', search: '' });
   useListsStore.setState({ items: [], lists: [] });
   useDayStore.setState({ date: '', proposals: [], focusMinutes: 0, planLoaded: false });
   resetTimer();
@@ -66,107 +64,34 @@ async function open(props: { onNavigate?: () => void; onCreateList?: () => void 
   const user = userEvent.setup();
   server();
   renderDesk(<AgendaDesk {...props} />);
-  await screen.findByRole('group', { name: 'Acme Corp' });
+  await screen.findByTestId('plan-subheader');
   await settle();
   return { user };
 }
 
-describe('AgendaDesk: Overview (C10)', () => {
-  it('every open thing is in it once; the sidebar number, the header and the rows are the same count', async () => {
-    await open();
-    // 3 open plan items + a plain waiting card + a card asleep until a day = 5; the joined cards stand for their items
-    expect(rows()).toHaveLength(5);
-    expect(screen.getByTestId('overview-count')).toHaveTextContent('5');
-    expect(nav().getByRole('button', { name: /^Overview/ })).toHaveTextContent('5');
-    const text = within(screen.getByRole('listbox', { name: 'Overview rows' }));
-    expect(text.getAllByText('Pricing update')).toHaveLength(1);
-    expect(text.queryByText('Pricing update (deferred)')).toBeNull();
-    expect(text.getAllByText(/Client export question|Export question/)).toHaveLength(1); // the waiting card stands for its item
-    expect(text.queryByText('Finished thing')).toBeNull();
-    expect(screen.getByTestId('overview-stats')).toHaveTextContent('2 waiting on you · 2 lists');
-  });
-
-  it('groups by list with the open count and the time this week; the row has the task number, where it is, the time and the last move', async () => {
-    await open();
-    expect([...document.querySelectorAll('.ad-ovgh')].map(b => b.textContent)).toEqual([
-      'Acme Corp3 open · 1 h 45 m this week', 'Internal2 open',
-    ]);
-    const pricing = rowOf('Pricing update');
-    expect(within(pricing).getByText('990010')).toHaveAttribute('data-task-id', '990010');
-    expect(pricing).toHaveTextContent('This week · from card');
-    expect(pricing).toHaveTextContent('1 h 15 m');
-    expect(pricing).toHaveTextContent('20 Nov');
-    const waiting = rowOf('Client export question');
-    expect(waiting).toHaveTextContent('704221');
-    expect(waiting).toHaveTextContent('Waiting on you');
-    expect(rowOf('Check the invoice export')).toHaveTextContent(/Sleeping · wakes /);
-    expect(within(rowOf('Update the catalogue')).getByLabelText('No task')).toBeInTheDocument();
-  });
-
-  it('a click opens the detail with the same actions as elsewhere: a waiting card has its card buttons, a plan item its plan buttons, a put-off card Run a step and Drop', async () => {
-    const { user } = await open();
-    await user.click(rowOf('Question from Petr'));
-    expect(within(detail()).getByRole('button', { name: 'More' })).toBeInTheDocument();
-    expect(within(detail()).getByRole('button', { name: 'Close' })).toBeInTheDocument();
-    expect(within(detail()).queryByRole('button', { name: 'Not for me' })).toBeNull();
-    await user.click(rowOf('Update the catalogue'));
-    expect(within(detail()).getAllByRole('button').map(b => b.textContent?.trim()).filter(t => !/^(↑|↓|‹)/.test(t ?? ''))).toEqual(['Focus', 'Session', 'Done', 'Move to Today', 'Move to This week']);
-    await user.click(rowOf('Pricing update'));
-    const names = within(detail()).getAllByRole('button').map(b => b.textContent?.trim());
-    expect(names).toEqual(expect.arrayContaining(['Focus', 'Run a step', 'Move to Today', 'Drop']));
-  });
-
-  it('groups fold and unfold, the number stays, and the folded state survives switching to another view and back', async () => {
-    const { user } = await open();
-    const head = () => screen.getByRole('button', { name: /^Acme Corp/ });
-    expect(head()).toHaveAttribute('aria-expanded', 'true');
-    await user.click(head());
-    expect(head()).toHaveAttribute('aria-expanded', 'false');
-    expect(rows()).toHaveLength(2); // only Internal's rows are left on screen
-    expect(screen.getByTestId('overview-count')).toHaveTextContent('5'); // everything is still counted
-    await user.click(nav().getByRole('button', { name: /^Later/ }));
-    await screen.findByRole('listbox', { name: 'Later rows' });
-    await user.click(nav().getByRole('button', { name: /^Overview/ }));
-    await screen.findByRole('listbox', { name: 'Overview rows' });
-    expect(screen.getByRole('button', { name: /^Acme Corp/ })).toHaveAttribute('aria-expanded', 'false');
-    expect(rows()).toHaveLength(2);
-    await user.click(screen.getByRole('button', { name: /^Acme Corp/ }));
-    expect(rows()).toHaveLength(5);
-  });
-
-  it('J and K walk the rows that are on screen and skip a folded group', async () => {
-    const { user } = await open();
-    await user.click(screen.getByRole('button', { name: /^Acme Corp/ }));
-    const on = rows();
-    expect(on).toHaveLength(2);
-    await user.keyboard('j');
-    expect(document.querySelector('[role="option"][aria-selected="true"]')).toBe(on[1]);
-  });
-
-  it('Board shows today\'s Plan board with its lists; List brings the list back; Plan\'s Start on and Add a task stay on the board', async () => {
+describe('AgendaDesk: Overview is the board only (batch 1, decision 8)', () => {
+  it('opens straight on today\'s Plan board with its lists and the stats row; there is no List | Board switch; Start on goes to Now', async () => {
     const onNavigate = vi.fn();
     const { user } = await open({ onNavigate });
-    await user.click(screen.getByRole('button', { name: 'Board' }));
-    expect(screen.getByRole('button', { name: 'Board' })).toHaveAttribute('aria-pressed', 'true');
-    expect(await screen.findByTestId('plan-subheader')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'List' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Board' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Overview as' })).toBeNull();
     for (const name of ['Today', 'This week', 'Backlog']) expect(screen.getByRole('region', { name })).toBeInTheDocument();
     expect(screen.getByText('Lists')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Add a task' }).length).toBeGreaterThan(0);
     expect(screen.queryByTestId('plan-header')).toBeNull(); // the Overview's header stands for Plan's
-
-    // Start on <id> only preselects the task in Now and goes there
+    expect(screen.getByTestId('overview-logged')).toHaveTextContent('1 h 45 m');
+    expect(screen.getByTestId('overview-stats')).toHaveTextContent('tracked this week');
+    // the sidebar number is the count of everything open, as the header says
+    expect(nav().getByRole('button', { name: /^Overview/ })).toHaveTextContent(screen.getByTestId('overview-count').textContent ?? '');
     await user.click(screen.getByRole('button', { name: 'Start on 704221' }));
     expect(useTimerStore.getState().pendingSelection).toMatchObject({ taskId: '704221' });
     expect(onNavigate).toHaveBeenCalledWith('timer');
-
-    await user.click(screen.getByRole('button', { name: 'List' }));
-    expect(await screen.findByRole('listbox', { name: 'Overview rows' })).toBeInTheDocument();
   });
 
   it('the board\'s lists panel switches to one list and back, and its "+" opens the new-list window of the app', async () => {
     const onCreateList = vi.fn();
     const { user } = await open({ onCreateList });
-    await user.click(screen.getByRole('button', { name: 'Board' }));
     await user.click(within(await screen.findByRole('complementary', { name: 'Lists' })).getByRole('button', { name: 'Acme Corp' }));
     expect(useListsStore.getState().selectedListId).toBe('l1');
     expect(screen.getByRole('button', { name: 'Archive list' })).toBeInTheDocument();
@@ -188,59 +113,10 @@ describe('AgendaDesk: Overview (C10)', () => {
     lists().updateListItem.mockClear();
     useListsStore.setState({ items: ITEMS });
     await user.click(nav().getByRole('button', { name: /^Overview/ }));
-    await user.click(await screen.findByRole('button', { name: 'Board' }));
     const cardEl = (await screen.findByText('Update the catalogue')).closest('[data-testid="plan-card"]') as HTMLElement;
     await user.click(within(cardEl).getByRole('button', { name: 'Move to Today' }));
     await waitFor(() => expect(lists().updateListItem).toHaveBeenCalledTimes(1));
     expect(lists().updateListItem.mock.calls[0]).toEqual(fromLater);
     expect(fromLater).toEqual(['i3', { column: 'today', order: 1 }]);
-  });
-
-  it('the stats row has Logged this week (the week\'s minutes of all tasks) and the column says This week; an item known only by its creation date says added', async () => {
-    await open();
-    expect(screen.getByTestId('overview-logged')).toHaveTextContent('1 h 45 m');
-    expect(screen.getByTestId('overview-stats')).toHaveTextContent('tracked this week');
-    expect(screen.getByRole('listbox', { name: 'Overview rows' })).toHaveTextContent('This week');
-    expect(screen.queryByText('Time so far')).toBeNull();
-    expect(rowOf('Pricing update')).toHaveTextContent('added 20 Nov');
-    expect(rowOf('Client export question')).not.toHaveTextContent('added');
-  });
-
-  it('Only with task id keeps the rows with a task number, the numbers stay, and it survives switching views', async () => {
-    const { user } = await open();
-    const btn = () => screen.getByRole('button', { name: 'Only with task id' });
-    expect(btn()).toHaveAttribute('aria-pressed', 'false');
-    await user.click(btn());
-    expect(btn()).toHaveAttribute('aria-pressed', 'true');
-    expect(rows().every(r => !r.querySelector('[aria-label="No task"]'))).toBe(true);
-    expect(rows()).toHaveLength(3); // Pricing update, the joined export card, the invoice export card
-    expect(screen.getByTestId('overview-count')).toHaveTextContent('5');
-    await user.click(nav().getByRole('button', { name: /^Later/ }));
-    await screen.findByRole('listbox', { name: 'Later rows' });
-    await user.click(nav().getByRole('button', { name: /^Overview/ }));
-    await screen.findByRole('listbox', { name: 'Overview rows' });
-    expect(btn()).toHaveAttribute('aria-pressed', 'true');
-    expect(rows()).toHaveLength(3);
-    await user.click(btn());
-    expect(rows()).toHaveLength(5);
-  });
-
-  it('Group by list is on by default; off gives one flat list with no group headers, latest move first, and it survives switching views', async () => {
-    const { user } = await open();
-    const btn = () => screen.getByRole('button', { name: 'Group by list' });
-    expect(btn()).toHaveAttribute('aria-pressed', 'true');
-    await user.click(btn());
-    expect(btn()).toHaveAttribute('aria-pressed', 'false');
-    expect(document.querySelectorAll('.ad-ovgh')).toHaveLength(0);
-    expect(rows()).toHaveLength(5);
-    // the cards moved today or an hour ago come before the items added on 20 Nov
-    const order = rows().map(r => r.querySelector('.t')?.textContent);
-    expect(order.indexOf('Pricing update')).toBeGreaterThan(order.indexOf('Question from Petr'));
-    await user.click(nav().getByRole('button', { name: /^Later/ }));
-    await screen.findByRole('listbox', { name: 'Later rows' });
-    await user.click(nav().getByRole('button', { name: /^Overview/ }));
-    await screen.findByRole('listbox', { name: 'Overview rows' });
-    expect(btn()).toHaveAttribute('aria-pressed', 'false');
-    expect(rows()).toHaveLength(5);
   });
 });

@@ -9,7 +9,7 @@ import { resetTimer, setTimer } from '../../test/timerState';
 import { fixtureNow } from '../Agenda/desk/testData';
 import type { ShadowSummary } from '../Agenda/desk/agendaApi';
 
-const ORDER = ['Waiting on you', 'Running', 'Later', 'Overview', 'History', 'Log time', 'For info', 'Now', 'Review', 'Settings'];
+const ORDER = ['Today', 'Running', 'Later', 'Log time', 'For info', 'Overview', 'History', 'Now', 'Review', 'Settings'];
 /** Visible button names without the numbers, in order; Refresh, Feedback, Classic and the hide toggle are tools, not places. */
 const names = (buttons: HTMLElement[]) => buttons.map(b => (b.getAttribute('aria-label') ?? b.textContent ?? '').replace(/\s*(\d+|\d\d:\d\d|\d+ to log)$/, '')).filter(n => ORDER.includes(n));
 
@@ -24,13 +24,13 @@ const placeOf = (nav: HTMLElement, name: string) => within(nav).getAllByRole('bu
 beforeEach(() => { localStorage.clear(); window.innerWidth = 1200; });
 afterEach(() => {
   useAgendaStore.getState().stopPolling();
-  useAgendaStore.setState({ now: null, rules: null, error: null, selectedId: null, open: false, view: 'waiting', search: '', command: null });
+  useAgendaStore.setState({ now: null, rules: null, error: null, selectedId: null, open: false, view: 'today', search: '', command: null });
   resetTimer();
   window.logAPI.getUnloggedCount = vi.fn(async () => 0);
 });
 
 describe('Sidebar', () => {
-  it('renders Waiting on you, Running, Later, Overview, History, Log time, For info, Now, Review, Settings in order (no Plan, no Insights) with aria-current on the active one only', () => {
+  it('renders Today, Running, Later, Log time, For info, Overview, History, Now, Review, Settings in order (no Waiting on you, no Plan, no Insights) with aria-current on the active one only', () => {
     const { buttons } = renderSidebar('timer');
     expect(names(buttons)).toEqual(ORDER);
     const current = buttons.filter(b => b.hasAttribute('aria-current'));
@@ -107,7 +107,7 @@ describe('Sidebar Agenda numbers', () => {
   it('shows the same count as the Agenda list header (stuck and not posted included), not the server count alone', async () => {
     serve(11, 9); // the fixture: the server says 9, the desk rule says 11
     const { nav } = renderSidebar('timer');
-    await waitFor(() => expect(placeOf(nav, 'Waiting on you')).toHaveTextContent('11'));
+    await waitFor(() => expect(placeOf(nav, 'Today')).toHaveTextContent('11 waiting'));
     expect(placeOf(nav, 'Running')).toHaveTextContent('1');
   });
 
@@ -115,14 +115,14 @@ describe('Sidebar Agenda numbers', () => {
     serve(0);
     const { nav } = renderSidebar('timer');
     await waitFor(() => expect(useAgendaStore.getState().now).not.toBeNull());
-    expect(placeOf(nav, 'Waiting on you')).toHaveTextContent('0');
+    expect(placeOf(nav, 'Today')).toHaveTextContent('0 waiting');
   });
 
   it('shows no numbers when the server does not answer', async () => {
     window.agendaAPI = { ...window.agendaAPI!, request: vi.fn(async () => ({ status: 0, data: { ok: false, error: 'The Agenda server does not answer.' } })) as never };
     const { nav } = renderSidebar('timer');
     await waitFor(() => expect(useAgendaStore.getState().error).not.toBeNull());
-    expect(placeOf(nav, 'Waiting on you').querySelector('.c')).toBeNull();
+    expect(placeOf(nav, 'Today').querySelector('.c')).toBeNull();
     expect(within(nav).getByRole('alert')).toHaveTextContent('does not answer');
   });
 });

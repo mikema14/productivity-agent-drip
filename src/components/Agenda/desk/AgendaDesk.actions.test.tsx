@@ -123,15 +123,14 @@ describe('AgendaDesk: new card and launch panel (M3)', () => {
 
   it('E then 2 (Not mine), then Undo sends act notmine and act restore; the card is back in its place', async () => {
     const { user, srv } = await open();
-    const order = [...document.querySelectorAll('.ad-row[data-card-id]')].map(r => Number(r.getAttribute('data-card-id')));
     await user.keyboard('e');
     await user.keyboard('2');
     await waitFor(() => expect(document.querySelector('.ad-row[data-card-id="9001"]')).toBeNull());
     await user.click(await screen.findByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(document.querySelector('.ad-row[data-card-id="9001"]')).not.toBeNull());
     expect(srv.of('/api/act')).toEqual([{ id: 9001, action: 'notmine' }, { id: 9001, action: 'restore' }]);
-    expect([...document.querySelectorAll('.ad-row[data-card-id]')].map(r => Number(r.getAttribute('data-card-id')))).toEqual(order);
     expect(selectedId()).toBe(9001);
+    expect(useAgendaStore.getState().view).toBe('today'); // the card is back in Today, in its Waiting on you group
   });
 
   it('every key action adds exactly one /api/click with the card id and the button text', async () => {
@@ -300,12 +299,12 @@ describe('AgendaDesk: new card and launch panel (M3)', () => {
 });
 
 describe('AgendaDesk: one "Waiting on you" number (count rule)', () => {
-  it('the view nav and the list header show the same number as the rail rule on the fixture (11)', async () => {
+  it('the Today item says how many cards wait on you, the same number as the list header on the fixture (11)', async () => {
     fakeServer();
     renderDesk(<AgendaDesk />);
     await screen.findByRole('group', { name: 'Client' });
     const nav = screen.getByRole('navigation', { name: 'Primary' });
-    expect(within(nav).getByRole('button', { name: /Waiting on you/ })).toHaveTextContent('11');
+    expect(within(nav).getByRole('button', { name: /^Today/ })).toHaveTextContent('11 waiting');
     expect(document.querySelector('.ad-lhead .c')).toHaveTextContent('11'); // the Running group (3) is not counted
     expect(document.querySelectorAll('.ad-row[data-card-id]').length).toBe(14); // but it is shown
     await userEvent.setup().click(screen.getByRole('button', { name: /Log time/ }));

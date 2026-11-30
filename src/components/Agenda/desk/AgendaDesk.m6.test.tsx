@@ -80,7 +80,7 @@ describe('AgendaDesk M6: step rules, To card, collector errors, key hints', () =
     expect(useAgendaStore.getState().now?.info).toHaveLength(0);
   });
 
-  it('after To card the list and detail follow: Waiting on you, the promoted card selected and shown', async () => {
+  it('after To card the list and detail follow: Today (its Waiting on you group), the promoted card selected and shown', async () => {
     const user = userEvent.setup();
     server();
     renderDesk(<AgendaDesk />);
@@ -88,7 +88,7 @@ describe('AgendaDesk M6: step rules, To card, collector errors, key hints', () =
     await settle();
     await user.click(screen.getByRole('button', { name: /^For info/ }));
     await user.click(await screen.findByRole('button', { name: 'To card' }));
-    await waitFor(() => expect(useAgendaStore.getState().view).toBe('waiting'));
+    await waitFor(() => expect(useAgendaStore.getState().view).toBe('today'));
     expect(useAgendaStore.getState().selectedId).toBe(9030);
     expect(await screen.findByRole('heading', { name: /Fixture: Task closed by the client/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'To card' })).toBeNull();

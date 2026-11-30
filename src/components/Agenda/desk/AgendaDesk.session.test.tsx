@@ -291,7 +291,7 @@ describe('Folder search in the launch panel', () => {
 
 describe('Session on the Board\'s opened item', () => {
   it('the opened Backlog item on the Board has Session next to Start and Log; it opens the same launch panel in auto mode', async () => {
-    useAgendaStore.setState({ view: 'overview', overviewMode: 'board' });
+    useAgendaStore.setState({ view: 'overview' });
     const user = userEvent.setup();
     const srv = server();
     renderDesk(<AgendaDesk />);

@@ -93,7 +93,7 @@ describe('AgendaDesk: Today (C9)', () => {
     const headers = [...document.querySelectorAll('.ad-gh .c')].map(e => e.textContent);
     expect(headers).toEqual(['2', '2', '2']);
     expect(screen.getByTestId('today-count')).toHaveTextContent('6');
-    expect(within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('button', { name: /^Today/ })).toHaveTextContent('6');
+    expect(within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('button', { name: /^Today/ })).toHaveTextContent('2 waiting'); // the sidebar says how many cards wait on you
   });
 
   it('puts the client card before the plain one in Waiting on you, whatever order the server listed them', async () => {

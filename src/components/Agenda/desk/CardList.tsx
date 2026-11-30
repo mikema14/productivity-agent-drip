@@ -1,13 +1,11 @@
-import { forwardRef, useEffect, useRef, useState, type RefObject } from 'react';
+import { forwardRef } from 'react';
 import type { CardView } from './agendaStore';
 import { VIEW_LABEL, flatItems, headerCount, type DeskGroup } from './deskLogic';
-import IdeaLine from './IdeaLine';
-import FeedbackField from './FeedbackField';
-import NotesBacklog from './NotesBacklog';
+import DeskTop, { type DeskTopProps } from './DeskTop';
 import CardRow from './CardRow';
 import Kbd from './Kbd';
 
-interface Props {
+interface Props extends DeskTopProps {
   view: CardView;
   groups: DeskGroup[];
   selectedId: number | null;
@@ -15,10 +13,6 @@ interface Props {
   loaded: boolean;
   onSelect: (id: number) => void;
   onSearch: (text: string) => void;
-  ideaRef: RefObject<HTMLInputElement>;
-  onIdea: (text: string, to: 'now' | 'backlog') => Promise<boolean>;
-  /** The general feedback field (Feedback button), null = closed. */
-  feedback: { onSave: (text: string, images?: string[]) => Promise<boolean>; onClose: () => void } | null;
 }
 
 const EMPTY: Record<CardView, [string, string]> = {
@@ -29,18 +23,9 @@ const EMPTY: Record<CardView, [string, string]> = {
 };
 
 /** Middle column (B4): header with search, then the grouped rows. */
-const CardList = forwardRef<HTMLInputElement, Props>(function CardList({ view, groups, selectedId, search, loaded, onSelect, onSearch, ideaRef, onIdea, feedback }, searchRef) {
+const CardList = forwardRef<HTMLInputElement, Props>(function CardList({ view, groups, selectedId, search, loaded, onSelect, onSearch, ideaRef, onIdea, feedback, noise, onNoise }, searchRef) {
   const total = flatItems(groups).length;
   const counted = headerCount(view, groups);
-  // the Feedback button opens the notes list next to the note field; it stays after a note is saved (the list shows it), until Close
-  const [notes, setNotes] = useState(false);
-  const [saved, setSaved] = useState(0);
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (feedback) setNotes(true);
-    else if (wasOpen.current) setSaved(n => n + 1);
-    wasOpen.current = !!feedback;
-  }, [feedback]);
   return (
     <section className="ad-list" aria-label={VIEW_LABEL[view]}>
       <div className="ad-lhead">
@@ -64,9 +49,7 @@ const CardList = forwardRef<HTMLInputElement, Props>(function CardList({ view, g
           <Kbd>⌘K</Kbd>
         </label>
       </div>
-      <IdeaLine inputRef={ideaRef} onAdd={onIdea} />
-      {feedback ? <FeedbackField cardId={null} onSave={feedback.onSave} onClose={feedback.onClose} /> : null}
-      {notes ? <NotesBacklog reloadKey={saved} onClose={() => setNotes(false)} /> : null}
+      <DeskTop ideaRef={ideaRef} onIdea={onIdea} feedback={feedback} noise={noise} onNoise={onNoise} />
       <div className="ad-scroll" role="listbox" aria-label={`${VIEW_LABEL[view]} cards`}>
         {groups.map(g => (
           <div key={g.key} role="group" aria-label={g.label}>

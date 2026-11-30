@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react';
 import CardRow from './CardRow';
+import DeskTop, { type DeskTopProps } from './DeskTop';
 import { useTaskName } from '../../../hooks/useTaskName';
 import { PlanFocusTag } from './PlanItemDetail';
 import { FocusClock } from './DetailParts';
 import { capacityText, clockOf, todayCount, type Capacity, type MeetingRow, type PlanRow, type FocusRow, type TodayGroup, type TodayRow } from './todayLogic';
 
-interface Props {
+interface Props extends DeskTopProps {
   groups: TodayGroup[];
   selectedKey: string | null;
   capacity: Capacity;
@@ -84,7 +85,7 @@ function Row({ row, selected, onSelect }: { row: TodayRow; selected: boolean; on
 }
 
 /** Middle column of Today: one list for the day, in three groups, with the day's room left in the header. */
-export default function TodayView({ groups, selectedKey, capacity, loaded, offline, onSelect }: Props) {
+export default function TodayView({ groups, selectedKey, capacity, loaded, offline, onSelect, ideaRef, onIdea, feedback, noise, onNoise }: Props) {
   const total = todayCount(groups);
   return (
     <section className="ad-list" aria-label="Today">
@@ -93,6 +94,7 @@ export default function TodayView({ groups, selectedKey, capacity, loaded, offli
         <span className="c" data-testid="today-count">{total}</span>
         <span className="c" style={{ marginLeft: 'auto' }}>{new Date().toLocaleDateString('en-GB', DATE_FORMAT)} · <span data-testid="today-capacity">{capacityText(capacity)}</span></span>
       </div>
+      <DeskTop ideaRef={ideaRef} onIdea={onIdea} feedback={feedback} noise={noise} onNoise={onNoise} />
       <div className="ad-scroll" role="listbox" aria-label="Today rows">
         {offline && <div className="ad-gh" role="status">The Agenda server is not answering, so its cards are missing. Plan items are shown.</div>}
         {groups.map(g => (

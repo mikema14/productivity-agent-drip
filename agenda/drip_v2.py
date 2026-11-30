@@ -2307,7 +2307,7 @@ def now_view(conn, cfg: dict) -> dict:
                         "teams": sources.get("teams", {"fetched_at": None}),
                         "mail": sources.get("mail", {"fetched_at": None})},
             "cursor": meta_get(conn, "cursor"), "scores": week_scores(conn), "shadow": shadow_summary(conn),
-            "noise_suggestions": noise_suggestions(conn)}
+            "noise_suggestions": noise_suggestions(conn), "notes_open": notes_open(conn)}
 
 
 # ---------- the project of a card: Marek's pick (batch 1) ----------
@@ -2660,6 +2660,13 @@ def notes_view(conn) -> dict:
     notes = [{"id": r["id"], "at": r["at"], "about": r["about"], "text": r["text"], "files": json.loads(r["files"] or "[]"),
               "state": r["state"], "batch": r["batch"]} for r in rows]
     return {"ok": True, "notes": notes, "counts": {st: sum(n["state"] == st for n in notes) for st in NOTE_STATES}}
+
+
+def notes_open(conn) -> int:
+    """Notes about Drip that are not installed yet: the number next to "Drip backlog" in the sidebar."""
+    if "agenda_notes" not in existing_tables(conn):
+        return 0
+    return conn.execute("SELECT COUNT(*) FROM agenda_notes WHERE state != 'installed'").fetchone()[0]
 
 
 def note_state(conn, note_id: int, state: str, batch: str | None = None) -> dict:

@@ -1,8 +1,7 @@
 import type { AgendaCard, AgendaNow } from './agendaApi';
-import { ageText, isWaiting } from './deskLogic';
-import { allCards, hoursText, keyOf, type CardRow, type PlanRow, type TodayRow } from './todayLogic';
-import { openItems, planRow, sleepingCards, wakeDate, wakesText } from './laterLogic';
-import { effectiveTaskId } from '../../Plan/boardLogic';
+import { isWaiting } from './deskLogic';
+import { allCards, keyOf, type CardRow, type TodayRow } from './todayLogic';
+import { openItems, planRow, sleepingCards } from './laterLogic';
 import type { ListItem, ListItemColumn, TaskList } from '../../../types';
 
 /**
@@ -77,90 +76,7 @@ export function buildOverview({ now, items, lists }: OverviewInput): OverviewGro
     }));
 }
 
-export const overviewRows = (groups: OverviewGroup[], collapsed: readonly string[] = []): TodayRow[] =>
-  groups.filter(g => !collapsed.includes(g.key)).flatMap(g => g.rows);
-
-/** Open plan items + cards without an item in Waiting on you, Running and Later. */
 export const overviewCount = (groups: OverviewGroup[]): number => groups.reduce((n, g) => n + g.rows.length, 0);
 
 /** Cards in the rows that wait on Marek. */
 export const waitingRows = (groups: OverviewGroup[]): number => groups.flatMap(g => g.rows).filter(r => r.kind === 'card' && r.card.state !== 'snoozed' && isWaiting(r.card)).length;
-
-export interface RowFacts {
-  /** The Easy8 task number, null when there is none. */
-  taskId: string | null;
-  where: string;
-  lastMove: string;
-}
-
-const COLUMN_WORD: Record<ListItemColumn, string> = { today: 'Today', this_week: 'This week', backlog: 'Backlog' };
-
-/** `today`, `Wed`, `12 Nov`: a local calendar day (a stamp with a time is read as the local day it falls on). */
-export function dayText(stamp: string | null | undefined, todayDate: string): string {
-  const s = (stamp ?? '').trim();
-  if (!s) return '';
-  const day = /^\d{4}-\d\d-\d\d$/.test(s) ? new Date(`${s}T00:00:00`) : new Date(s.includes('T') || s.includes('Z') ? s : s.replace(' ', 'T') + 'Z');
-  if (Number.isNaN(day.getTime())) return '';
-  const local = new Date(day.getFullYear(), day.getMonth(), day.getDate());
-  const [ty, tm, td] = todayDate.split('-').map(Number);
-  const diff = Math.round((new Date(ty, tm - 1, td).getTime() - local.getTime()) / 86_400_000);
-  if (diff <= 0) return 'today';
-  return diff < 7 ? local.toLocaleDateString('en-GB', { weekday: 'short' }) : local.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-}
-
-/** The columns of one row: Task, Where it is, Last move. */
-export function describeRow(row: TodayRow, lists: TaskList[], todayDate: string, nowMs = Date.now()): RowFacts {
-  if (row.kind === 'plan') {
-    const it = (row as PlanRow).item;
-    const list = lists.find(l => l.id === it.list_id);
-    return {
-      taskId: effectiveTaskId(it, list),
-      where: `${COLUMN_WORD[it.column]}${row.card ? ' · from card' : ''}`,
-      // an item only knows when it entered Today or when it was added: say which
-      lastMove: it.today_since ? dayText(it.today_since, todayDate) : `added ${dayText(it.created_at, todayDate)}`,
-    };
-  }
-  if (row.kind === 'card') {
-    const c = row.card;
-    const task = c.task_id ?? c.plan?.task_id ?? null;
-    const when = c.state_since ?? c.created_at;
-    const age = ageText(when, nowMs);
-    const last = !age ? '' : age === 'now' ? 'now' : `${age} ago`;
-    if (c.state === 'snoozed') {
-      const wake = wakeDate(c);
-      return { taskId: task === null ? null : String(task), where: wake ? `Sleeping · wakes ${wakesText(wake, todayDate)}` : 'Sleeping', lastMove: last };
-    }
-    return { taskId: task === null ? null : String(task), where: isWaiting(c) ? `Waiting on you${c.draft ? ' · draft' : ''}` : 'Running', lastMove: last };
-  }
-  return { taskId: null, where: '', lastMove: '' };
-}
-
-/** `1 h 15 m` for the minutes tracked this week on a task, nothing when there are none. */
-export const timeText = (minutes: number | undefined): string => (minutes && minutes > 0 ? hoursText(minutes) : '');
-
-/** Minutes this week in a group: each task once. */
-export function groupMinutes(rows: TodayRow[], lists: TaskList[], todayDate: string, week: Record<string, number>): number {
-  const tasks = new Set(rows.map(r => describeRow(r, lists, todayDate).taskId).filter((t): t is string => !!t));
-  return [...tasks].reduce((n, t) => n + (week[t] ?? 0), 0);
-}
-
-/** The moment of a row's last move, for the flat list (0 when unknown). */
-function lastMoveMs(row: TodayRow): number {
-  const stamp = row.kind === 'plan' ? row.item.today_since ?? row.item.created_at : row.kind === 'card' ? row.card.state_since ?? row.card.created_at : null;
-  const s = (stamp ?? '').trim();
-  if (!s) return 0;
-  const t = /^\d{4}-\d\d-\d\d$/.test(s) ? new Date(`${s}T00:00:00`).getTime() : new Date(s.includes('T') || s.includes('Z') ? s : s.replace(' ', 'T') + 'Z').getTime();
-  return Number.isNaN(t) ? 0 : t;
-}
-
-export const FLAT_KEY = 'flat';
-
-/** The toolbar of the Overview applied to the groups: Only with task id keeps the rows with a task number; Group by list off makes one flat list, the latest move first. */
-export function arrangeOverview(groups: OverviewGroup[], lists: TaskList[], todayDate: string, opts: { groupByList: boolean; onlyWithTask: boolean }): OverviewGroup[] {
-  const kept = opts.onlyWithTask
-    ? groups.map(g => ({ ...g, rows: g.rows.filter(r => !!describeRow(r, lists, todayDate).taskId) })).filter(g => g.rows.length > 0)
-    : groups;
-  if (opts.groupByList) return kept;
-  const rows = kept.flatMap(g => g.rows).map((r, n) => ({ r, n, t: lastMoveMs(r) })).sort((a, b) => b.t - a.t || a.n - b.n).map(x => x.r);
-  return rows.length ? [{ key: FLAT_KEY, label: 'All open', rows }] : [];
-}

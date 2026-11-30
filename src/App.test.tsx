@@ -51,14 +51,14 @@ describe('App', () => {
   it('Agenda is one click away, and Overview and Review are one click from Agenda', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(sidebar().getByRole('button', { name: /Waiting on you/ }));
+    await user.click(sidebar().getByRole('button', { name: /^Today/ }));
     expect(screen.getByText('AgendaView')).toBeInTheDocument();
-    expect(sidebar().getByRole('button', { name: /Waiting on you/ })).toHaveAttribute('aria-current', 'page');
+    expect(sidebar().getByRole('button', { name: /^Today/ })).toHaveAttribute('aria-current', 'page');
 
     await user.click(sidebar().getByRole('button', { name: /^Overview/ }));
     expect(sidebar().getByRole('button', { name: /^Overview/ })).toHaveAttribute('aria-current', 'page');
 
-    await user.click(sidebar().getByRole('button', { name: /Waiting on you/ }));
+    await user.click(sidebar().getByRole('button', { name: /^Today/ }));
     await user.click(sidebar().getByRole('button', { name: /Review/ }));
     expect(screen.getByText('DailyLogView')).toBeInTheDocument();
   });
@@ -66,7 +66,7 @@ describe('App', () => {
   it('from every screen one click reaches every place, and exactly one place is current', async () => {
     const user = userEvent.setup();
     render(<App />);
-    const places = [/Waiting on you/, /Running/, /^Later/, /^Overview/, /^History/, /Log time/, /For info/, /^Now/, /^Review/, /^Settings/];
+    const places = [/^Today/, /Running/, /^Later/, /Log time/, /For info/, /^Overview/, /^History/, /^Now/, /^Review/, /^Settings/];
     const current = () => sidebar().getAllByRole('button').filter(b => b.getAttribute('aria-current') === 'page');
     for (const from of places) {
       await user.click(sidebar().getByRole('button', { name: from }));
@@ -96,7 +96,6 @@ describe('App', () => {
     await user.click(screen.getByRole('button', { name: 'All today' }));
     expect(screen.getByText('AgendaView')).toBeInTheDocument();
     expect(useAgendaStore.getState().view).toBe('overview');
-    expect(useAgendaStore.getState().overviewMode).toBe('board');
     expect(sidebar().getByRole('button', { name: /^Overview/ })).toHaveAttribute('aria-current', 'page');
   });
 });

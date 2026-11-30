@@ -21,7 +21,6 @@ function App() {
     if (view === 'lists' || view === 'all-lists') {
       const agenda = useAgendaStore.getState();
       agenda.setView('overview');
-      agenda.setOverviewMode('board');
       agenda.sendCommand('view');
       setView('agenda');
       return;
