@@ -2086,6 +2086,7 @@ def shadow_lines(conn, cards: list[dict]) -> None:
 
 def now_view(conn, cfg: dict) -> dict:
     wake_snoozed(conn)
+    sync_archived_cards(conn)
     sync_plan(conn)
     sync_feedback_cards(conn)
     q = ",".join("?" * len(CARD_STATES))
@@ -2185,6 +2186,32 @@ def plan_of(conn, item_id) -> dict | None:
     r = st[1]
     return {"item_id": r["id"], "column": r["col"], "title": r["title"], "list": r["list_name"],
             "task_id": int(t) if (t := r["list_task"] or r["item_task"]) and str(t).isdigit() else None}
+
+
+def sync_archived_cards(conn):
+    """Every /api/now, before sync_plan: a card whose Backlog item was archived in the plan (drip_plan.py remove) is closed:
+    dismissed when it was new, snoozed or waiting (only cards that are the item's own: made by Session or the feedback prep;
+    a card Later put aside from a mail or task comes back as before), done when it was running or stuck (any card). Its background session is Marek's
+    work and is never stopped here. A deleted item (no row at all) is left to sync_plan; un-archiving the item never
+    reopens a closed card."""
+    try:
+        q = ",".join("?" * 5)
+        for r in conn.execute(f"""SELECT * FROM agenda_items WHERE state IN ({q}) AND id IN
+                                  (SELECT item_id FROM agenda_links WHERE kind = 'plan_item')""",
+                              ("new", "snoozed", "waiting", "running", "stuck")).fetchall():
+            if plan_state(conn, r["id"]):  # an open or a done item: sync_plan and the card's own actions handle it
+                continue
+            rows = [conn.execute(PLAN_SQL + " WHERE i.id = ?", (l["ref"],)).fetchone() for l in conn.execute(
+                "SELECT ref FROM agenda_links WHERE item_id = ? AND kind = 'plan_item'", (r["id"],)).fetchall()]
+            if not any(x is not None for x in rows):  # every linked item is deleted
+                continue
+            running = r["state"] in ("running", "stuck")
+            if not running and r["source"] not in ("plan", "drip"):
+                continue  # a card Later put aside from real work (mail, Easy8, ...) comes back via sync_plan: nothing deferred is lost
+            to = "done" if running else "dismissed"
+            set_state(conn, r, to, {"note": "plan item archived"}, **({"snooze_until": None} if r["state"] == "snoozed" else {}))
+    except sqlite3.OperationalError:
+        return
 
 
 def sync_plan(conn):
