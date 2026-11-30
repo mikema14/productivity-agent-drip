@@ -136,7 +136,7 @@ describe('AgendaDesk: the draft (M4)', () => {
     } finally { style.remove(); }
   });
 
-  it('Teams and idea cards have no Approve and ⌘↵ sends nothing; Copy text puts draft.plain on the clipboard', async () => {
+  it('Teams and idea cards have no Approve and ⌘↵ sends nothing; Copy reply (Copy text on an idea) puts draft.plain on the clipboard', async () => {
     const { user, srv } = await open();
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
@@ -146,14 +146,31 @@ describe('AgendaDesk: the draft (M4)', () => {
       await user.keyboard(cmdEnter);
       await settle();
       const plain = srv.base.cards.find(c => c.id === id)!.draft!.plain!;
-      await user.click(screen.getByRole('button', { name: 'Copy text' }));
+      await user.click(screen.getByRole('button', { name: id === 9008 ? 'Copy reply' : 'Copy text' }));
       await settle();
       expect(writeText).toHaveBeenLastCalledWith(plain);
     }
     expect(srv.of('/api/approve')).toHaveLength(0);
-    expect(srv.clicks().filter(c => c.what === 'Copy text')).toHaveLength(2);
+    expect(srv.clicks().filter(c => c.what === 'Copy reply' || c.what === 'Copy text').map(c => c.what)).toEqual(['Copy reply', 'Copy text']);
     // the idea's table draft is shown formatted; the copy is the plain text
     expect(srv.base.cards.find(c => c.id === 9009)!.draft!.plain).not.toContain('|');
+  });
+
+  it('batch 2: a Teams or mail draft never says Sent or Send; it offers Copy reply and Close, and Close closes like the old button', async () => {
+    const { user, srv } = await open();
+    await select(9008); // Teams draft
+    expect(screen.getByRole('button', { name: 'Copy reply' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
+    for (const bad of [/Sent in Teams/, /Sent by mail/, /^Send/]) expect(screen.queryByRole('button', { name: bad })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await settle();
+    expect(srv.of('/api/act')).toEqual([{ id: 9008, action: 'done' }]);  // the same action the old "Sent in Teams" sent
+    expect(srv.clicks().slice(-1)).toEqual([{ id: 9008, what: 'Close' }]);
+    await select(9007); // mail draft
+    expect(screen.getByRole('button', { name: 'Copy reply' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Approve and create draft in Outlook/ })).toBeTruthy();
+    for (const bad of [/Sent in Teams/, /Sent by mail/, /^Send/]) expect(screen.queryByRole('button', { name: bad })).toBeNull();
   });
 
   it('a refused Approve ({ok: false, reason}) shows the reason in full at the button and the card stays', async () => {

@@ -206,15 +206,23 @@ export function DetailDraft({ card, actions }: { card: AgendaCard; actions: Deta
             <>
               {tt ? (
                 <>
-                  <button type="button" className="ad-btn pri lg" onClick={() => actions.onCopy(card)}>{LABEL.copy}</button>
+                  <button type="button" className="ad-btn pri lg" onClick={() => actions.onCopy(card)}>{card.source === 'teams' ? LABEL.copyReply : LABEL.copy}</button>
                   {card.source === 'teams'
-                    ? <button type="button" className="ad-btn lg" disabled={actions.busy} title="You sent the text in Teams yourself" onClick={() => actions.onAct(card, 'sent')}>{LABEL.sentInTeams}</button>
+                    ? <button type="button" className="ad-btn lg" disabled={actions.busy} title="Closes the card. Drip sends nothing to Teams" onClick={() => actions.onAct(card, 'sent')}>{LABEL.close}</button>
                     : <button type="button" className="ad-btn lg" disabled={actions.busy} onClick={() => actions.onAct(card, 'done')}>{ACT.done.label}</button>}
                 </>
               ) : canApprove(card) ? (
-                <button type="button" className="ad-btn pri lg" data-key="⌘↵" disabled={actions.busy} onClick={() => actions.onApprove(card)}>
-                  {actions.busy ? (mail ? 'Creating draft…' : 'Posting…') : (mail ? LABEL.approveMail : LABEL.approveEasy8)}
-                </button>
+                <>
+                  <button type="button" className="ad-btn pri lg" data-key="⌘↵" disabled={actions.busy} onClick={() => actions.onApprove(card)}>
+                    {actions.busy ? (mail ? 'Creating draft…' : 'Posting…') : (mail ? LABEL.approveMail : LABEL.approveEasy8)}
+                  </button>
+                  {mail ? (
+                    <>
+                      <button type="button" className="ad-btn lg" onClick={() => actions.onCopy(card)}>{LABEL.copyReply}</button>
+                      <button type="button" className="ad-btn lg" disabled={actions.busy} title="Closes the card. Drip sends no mail" onClick={() => actions.onAct(card, 'sent')}>{LABEL.close}</button>
+                    </>
+                  ) : null}
+                </>
               ) : null}
               <button type="button" className="ad-btn lg" data-key="E" onClick={() => actions.setMode(card.id, 'edit')}>{LABEL.edit}</button>
               <button type="button" className="ad-btn lg" data-key="R" onClick={() => actions.setMode(card.id, mode === 'reply' ? undefined : 'reply')}>{LABEL.reply}</button>

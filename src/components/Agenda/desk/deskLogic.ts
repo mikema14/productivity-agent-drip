@@ -151,7 +151,7 @@ export function cardStatus(c: AgendaCard): CardStatus {
     case 'approved': return { dot: 'done', label: mail ? 'Draft in Outlook' : 'Posted to Easy8', tone: 'gr' };
     case 'info': return { dot: 'info', label: 'For info', tone: 'plain' };
     // the words of today's buttons, never the raw state word
-    case 'done': return { dot: 'done', label: c.source === 'teams' ? 'Sent in Teams' : 'Done', tone: 'gr' };
+    case 'done': return { dot: 'done', label: 'Done', tone: 'gr' };
     case 'answered': return { dot: 'done', label: 'You answered', tone: 'plain' };
     case 'dismissed': return { dot: 'info', label: 'Closed', tone: 'plain' };
     case 'snoozed': return c.plan

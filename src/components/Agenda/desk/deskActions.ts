@@ -31,8 +31,8 @@ export const LABEL = {
   openChat: 'Open chat',
   ignore: 'Ignore',
   copy: 'Copy text',
+  copyReply: 'Copy reply',
   done: 'Done',
-  sentInTeams: 'Sent in Teams',
   tryAgain: 'Try again',
   log: 'Log',
   noTime: 'No time',
@@ -57,7 +57,7 @@ export const ACT: Record<ActKind, { action: string; label: string; toast: string
   notmine: { action: 'notmine', label: LABEL.notMine, toast: 'Closed: not mine. It goes into the lessons as noise.', undo: true },
   ignore: { action: 'dismiss', label: LABEL.ignore, toast: 'Hidden', undo: true },
   done: { action: 'done', label: LABEL.done, toast: 'Done. The card is below in Log time.', undo: false },
-  sent: { action: 'done', label: LABEL.sentInTeams, toast: 'Done. The card is below in Log time.', undo: false },
+  sent: { action: 'done', label: LABEL.close, toast: 'Closed. The card is below in Log time.', undo: false },
   notime: { action: 'notime', label: LABEL.noTime, toast: 'No time', undo: false },
   promote: { action: 'promote', label: LABEL.toCard, toast: 'Moved to the cards', undo: false },
 };

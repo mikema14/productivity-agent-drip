@@ -82,7 +82,7 @@ describe('deskLogic', () => {
 
   it('raw state words become the labels of today\'s buttons; a draft dot differs from a done dot', () => {
     expect(cardStatus(card(1, { state: 'done', source: 'idea' })).label).toBe('Done');
-    expect(cardStatus(card(1, { state: 'done', source: 'teams' })).label).toBe('Sent in Teams');
+    expect(cardStatus(card(1, { state: 'done', source: 'teams' })).label).toBe('Done');
     expect(cardStatus(card(1, { state: 'dismissed' })).label).toBe('Closed');
     expect(cardStatus(card(1, { state: 'snoozed', plan: { item_id: 'x', column: 'this_week', title: 't', task_id: null } })).label).toBe('Later, in This week');
     for (const st of ['done', 'answered', 'dismissed', 'snoozed'] as const) expect(cardStatus(card(1, { state: st })).label).not.toBe(st);

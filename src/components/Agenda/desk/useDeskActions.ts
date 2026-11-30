@@ -424,11 +424,11 @@ export function useDeskActions(onUndone: (id: number) => void) {
     else say((r.data as Reply).already_open ? 'The chat is already open in the Claude app, switching to it.' : 'The chat is opening in the Claude app.');
   }), [once, say]);
 
-  /** Copy text (Teams and idea drafts): the card's `plain` text, else the original text. Never the formatted view. */
+  /** Copy reply (Teams and mail drafts) / Copy text (idea drafts): the card's `plain` text, else the original text. Never the formatted view. */
   const copy = useCallback(async (card: AgendaCard) => {
     const text = card.draft?.plain ?? card.draft?.text ?? '';
     if (!text) return;
-    void logClick(card.id, LABEL.copy);
+    void logClick(card.id, card.source === 'teams' || card.source === 'mail' ? LABEL.copyReply : LABEL.copy);
     let ok = false;
     try { await navigator.clipboard.writeText(text); ok = true; } catch {
       const t = document.createElement('textarea');
@@ -437,7 +437,7 @@ export function useDeskActions(onUndone: (id: number) => void) {
       try { ok = document.execCommand('copy'); } catch { ok = false; }
       t.remove();
     }
-    if (ok) say('Copied. Send it in Teams yourself, then click Sent in Teams.'); else say('Copying failed, select the text by hand.', { error: true });
+    if (ok) say(card.source === 'teams' ? 'Copied. Paste it into Teams yourself, then click Close.' : card.source === 'mail' ? 'Copied. Paste it into your mail yourself, then click Close.' : 'Copied.'); else say('Copying failed, select the text by hand.', { error: true });
   }, [say]);
 
   return {
