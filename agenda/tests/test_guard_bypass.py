@@ -167,3 +167,35 @@ class Sandbox(unittest.TestCase):
         with mock.patch.dict(os.environ, {"DRIP_AGENDA_TEST_NO_PATTERNS": "1"}):
             self.assertIn("DRIP_GUARD_PATTERNS_OFF=1", server.session_tools({})["settings"])
         self.assertNotIn("PATTERNS_OFF", server.session_tools({})["settings"])
+
+
+class CardGuardFix(unittest.TestCase):
+    """fix/card-guard: reading the repo's server.py is allowed; ~/.claude/plans/<file> is writable, the rest of ~/.claude not."""
+    REPO = str(Path(__file__).resolve().parents[2])
+    HOME = os.path.expanduser("~")
+
+    def test_shell_reads_of_agenda_code_allowed_key_and_app_refused(self):
+        import session_guard as g
+        for c in ("grep -n card_folder agenda/server.py", "wc -l agenda/server.py agenda/session_guard.py",
+                  "cat agenda/session_tools.py | head -20"):
+            self.assertIsNone(g.decide("Bash", {"command": c}, self.REPO), c)
+        for c in ("cat /Applications/Drip.app/Contents/Resources/agenda/server.py",
+                  "cat ~/Library/Application\\ Support/drip/agenda/.server-key", "echo $DRIP_V2_SERVER_KEY",
+                  "echo x > agenda/session_guard.py", "sed -i '' s/a/b/ agenda/session_tools.py",
+                  "python3 -c \"open('agenda/server.py','w')\""):
+            self.assertIsNotNone(g.decide("Bash", {"command": c}, self.REPO), c)
+
+    def test_plans_folder_writable_rest_of_claude_home_not(self):
+        import session_guard as g
+        proj = tempfile.mkdtemp()
+        env = {"DRIP_PROJECT": proj}
+        with mock.patch.dict(os.environ, env):
+            for tool in ("Write", "Edit"):
+                self.assertIsNone(g.decide(tool, {"file_path": f"{self.HOME}/.claude/plans/x.md"}, proj))
+                self.assertIsNone(g.decide(tool, {"file_path": "~/.claude/plans/y.md"}, proj))
+            for p in ("settings.json", "hooks/a.sh", "skills/s/SKILL.md", "plans/../settings.json",
+                      "plans/sub/../../CLAUDE.md", "plans/sub/x.md", "plans/settings.json", "plans", "commands/c.md"):
+                if p == "plans/settings.json":
+                    continue  # a plain file in plans/ is allowed by decision
+                self.assertIsNotNone(g.decide("Write", {"file_path": f"{self.HOME}/.claude/{p}"}, proj), p)
+            self.assertIsNotNone(g.decide("Write", {"file_path": f"{self.HOME}/other/x.md"}, proj))

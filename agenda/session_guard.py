@@ -70,8 +70,11 @@ def decide(tool: str, args: dict, cwd: str | None = None) -> str | None:
             project = os.path.realpath(os.environ.get("DRIP_PROJECT") or cwd or "")
             drafts = os.path.realpath(os.environ.get("DRIP_DRAFTS") or str(HERE / "data" / "drafts"))
             under = lambda root: bool(root) and (real == root or real.startswith(root.rstrip("/") + "/"))
+            plans = os.path.join(os.path.realpath(os.path.join(home, ".claude")), "plans")
             if under(drafts):
                 pass
+            elif all(os.path.dirname(c) in (os.path.join(home, ".claude", "plans"), plans) for c in (norm, real)):
+                pass  # Plan mode's plan file: a plain file directly in ~/.claude/plans/, nothing else under ~/.claude
             elif not (project and under(project)):
                 return f"{tool} refused: a session writes only in its project folder (Outputs/ for new files) and the drafts folder."
             else:

@@ -78,7 +78,8 @@ SECRET_FILES = [
 PROTECTED_PATHS = [
     ("Claude Code settings files (hooks run outside the sandbox)", r"/\.claude/settings[^/]*\.json$"),
     ("MCP server settings (.mcp.json)", r"(?:^|/)\.mcp\.json$"),
-    ("Claude Code home (~/.claude: hooks, skills, settings)", r"^{HOME}/\.claude(?:/|$)"),
+    # everything under ~/.claude except plain files directly in ~/.claude/plans/ (Plan mode's plan file)
+    ("Claude Code home (~/.claude: hooks, skills, settings)", r"^{HOME}/\.claude(?:/(?!plans/[^/]+$)|$)"),
     ("project hooks and skills (.claude/hooks, .claude/skills)", r"/\.claude/(?:hooks|skills|commands|agents)(?:/|$)"),
     ("macOS launch agents", r"/Library/Launch(?:Agents|Daemons)(?:/|$)"),
     ("shell startup files", r"(?:^|/)\.(?:zshrc|zprofile|zshenv|zlogin|bashrc|bash_profile|bash_login|profile)$"),
@@ -99,6 +100,11 @@ _WRITES = (r">(?!&)(?!\s*/dev/null\b)|\btee\b|\b(?:cp|mv|rm|ln|dd|install|touch|
            r"python[0-9.]*|node|ruby|osascript|sqlite3|git)\b")
 BASH_WRITE_DENY = ("writing to settings, hooks, startup files or launch agents",
                    rf"(?=[\s\S]*(?:{_MENTION}))(?=[\s\S]*(?:{_WRITES}))")
+# In dev (DRIP_AGENDA=1) the guard that runs is the repo's agenda/session_guard.py (server.py: GUARD = HERE / ...), so a
+# shell command that names the guard or the code that starts it and writes is refused; reading stays allowed.
+GUARD_CODE = r"server\.py|session_guard\.py|session_tools\.py"
+BASH_GUARD_WRITE_DENY = ("writing to the Agenda server or guard code",
+                         rf"(?=[\s\S]*(?:{GUARD_CODE}))(?=[\s\S]*(?:{_WRITES}))")
 
 # Shell commands a session may not run: (why, regex on the whole command).
 BASH_DENY = [
@@ -120,8 +126,11 @@ BASH_DENY = [
                           r"--method[\s=]+['\"]?(?:POST|PUT|PATCH|DELETE)|(?-i:\s(?:POST|PUT|PATCH|DELETE)\b)|--form)"),
     ("Approve and time are only Marek's clicks", r"drip_v2\.py['\"]?\s+(approve|time|ingest|init|lock|suggest|idea)\b"),
     ("time goes only through Review in Drip", r"drip_log\.py|drip_plan\.py"),
-    ("Drip's key and code", r"\.server-key|DRIP_V2_SERVER_KEY|server\.py|session_guard\.py|session_tools\.py|Drip\.app"),
+    # Reading the repo's server.py / guard files is allowed (a "Drip fix" card works on them); the server key and the
+    # installed app (its agenda/ copy is the guard that runs when packaged) stay refused.
+    ("Drip's key and installed app", r"\.server-key|DRIP_V2_SERVER_KEY|Drip\.app"),
     ("mail and messages from the Mac", r"\bosascript\b|\bsendmail\b|\bmail\s+-s\b"),
     BASH_WRITE_DENY,
+    BASH_GUARD_WRITE_DENY,
     ("git push and posts", r"\bgit\s+push\b|\bgh\s+(pr|issue|api)\b[^|;&]*(create|comment|merge|-X|--method)|\bglab\b"),
 ]
