@@ -2125,6 +2125,8 @@ def card_out(conn, r) -> dict:
     out["focus_minutes_today"], out["focus_sessions_today"] = focus_today(conn, r["id"])
     out["plan"] = plan_of(conn, r["id"])
     out["snooze_until"] = r["snooze_until"] if "snooze_until" in r.keys() else None
+    if r["state"] == "approved" and r["draft_text"] is not None:  # the finish screen says what the post changed
+        out["posted"] = {"assignee_name": r["draft_assignee_name"], "status_name": r["draft_status_name"]}
     out["shadow"] = shadow_of(conn, r)
     if r["draft_text"] is not None and r["state"] in ("waiting", "approving", "approve_failed"):
         out["draft"] = {"text": r["draft_text"], "hash": r["draft_hash"],

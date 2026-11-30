@@ -301,3 +301,7 @@ nav[aria-label='Primary'] :focus-visible { outline: 2px solid var(--b-acc); outl
 .ad-hwhat { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ad-hwhat .ad-st { margin-top: 0; }
 .ad-hwhat .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+.ad-sessum { margin-top: 12px; font-size: 13px; color: var(--b-2); } .ad-sessum .k { display: block; font-size: 11.5px; color: var(--b-3); margin-bottom: 2px; }
+.ad-sessum ul { margin: 0; padding-left: 18px; } .ad-sessum li { margin: 2px 0; overflow-wrap: anywhere; color: var(--b-fg); }
+.ad-report { margin-top: 14px; border-radius: 8px; padding: 9px 12px; font-size: 13.5px; background: var(--b-hover); } .ad-report p { margin: 2px 0; overflow-wrap: anywhere; }

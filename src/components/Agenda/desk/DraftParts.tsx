@@ -17,8 +17,20 @@ function Chat({ card, actions }: { card: AgendaCard; actions: DetailActions }) {
   return card.session_id ? <button type="button" className="ad-btn ghost" data-key="C" onClick={() => actions.onChat(card)}>{LABEL.openChat}</button> : null;
 }
 
-/** Running (live time since the state began) and posting. */
-export function DetailRunning({ card }: { card: AgendaCard }) {
+/** What the session said last, as 2 or 3 short lines, so the card needs no Open chat for the gist (B check 4). */
+export function SessionSummary({ card }: { card: AgendaCard }) {
+  const lines = card.session?.summary ?? [];
+  if (!lines.length) return null;
+  return (
+    <div className="ad-sessum" data-testid="session-summary">
+      <span className="k">Session said</span>
+      <ul>{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+    </div>
+  );
+}
+
+/** Running (live time since the state began) and posting; a session that handed its turn back can be answered here. */
+export function DetailRunning({ card, actions }: { card: AgendaCard; actions: DetailActions }) {
   const [tick, setTick] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setTick(Date.now()), 1000);
@@ -29,9 +41,18 @@ export function DetailRunning({ card }: { card: AgendaCard }) {
     ? (card.source === 'mail' ? 'Creating a draft in Outlook…' : 'Posting to Easy8…')
     : sessionText(card.session);
   const time = elapsedText(card.state_since, tick);
+  const key = `reply-${card.id}`;
+  const value = actions.textOf(key) ?? '';
+  const quiet = !!card.session?.quiet;
   return (
     <>
       <div className="ad-note or" style={wide}>{base}{time ? <> · <span className="ad-id" data-testid="elapsed">{approving ? 'for' : 'running'} {time}</span></> : null}</div>
+      {approving ? null : <SessionSummary card={card} />}
+      {approving || !card.session ? null : (
+        <Field id={key} value={value} placeholder={quiet ? 'Answer the session… (Enter sends)' : 'The session is working; you can answer when it hands over'} label="Your answer to the session"
+          button={LABEL.answer} primary busy={actions.busy || !quiet} locked={!quiet} max={500}
+          onChange={v => actions.setText(key, v)} onSend={() => { if (value.trim() && quiet) actions.onReply(card, value, true); }} onEscape={() => undefined} />
+      )}
       {approving ? null : (
         <div className="ad-acts"><button type="button" className="ad-btn" disabled title="The chat can be opened once the session hands over the result">{LABEL.openChat}</button></div>
       )}
@@ -39,8 +60,8 @@ export function DetailRunning({ card }: { card: AgendaCard }) {
   );
 }
 
-function Field({ id, value, placeholder, label, button, primary, busy, focus, onChange, onSend, onEscape }: {
-  id: string; focus?: boolean; value: string; placeholder: string; label: string; button: string; primary?: boolean; busy: boolean;
+function Field({ id, value, placeholder, label, button, primary, busy, focus, max, locked, onChange, onSend, onEscape }: {
+  id: string; focus?: boolean; /** Longest text (the session gets only Marek's words, kept short). */ max?: number; /** The field cannot be used now (the session is still working). */ locked?: boolean; value: string; placeholder: string; label: string; button: string; primary?: boolean; busy: boolean;
   onChange: (v: string) => void; onSend: () => void; onEscape: () => void;
 }) {
   return (
@@ -50,6 +71,8 @@ function Field({ id, value, placeholder, label, button, primary, busy, focus, on
         type="text"
         aria-label={label}
         autoFocus={focus}
+        maxLength={max}
+        disabled={locked}
         value={value}
         placeholder={placeholder}
         onChange={e => onChange(e.target.value)}
@@ -73,6 +96,7 @@ export function DetailQuestion({ card, actions }: { card: AgendaCard; actions: D
   return (
     <>
       <div className="ad-note or"><b>The session needs your decision:</b> {card.reason ? <Markdown text={card.reason} className="md inline" /> : null}</div>
+      <SessionSummary card={card} />
       <Field id={`reply-${card.id}`} value={value} placeholder="Your answer… (Enter sends)" label="Your answer" button={LABEL.answer} primary busy={actions.busy}
         onChange={v => actions.setText(key, v)} onSend={send} onEscape={() => undefined} />
       <div className="ad-acts"><Chat card={card} actions={actions} /><span className="sp" /><Ignore card={card} actions={actions} /></div>
@@ -86,6 +110,7 @@ export function DetailStuck({ card, actions }: { card: AgendaCard; actions: Deta
   return (
     <>
       <div className="ad-note red" role={failed ? undefined : 'status'}>{failed && card.reason && card.source !== 'mail' ? 'Posting failed: ' : ''}{card.reason || 'It got stuck.'}</div>
+      {failed ? null : <SessionSummary card={card} />}
       {failed ? null : (
         <div className="ad-acts">
           <button type="button" className="ad-btn pri lg" data-key="↵" disabled={actions.busy} onClick={() => actions.onTryAgain(card)}>{actions.busy ? 'Preparing…' : LABEL.tryAgain}</button>
@@ -151,6 +176,7 @@ export function DetailDraft({ card, actions }: { card: AgendaCard; actions: Deta
   const note = actions.noticeOf(card.id);
   return (
     <>
+      <SessionSummary card={card} />
       <div className="ad-doc">
         <div className="dh">{metaOf(card)}{d.version && d.version > 1 ? ` · version ${d.version}` : ''}</div>
         {mode === 'edit' && open ? (

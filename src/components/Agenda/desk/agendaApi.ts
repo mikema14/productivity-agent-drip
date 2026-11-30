@@ -80,7 +80,9 @@ export interface AgendaCard {
   focus_minutes_today?: number;
   focus_sessions_today?: number;
   /** The background session of the card, when it has one. */
-  session?: { id: string; state: string | null; label: string | null; name?: string | null } | null;
+  session?: { id: string; state: string | null; label: string | null; name?: string | null; /** The session is not working on a turn now (it can be answered). */ quiet?: boolean; /** 2 to 3 short lines of its latest answer. */ summary?: string[] } | null;
+  /** An approved card: what the post changed on the task (assignee, status). */
+  posted?: { assignee_name: string | null; status_name: string | null } | null;
   /** Made-up card (fixture or test task). */
   is_test?: boolean;
   /** Later (C3): the open plan item this card is joined to, else null. */

@@ -1627,7 +1627,7 @@ def send_to_session(card: dict, text: str) -> dict:
 
 
 def close_card(item: int, minutes: int | None, task: str | None, guard=None) -> dict:
-    """Marek closes a card in Drip (Finish, or Log on a finished card): the card is done, with minutes one Review row on its task
+    """Marek closes a card in Drip (Log / Finish on a finished card): the card is done, with minutes one Review row on its task
     joined to the card, and the card's session gets "/finish, log 2h" (once). Asked twice, nothing is doubled."""
     with time_lock:
         card = find_card(item)
@@ -1834,15 +1834,6 @@ class Handler(BaseHTTPRequestHandler):
             if d.get("status_id"):
                 args += ["--status-id", str(d["status_id"]), "--status-name", d.get("status_name") or ""]
             return self._json(drip(args))
-        if p == "/api/finish":  # Finish: close the card here and tell its session (B check 3, 5)
-            m = body.get("minutes")
-            if m is not None and (not isinstance(m, int) or isinstance(m, bool) or not 1 <= m <= 600):
-                return self._json({"ok": False, "error": "The duration must be 1 to 600 minutes."}, 400)
-            task = body.get("task")
-            task = str(task).strip() if task not in (None, "") else None
-            if task is not None and not re.fullmatch(r"[0-9]{1,9}", task):
-                return self._json({"ok": False, "error": "The Easy8 task number must be digits only."}, 400)
-            return self._json(close_card(item, m, task, guard=lambda c: c["state"] not in ("approving", "dismissed")))
         if p == "/api/time":
             m = body.get("minutes")
             if not isinstance(m, int) or isinstance(m, bool) or not 1 <= m <= 600:

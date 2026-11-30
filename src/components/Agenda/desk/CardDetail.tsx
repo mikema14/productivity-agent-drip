@@ -119,7 +119,7 @@ export default function CardDetail({ item, view, now, onBack, onPrev, onNext, ac
           {inLog ? <DetailLogTime card={c} actions={actions} /> : null}
           {!inLog && c.state === 'new' ? <DetailNew card={c} actions={actions} /> : null}
           {!inLog && c.state === 'info' ? <DetailInfo card={c} actions={actions} /> : null}
-          {!inLog && (c.state === 'running' || c.state === 'approving') ? <DetailRunning card={c} /> : null}
+          {!inLog && (c.state === 'running' || c.state === 'approving') ? <DetailRunning card={c} actions={actions} /> : null}
           {!inLog && c.state === 'waiting' && !c.draft ? <DetailQuestion card={c} actions={actions} /> : null}
           {!inLog && (c.state === 'stuck' || c.state === 'approve_failed') ? <DetailStuck card={c} actions={actions} /> : null}
           {c.draft && c.source === 'lesson' ? <DetailLesson card={c} actions={actions} /> : null}

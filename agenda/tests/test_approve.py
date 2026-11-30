@@ -82,6 +82,18 @@ class Approve(unittest.TestCase):
         self.assertTrue(again["ok"], again)
         self.assertEqual(self.posts(), 1)
 
+    def test_an_approved_card_links_to_the_posted_comment_and_says_what_changed(self):
+        # B check 5: the finish screen opens the comment Drip posted, not just "Posted to Easy8"
+        c = sqlite3.connect(self.db)
+        c.execute("UPDATE agenda_items SET url = 'https://es.easy8.com/issues/704221#change-5' WHERE id = 1")
+        c.commit(); c.close()
+        h = self.draft("Dear Marcos,\n\nThe flow runs again.\n")
+        out = self.run_cli("approve", "--item", "1", "--draft-hash", h)
+        self.assertEqual(out["state"], "approved", out)
+        card = [x for x in self.run_cli("now")["cards"] + self.run_cli("now")["to_log"] if x["id"] == 1][0]
+        self.assertRegex(card["out_link"], r"^https://es\.easy8\.com/issues/704221#change-\d+$")
+        self.assertEqual(card["posted"], {"assignee_name": None, "status_name": None})
+
     def test_rich_markdown_draft_is_found(self):
         # Easy8 renders links, numbered lists and code as HTML (#704237, 28 Nov): still the same comment
         h = self.draft("Dobrý den,\n\npodívejte se na [návod](https://example.com/n8n):\n\n1. otevřete **Executions**\n"

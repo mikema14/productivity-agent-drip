@@ -71,7 +71,7 @@ describe('AgendaDesk: Log time (M5)', () => {
   it('opens with no length chosen; key 2 only chooses (nothing is sent); Enter then sends exactly one /api/time {id, minutes: 45}, even held or doubled', async () => {
     const { user, srv } = await openLog();
     expect(pressed()).toEqual([]);
-    expect(screen.getByRole('button', { name: 'Log' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Finish' })).toBeDisabled();
     await user.keyboard('{Enter}');
     await user.keyboard('2');
     await settle();
@@ -102,10 +102,10 @@ describe('AgendaDesk: Log time (M5)', () => {
     expect(custom).toHaveValue('70');
     await user.clear(custom);
     await user.type(custom, '0');
-    expect(screen.getByRole('button', { name: 'Log' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Finish' })).toBeDisabled();
     await user.clear(custom);
     await user.type(custom, '601');
-    expect(screen.getByRole('button', { name: 'Log' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Finish' })).toBeDisabled();
     await user.clear(custom);
     await user.type(custom, '25{Enter}');
     await settle();
