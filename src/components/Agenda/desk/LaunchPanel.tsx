@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AgendaCard, LaunchPreview } from './agendaApi';
 import { LABEL } from './deskActions';
-import { SOURCE_LETTER, titleOf } from './deskLogic';
+import { SOURCE_LETTER, rankFolders, titleOf } from './deskLogic';
 import Kbd from './Kbd';
 
 interface Props {
@@ -9,8 +9,12 @@ interface Props {
   preview: LaunchPreview;
   busy: boolean;
   onClose: () => void;
-  onRun: (text: string, folder: string, reason?: string) => void;
+  /** `plan`: the session proposes a plan first (the default for a session from a Backlog item); `auto` is how a card's step has always run. */
+  defaultMode?: SessionMode;
+  onRun: (text: string, folder: string, reason?: string, mode?: SessionMode) => void;
 }
+
+export type SessionMode = 'plan' | 'auto';
 
 const list = (v: string[] | string | undefined): string => (Array.isArray(v) ? v.join('; ') : v ?? '');
 
@@ -19,10 +23,13 @@ const list = (v: string[] | string | undefined): string => (Array.isArray(v) ? v
  * the prompt runs it (only with a folder), Shift+Enter is a new line, ⌘E jumps to the prompt, Esc closes. The text you
  * type lives here, so a data refresh under it never overwrites it. A held key (auto-repeat) never runs anything.
  */
-export default function LaunchPanel({ card, preview, busy, onClose, onRun }: Props) {
+export default function LaunchPanel({ card, preview, busy, onClose, onRun, defaultMode = 'auto' }: Props) {
   const [text, setText] = useState(preview.text);
   const [folder, setFolder] = useState(preview.folder ?? '');
   const [reason, setReason] = useState('');
+  const [mode, setMode] = useState<SessionMode>(defaultMode);
+  const [find, setFind] = useState('');
+  const ranked = useMemo(() => rankFolders(preview.folders, find), [preview.folders, find]);
   const whyRef = useRef<HTMLInputElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -62,7 +69,7 @@ export default function LaunchPanel({ card, preview, busy, onClose, onRun }: Pro
     const target = e.target as HTMLElement;
     if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (target === promptRef.current || target === rootRef.current)) {
       e.preventDefault();
-      if (!e.repeat && !e.nativeEvent.isComposing) onRun(text, folder, askWhy ? reason : undefined);
+      if (!e.repeat && !e.nativeEvent.isComposing) onRun(text, folder, askWhy ? reason : undefined, mode);
     }
   };
 
@@ -94,11 +101,33 @@ export default function LaunchPanel({ card, preview, busy, onClose, onRun }: Pro
                 {preview.rule === 'agent' ? ` · suggested by the agent${preview.why ? `: ${preview.why}` : ''}` : preview.rule ? ` · rule ${preview.rule}${preview.why ? `: ${preview.why}` : ''}` : ''}</span></div>
             <div className="opt">
               <label className="k" htmlFor="ad-folder">Folder</label>
+              <input
+                className="ad-palfind"
+                type="text"
+                aria-label="Search folders"
+                placeholder="Type to search folders (Enter picks the first)"
+                value={find}
+                onChange={e => setFind(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                    e.preventDefault(); e.stopPropagation();
+                    if (ranked[0]) { setFolder(ranked[0].path); setFind(''); promptRef.current?.focus(); }
+                  }
+                }}
+              />
               <select id="ad-folder" value={folder} onChange={e => setFolder(e.target.value)}>
                 <option value="">Pick a project folder…</option>
-                {preview.folders.map(f => <option key={f.path} value={f.path}>{f.label}</option>)}
+                {ranked.map(f => <option key={f.path} value={f.path}>{f.label}</option>)}
               </select>
               {preview.folder ? <span className="why">found by Drip: {preview.folder_label}</span> : null}
+            </div>
+            <div className="opt">
+              <span className="k" id="ad-mode-k">Mode</span>
+              <span className="ad-seg" role="group" aria-labelledby="ad-mode-k">
+                <button type="button" className="ad-btn" aria-pressed={mode === 'plan'} onClick={() => setMode('plan')}>Plan</button>
+                <button type="button" className="ad-btn" aria-pressed={mode === 'auto'} onClick={() => setMode('auto')}>Auto</button>
+              </span>
+              <span className="why">{mode === 'plan' ? 'The session proposes a plan and waits for you before it changes anything.' : 'The session works on its own; what auto refuses stays refused.'}</span>
             </div>
             <div className="opt"><span className="k">Tools</span><span className="v">The same as your own session in this folder.</span>
               <span className="why">Only your Approve sends anything out.</span></div>
@@ -140,7 +169,7 @@ export default function LaunchPanel({ card, preview, busy, onClose, onRun }: Pro
           <span className="hint">The card moves to Running.</span>
           <span className="sp" />
           <button type="button" className="ad-btn ghost" data-key="Esc" onClick={onClose}>{LABEL.cancel}</button>
-          <button type="button" className="ad-btn pri lg" data-key="↵" disabled={busy || !ready} title={busy ? 'Starting…' : why} onClick={() => onRun(text, folder, askWhy ? reason : undefined)}>{LABEL.launch}</button>
+          <button type="button" className="ad-btn pri lg" data-key="↵" disabled={busy || !ready} title={busy ? 'Starting…' : why} onClick={() => onRun(text, folder, askWhy ? reason : undefined, mode)}>{LABEL.launch}</button>
         </div>
       </div>
     </div>

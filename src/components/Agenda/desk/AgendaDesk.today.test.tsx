@@ -145,7 +145,7 @@ describe('AgendaDesk: Today (C9)', () => {
     const { user, srv } = await open();
     await user.click(within(screen.getByRole('group', { name: 'Planned for today' })).getByText('Weekly summary'));
     const d = within(detail());
-    expect(d.getAllByRole('button').map(b => b.textContent?.trim()).filter(t => !/^(↑|↓|‹)/.test(t ?? ''))).toEqual(['Focus', 'Done', 'Move to This week', 'Move to Backlog']);
+    expect(d.getAllByRole('button').map(b => b.textContent?.trim()).filter(t => !/^(↑|↓|‹)/.test(t ?? ''))).toEqual(['Focus', 'Session', 'Done', 'Move to This week', 'Move to Backlog']);
 
     await user.click(d.getByRole('button', { name: 'Move to This week' }));
     await waitFor(() => expect(lists().updateListItem).toHaveBeenCalledWith('i2', { column: 'this_week', order: 1 }));

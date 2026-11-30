@@ -109,7 +109,7 @@ describe('AgendaDesk: Overview (C10)', () => {
     expect(within(detail()).getByRole('button', { name: 'Later' })).toBeInTheDocument();
     expect(within(detail()).getByRole('button', { name: 'Not for me' })).toBeInTheDocument();
     await user.click(rowOf('Update the catalogue'));
-    expect(within(detail()).getAllByRole('button').map(b => b.textContent?.trim()).filter(t => !/^(↑|↓|‹)/.test(t ?? ''))).toEqual(['Focus', 'Done', 'Move to Today', 'Move to This week']);
+    expect(within(detail()).getAllByRole('button').map(b => b.textContent?.trim()).filter(t => !/^(↑|↓|‹)/.test(t ?? ''))).toEqual(['Focus', 'Session', 'Done', 'Move to Today', 'Move to This week']);
     await user.click(rowOf('Pricing update'));
     const names = within(detail()).getAllByRole('button').map(b => b.textContent?.trim());
     expect(names).toEqual(expect.arrayContaining(['Focus', 'Run a step', 'Move to Today', 'Drop']));

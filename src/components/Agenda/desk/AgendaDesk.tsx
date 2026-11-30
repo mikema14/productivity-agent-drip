@@ -299,7 +299,7 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
             onPrev={() => move(-1)}
             onNext={() => move(1)}
             home={home}
-            actions={{ busy: false, onFocusItem: r => void actions.focusItem(r), onFocusCard: c => void actions.focus(c), onMove: (r, to) => void actions.moveItem(r, to), onDone: r => void actions.doneItem(r), onRun: c => void actions.openLaunch(c, false), onDrop: (c, id) => void actions.dropCard(c, id) }}
+            actions={{ busy: false, onFocusItem: r => void actions.focusItem(r), onFocusCard: c => void actions.focus(c), onMove: (r, to) => void actions.moveItem(r, to), onDone: r => void actions.doneItem(r), onSession: r => void actions.sessionFromItem(r.item.id), onRun: c => void actions.openLaunch(c, false), onDrop: (c, id) => void actions.dropCard(c, id) }}
           />
         ) : todayRow?.kind === 'focus' ? (
           <FocusDetail row={todayRow} onBack={() => setPane('list')} onPrev={() => move(-1)} onNext={() => move(1)} />
@@ -365,7 +365,8 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
           preview={actions.launch.preview}
           busy={actions.busyIds.includes(actions.launch.card.id)}
           onClose={actions.closeLaunch}
-          onRun={(text, folder, reason) => void actions.startRun(text, folder, reason)}
+          defaultMode={actions.launch.mode}
+          onRun={(text, folder, reason, mode) => void actions.startRun(text, folder, reason, mode)}
         />
       ) : null}
       {rulesOpen && rules ? <StepRulesPanel rules={rules} onClose={() => setRulesOpen(false)} /> : null}

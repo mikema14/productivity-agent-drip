@@ -20,8 +20,8 @@ export const VIEW_LABEL: Record<DeskView, string> = { waiting: 'Waiting on you',
 
 const PLAN_WORD: Record<string, string> = { today: 'Today', this_week: 'This week', backlog: 'Backlog' };
 
-export const SOURCE_LABEL: Record<AgendaCard['source'], string> = { easy8: 'Easy8', teams: 'Teams', mail: 'Mail', idea: 'Idea', lesson: 'Drip', drip: 'Drip fix' };
-export const SOURCE_LETTER: Record<AgendaCard['source'], string> = { easy8: 'E', teams: 'T', mail: 'M', idea: 'I', lesson: 'L', drip: 'D' };
+export const SOURCE_LABEL: Record<AgendaCard['source'], string> = { easy8: 'Easy8', teams: 'Teams', mail: 'Mail', idea: 'Idea', lesson: 'Drip', drip: 'Drip fix', plan: 'Backlog' };
+export const SOURCE_LETTER: Record<AgendaCard['source'], string> = { easy8: 'E', teams: 'T', mail: 'M', idea: 'I', lesson: 'L', drip: 'D', plan: 'B' };
 
 const asCard = (card: AgendaCard): DeskItem => ({ kind: 'card', id: card.id, card });
 
@@ -180,6 +180,27 @@ export const agoText = (iso: string | null | undefined, nowMs = Date.now()): str
 
 /** The server words "last time on this task" with a Czech pointer ("..., naposledy 24. 11."); the screen says it in English. */
 export const lastTimeText = (s: string | null): string | null => (s ? s.replace(', naposledy ', ', last on ') : null);
+
+/**
+ * The folder search of the launch panel: folders whose path matches what was typed, nearest first (the last part of the
+ * path starting with it, then any part starting with it, then any match inside). Nothing typed = the list as it is.
+ */
+export function rankFolders<T extends { label: string }>(folders: T[], query: string): T[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return folders;
+  const score = (label: string): number => {
+    const l = label.toLowerCase();
+    const parts = l.split('/');
+    if (parts[parts.length - 1].startsWith(q)) return 0;
+    if (parts.some(p => p.startsWith(q))) return 1;
+    return l.includes(q) ? 2 : 3;
+  };
+  return folders
+    .map(f => ({ f, s: score(f.label) }))
+    .filter(x => x.s < 3)
+    .sort((a, b) => a.s - b.s || a.f.label.length - b.f.label.length || a.f.label.localeCompare(b.f.label))
+    .map(x => x.f);
+}
 
 /** The whole message when the card has it (facts.latest_text, up to 2 000 characters), else the short snippet. */
 export function messageText(c: AgendaCard): string | null {

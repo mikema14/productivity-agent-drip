@@ -10,7 +10,7 @@ import { useListsStore } from '../../../stores/listsStore';
 import { moveLabel, type PlanRow } from './todayLogic';
 import type { ListItemColumn } from '../../../types';
 
-interface Reply { ok?: boolean; error?: string; message?: string; reason?: string | null; item?: unknown; list?: string; link?: string | null; already_open?: boolean; hash?: string; score?: { score?: number } }
+interface Reply { ok?: boolean; error?: string; message?: string; reason?: string | null; item?: unknown; list?: string; link?: string | null; already_open?: boolean; hash?: string; score?: { score?: number }; card?: AgendaCard }
 
 const APPROVE_GAP_MS = 1000;
 const TOAST_MS = 3200;
@@ -19,7 +19,7 @@ const TOAST_ERR_MS = 6000;
 
 export type DraftMode = 'edit' | 'reply';
 
-export interface LaunchState { card: AgendaCard; preview: LaunchPreview }
+export interface LaunchState { card: AgendaCard; preview: LaunchPreview; /** Opened from a Backlog item: the mode chosen in the panel starts at Plan. */ mode?: 'plan' | 'auto' }
 
 type Result = { ok: true; data: unknown } | { ok: false; error: string };
 
@@ -144,15 +144,28 @@ export function useDeskActions(onUndone: (id: number) => void) {
     else setLaunch({ card, preview: r.data });
   }), [once, say]);
 
+  /** Session on a Backlog item: its card is made (or found) by the server, then the same launch panel opens, with the mode at Plan. */
+  const sessionFromItem = useCallback((itemId: string) => once(`plan${itemId}`, null, async () => {
+    await logClick(null, 'Session');
+    const r = await agendaPost<Reply>('/api/plan-session', { plan_item: itemId });
+    const err = problem(r, 'The session could not be prepared.');
+    const card = r.ok ? (r.data as Reply | null)?.card : undefined;
+    if (err || !card) { say(err || 'The session could not be prepared.', { error: true }); return; }
+    const p = await agendaPost<LaunchPreview>('/api/preview', { id: card.id, alt: false });
+    const perr = problem(p, 'The preview did not load.');
+    if (perr || !p.ok) say(perr || 'The preview did not load.', { error: true });
+    else setLaunch({ card, preview: p.data, mode: 'plan' });
+  }), [once, say]);
+
   /** Run in the panel: exactly one `/api/start` with the edited text; nothing without a folder or text. */
-  const startRun = useCallback((text: string, folder: string, reason?: string) => {
+  const startRun = useCallback((text: string, folder: string, reason?: string, mode?: 'plan' | 'auto') => {
     const l = launch;
     if (!l) return Promise.resolve();
     if (!folder) { say('Pick the project folder the session should run in.', { error: true }); return Promise.resolve(); }
     if (!text.trim()) { say('The prompt is empty.', { error: true }); return Promise.resolve(); }
     return once(`start${l.card.id}`, l.card.id, async () => {
       await logClick(l.card.id, LABEL.launch);
-      const r = await agendaPost<Reply>('/api/start', { id: l.card.id, text, folder, label: l.preview.label, alt: !!l.preview.alt });
+      const r = await agendaPost<Reply>('/api/start', { id: l.card.id, text, folder, label: l.preview.label, alt: !!l.preview.alt, ...(mode && (mode !== 'auto' || l.mode) ? { mode } : {}) });
       const err = problem(r, 'It did not start.');
       if (err) say(err, { error: true });
       else {
@@ -406,7 +419,7 @@ export function useDeskActions(onUndone: (id: number) => void) {
   return {
     toast, launch, feedback, why, busyIds, mode, texts, notices, setMode, setText,
     laterFor, toggleLater, closeLater, later,
-    act, undo, focus, focusItem, moveItem, doneItem, dropCard, openLaunch, startRun, closeLaunch, addIdea, collect, openFeedback, closeFeedback, sendFeedback, closeWhy, sendReason,
+    act, undo, focus, focusItem, moveItem, doneItem, dropCard, openLaunch, startRun, closeLaunch, addIdea, collect, openFeedback, closeFeedback, sendFeedback, closeWhy, sendReason, sessionFromItem,
     approve, saveDraft, cancelEdit, shadow, shadowShown, cardOpened, reply, openChat, copy, timeOf, setTime, logTime,
   };
 }
