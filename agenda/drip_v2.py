@@ -274,7 +274,8 @@ PROBLEM_RE = re.compile(
     r"needs a look|still open|\bHIGH\b|\bCRITICAL\b|\bFAIL(ED)?\b|\bnot green\b|"
     r"\b[1-9]\d* (new )?(blockers?|problems?|problem\(s\)|findings?|errors?)\b", re.I)
 OTHER_MAREKS = ("lochman", "rubik")
-MAREK_VOCATIVE = re.compile(r"\bmarku\b|@marek\b|\bhi marek\b|\bahoj marku\b", re.I)
+MAREK_VOCATIVE = re.compile(r"\bmarku\b|@marek\b|\b(hi|hello|dear|hey|ahoj)\s+marek\b(?!\s+(?:lochman|rubik))|\bmarek\s*[,:]\s*\S|"
+                            r"\bmarek\s+(can|could|would|will|please|may|need)\b|\bahoj marku\b", re.I)
 
 
 def asks(text: str) -> bool:
@@ -904,6 +905,15 @@ AUTO_BODY = re.compile(r"unsubscribe|odhlásit|odhlášení|view (it )?in (your 
 REPLY_PREFIX = re.compile(r"^\s*((re|fw|fwd|aw|wg|odp|tr|sv|vs)\s*(\[\d+\])?\s*:\s*)+", re.I)
 
 
+# A meeting invitation mail (batch 2, note 11): the Teams join block, not a sentence that mentions a Teams link.
+INVITE_HEAD = re.compile(r"microsoft teams (meeting|need help)|join (the meeting now|on your computer|with a video)", re.I)
+INVITE_JOIN = re.compile(r"meeting id\s*:|passcode\s*:|for organizers\s*:|teams\.microsoft\.com/(meet|l/meetup-join)", re.I)
+
+
+def is_invitation(subject: str, text: str) -> bool:
+    return bool(INVITE_HEAD.search(text or "") and INVITE_JOIN.search(text or ""))
+
+
 def mail_thread(subject: str) -> str:
     return "mail:" + " ".join(REPLY_PREFIX.sub("", subject or "").lower().split())
 
@@ -943,6 +953,8 @@ def mail_event(m: dict, cfg: dict) -> dict | None:
             auto = "automated sender name"
         elif AUTO_SUBJECT.search(subject):
             auto = "calendar or automatic mail"
+        elif cfg.get("ignore_invitations", True) is not False and is_invitation(subject, text):
+            auto = "calendar invitation"
         elif AUTO_BODY.search(text):
             auto = "newsletter"
     # Marek's own allowlist: a sender he flagged in Outlook once (the collector read flagStatus "flagged") gets through
@@ -1232,12 +1244,32 @@ def notification_skips(notif: list, read: list, resolved: dict = None, searched:
 
 
 def posted_by_approve(conn, thread_key: str, notes: str) -> bool:
-    """True when `notes` shows the draft of an approved or done card in this thread (older cards, no stored id)."""
-    for r in conn.execute("SELECT draft_text FROM agenda_items WHERE thread_key = ? AND state IN ('approved', 'done') "
+    """True when `notes` shows the draft of a card in this thread that Approve posted, in whatever state the card is in
+    now (approved, done, or reopened; older cards have no stored id)."""
+    for r in conn.execute("SELECT draft_text FROM agenda_items WHERE thread_key = ? AND state != 'approving' "
                           "AND draft_text IS NOT NULL AND approve_marker IS NOT NULL", (thread_key,)):
         if same_comment(r["draft_text"], notes):
             return True
     return False
+
+
+MAIL_FP_DAYS = 60
+
+
+def mail_fp(ev: dict) -> str | None:
+    """A mail is also known by its thread (subject without Re:/Fw:) and received time: moving it to another Outlook
+    folder gives it a new id but changes neither."""
+    return f"{ev['thread_key']}|{iso(ev['at'])}" if ev["source"] == "mail" and ev.get("at") else None
+
+
+def known_mail_fps(conn) -> dict:
+    """Every mail fingerprint Drip has handled: the stored ones plus the first and latest mail of every mail card, in any state."""
+    fps = dict(meta_get(conn, "mail_fps", {}) or {})
+    for r in conn.execute("SELECT thread_key, event_at, last_event_at FROM agenda_items WHERE source = 'mail'"):
+        for at in (r["event_at"], r["last_event_at"]):
+            if r["thread_key"] and at:
+                fps.setdefault(f"{r['thread_key']}|{at}", at)
+    return fps
 
 
 def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
@@ -1250,6 +1282,7 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
         seen.add(r["key"])
         seen.update(json.loads(r["merged_keys"] or "[]"))
     res = {"added": [], "updated": [], "answered": [], "info": [], "skipped": 0, "closed": []}
+    fps = known_mail_fps(conn)
     skips = []  # why the collector passed an item by: {key, title, reason}, written to the collect event
 
     def skip(key, title, reason, thread=None):
@@ -1292,9 +1325,14 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
             skip(f"easy8:{issue['id']}", f"#{issue['id']} {issue.get('subject', '')}",
                  "no comments and not newly assigned to Marek")
     for ev in events:
-        if ev["key"] in seen or ev.get("drip_marker") or (ev["at"] and ev["at"] < cutoff):
+        fp = mail_fp(ev)
+        moved = fp in fps and ev["key"] not in seen  # same mail under a new Outlook id (moved to another folder)
+        if moved or ev["key"] in seen or ev.get("drip_marker") or (ev["at"] and ev["at"] < cutoff):
             res["skipped"] += 1
-            if ev["key"] in seen:
+            if moved:
+                seen.add(ev["key"])
+                skip(ev["key"], ev["title"], "already known (mail moved to another folder)", ev["thread_key"])
+            elif ev["key"] in seen:
                 skip(ev["key"], ev["title"], "already known", ev["thread_key"])
             elif ev.get("drip_marker"):
                 skip(ev["key"], ev["title"], "Drip's own comment", ev["thread_key"])
@@ -1325,6 +1363,8 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
                 skip(ev["key"], ev["title"], "Marek's own message, no open card to answer"
                      if not open_item else "Marek's own message, card already newer", ev["thread_key"])
             seen.add(ev["key"])
+            if fp:
+                fps[fp] = iso(ev["at"])
             continue
         kind, why = classify(ev, cfg)
         if not kind:
@@ -1336,6 +1376,8 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
             skip(ev["key"], ev["title"], "muted: you said Not mine to this sender or kind", ev["thread_key"])
             continue
         seen.add(ev["key"])
+        if fp:
+            fps[fp] = iso(ev["at"])
         urg = urgency_of(ev, kind)
         if open_item:
             merged = json.loads(open_item["merged_keys"] or "[]") + [ev["key"]]
@@ -1423,6 +1465,8 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
         if flag:
             sources[src] = {"fetched_at": iso(fetched)}
     meta_set(conn, "sources", sources)
+    old = iso(fetched - timedelta(days=MAIL_FP_DAYS))
+    meta_set(conn, "mail_fps", {k: v for k, v in fps.items() if v >= old})
     if payload.get("cursor"):
         meta_set(conn, "cursor", payload["cursor"])
     # the reasons that repeat on every run go last, so the news-worthy ones survive the cap
@@ -1431,7 +1475,7 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
     for x in skips:
         g = grouped.setdefault((x["key"], x["reason"]), dict(x, n=0))
         g["n"] += 1
-    quiet = ("already known", "not updated since the last load")
+    quiet = ("already known", "already known (mail moved to another folder)", "not updated since the last load")
     skips = sorted(grouped.values(), key=lambda x: x["reason"] in quiet)
     add_event(conn, None, None, None, {"fetched_at": iso(fetched),
                                        "counts": {k: (len(v) if isinstance(v, list) else v) for k, v in res.items()},
@@ -1477,6 +1521,61 @@ def add_idea(conn, text: str, cfg: dict) -> dict:
             conn.execute("ROLLBACK")
         raise
     return {"ok": True, "item": cur.lastrowid, "key": key, "step": (step or {}).get("label")}
+
+
+def batch_card(conn, title: str, text: str, prompt: str) -> dict:
+    """Batch 2 (decision 9): a scheduled run tells Marek on a card that a batch is finished: one waiting card with the given
+    title and text and a step whose prompt is the given text. Same title = same card, in any state (a second run adds nothing)."""
+    title, text, prompt = (title or "").strip(), (text or "").strip(), (prompt or "").strip()
+    if not title or not text or not prompt:
+        raise Fail("batch-card needs a title, a text and a prompt", 1)
+    key = "batch:" + hashlib.sha1(" ".join(title.lower().split()).encode("utf-8")).hexdigest()[:16]
+    at_s = iso(now_utc())
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        row = conn.execute("SELECT id FROM agenda_items WHERE key = ?", (key,)).fetchone()
+        if row:
+            conn.execute("COMMIT")
+            return {"ok": True, "item": row["id"], "key": key, "existed": True}
+        step = {"label": "next step", "prompt": prompt, "minutes_hint": None, "rule": "batch",
+                "why": "written by the run that made this card"}
+        facts = {"date": at_s[:10], "source": "idea", "sender": "Drip", "sender_is_person": False, "title": title,
+                 "url": None, "latest_text": snippet(text, 2000), "project_folder_exists": True,
+                 "note": "A card a scheduled Drip run made to tell Marek a batch is finished. He picks the project folder when he starts it."}
+        cur = conn.execute(
+            """INSERT INTO agenda_items (key, source, thread_key, state, title, who, snippet, url, urgency, trigger,
+               suggested_step, alt_step, event_at, last_event_at, created_at, updated_at, step_source, card_facts)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (key, "idea", key, "new", snippet(title, 120), "Drip", snippet(text, 600), None, 1, "a batch is finished",
+             json.dumps(step, ensure_ascii=False), None, at_s, at_s, at_s, at_s, "rules", json.dumps(facts, ensure_ascii=False)))
+        add_event(conn, cur.lastrowid, None, "new", {"key": key, "reason": "a batch is finished"})
+        conn.execute("COMMIT")
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    return {"ok": True, "item": cur.lastrowid, "key": key, "existed": False}
+
+
+CLOSED_STATES = ("approved", "answered", "dismissed", "done")
+
+
+def reopen(conn, item_id: int) -> dict:
+    """Batch 2 (decision 1): a closed card (posted, answered, not for me, done) goes back to new. Refused for any other state."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        item = get_item(conn, item_id)
+        if item["state"] not in CLOSED_STATES:
+            raise Fail(f"cannot reopen an item in state {item['state']}", 1, state=item["state"],
+                       message=f"The card is '{STATE_CS.get(item['state'], item['state'])}', not closed.")
+        set_state(conn, item, "new", {"action": "reopen"}, reason=None, snooze_until=None,
+                  last_event_at=item["last_event_at"])
+        conn.execute("COMMIT")
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    return {"ok": True, "item": item_id, "state": "new", "from": item["state"]}
 
 
 # ---------- R58: does the step agent's suggestion hold? ----------
@@ -3726,6 +3825,12 @@ def main(argv=None) -> int:
     s.add_argument("--check", action="store_true", help="only say whether the action is allowed now; write nothing")
     s.add_argument("--to", choices=list(PLAN_COLUMNS), help="later: the plan column")
     s.add_argument("--list-id", help="later: Plan's default list (the one last added to)")
+    s = sub.add_parser("reopen", parents=[common])
+    s.add_argument("--item", type=int, required=True)
+    s = sub.add_parser("batch-card", parents=[common])
+    s.add_argument("--title", required=True)
+    s.add_argument("--text-file", type=Path, required=True)
+    s.add_argument("--prompt-file", type=Path, required=True)
     s = sub.add_parser("link", parents=[common])
     s.add_argument("--item", type=int, required=True)
     s.add_argument("--kind", required=True)
@@ -3794,7 +3899,7 @@ def main(argv=None) -> int:
         return int(e.code or 0)
     try:
         cfg = load_config()
-        if a.cmd in ("draft", "act", "link", "finish", "note-state", "shadow", "feedback-prep", "plan-session"):
+        if a.cmd in ("draft", "act", "link", "finish", "note-state", "shadow", "feedback-prep", "plan-session", "reopen", "batch-card"):
             # Cards and drafts go only into the database the Agenda server runs on (DATA/items-db) = Drip's
             # real DB in the installed app (R38), its agenda_* tables only. Any other --db is refused.
             pinned = DATA / "items-db"
@@ -3848,6 +3953,10 @@ def main(argv=None) -> int:
                 conn.execute("COMMIT")
             elif a.cmd == "act":
                 out = act(conn, a.item, a.action, a.session_id, a.text, a.check, a.to, a.list_id, a.file)
+            elif a.cmd == "reopen":
+                out = reopen(conn, a.item)
+            elif a.cmd == "batch-card":
+                out = batch_card(conn, a.title, a.text_file.read_text(encoding="utf-8"), a.prompt_file.read_text(encoding="utf-8"))
             elif a.cmd == "link":
                 out = add_link(conn, a.item, a.kind, a.ref, json.loads(a.detail))
             elif a.cmd == "draft":
