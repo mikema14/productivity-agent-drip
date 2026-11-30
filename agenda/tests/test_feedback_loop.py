@@ -127,6 +127,7 @@ class SidebarNote(Base):
         self.assertRegex(files[0].name, r"^\d{4}-\d{2}-\d{2}_\d{6}-1\.png$")
         self.assertEqual(files[0].read_bytes(), PNG)
         self.assertIn(str(files[0]), self.notes.read_text())
+        self.assertIn("Screenshots (1):", self.q("SELECT description FROM list_items WHERE description LIKE 'From Drip feedback%'")[0][0])
         self.assertIn(str(files[0]), self.q("SELECT description FROM list_items WHERE description LIKE 'From Drip feedback%'")[0][0])
 
     def test_screenshot_only_note_is_allowed(self):
@@ -167,6 +168,13 @@ class Reason(Base):
         self.assertEqual(len(ex), 1, ex)
         self.assertIn('because: "Client Acme always wants it in the mail thread first"', ex[0])
 
+    def test_seen_against_the_suggestion_answers_with_the_score_for_the_why_line(self):
+        b = self.card(6, "Můžeš se podívat na export?")
+        out = self.cli("act", "--db", str(self.db), "--item", str(b), "--action", "seen")
+        self.assertEqual(out["score"]["score"], -1)
+        self.assertTrue(self.cli("act", "--db", str(self.db), "--item", str(b), "--action", "reason", "--text", "Not mine")["ok"])
+        self.assertEqual(self.score(b)["reason"], "Not mine")
+
     def test_reason_needs_a_minus_one_score(self):
         a = self.card(3, "Můžeš se podívat na export?")
         self.assertFalse(self.cli("act", "--db", str(self.db), "--item", str(a), "--action", "reason", "--text", "x")["ok"])
@@ -201,7 +209,7 @@ class Daily(Base):
         return t
 
     def test_runs_once_per_day_and_again_the_next_day(self):
-        self.reasoned(1)
+        first = self.reasoned(1)
         self.assertIsNotNone(self.run_poll(datetime(2026, 11, 28, 8, 0)))
         self.assertEqual(self.claude_calls(), 1)
         self.assertIsNone(self.run_poll(datetime(2026, 11, 28, 9, 0)))  # second poll, same day
@@ -212,6 +220,8 @@ class Daily(Base):
         self.assertEqual(len(card), 1)
         self.assertEqual((card[0][0], card[0][1]), ("Lessons for the agent", "waiting"))
         self.assertIn("/inbox", card[0][2])
+        lesson = [c for c in self.cli("now")["cards"] if c["source"] == "lesson"][0]
+        self.assertEqual([c["id"] for c in lesson["lesson_cards"]], [first])
         # next day, something new -> one more call
         os.environ["DRIP_V2_NOW"] = "2026-11-29T14:00:00Z"
         self.reasoned(2)

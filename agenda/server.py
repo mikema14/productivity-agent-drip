@@ -513,7 +513,7 @@ def feedback(item, body: dict) -> dict:
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     title = text[:80].strip() or f"Screenshot feedback {stamp[:10]}"
     desc = f"From Drip feedback ({stamp}): {text or '(screenshot only)'}" + \
-           ("\nScreenshots:\n" + "\n".join(files) if files else "")
+           (f"\nScreenshots ({len(files)}):\n" + "\n".join(files) if files else "")
     plan = add_to_backlog(title, FEEDBACK_LIST, desc)
     if not plan.get("ok"):
         return {"ok": False, "error": f"The note was saved, but the Backlog item was not made: {plan.get('error')}"}
@@ -544,7 +544,8 @@ def daily_tick() -> bool:
         except (subprocess.TimeoutExpired, OSError):
             lessons = []
         if lessons:
-            drip(["lessons"], stdin=json.dumps(lessons, ensure_ascii=False))
+            ids = [c["id"] for c in g.get("cards") or [] if c.get("id")]
+            drip(["lessons"], stdin=json.dumps({"lessons": lessons, "cards": ids}, ensure_ascii=False))
     return called
 
 

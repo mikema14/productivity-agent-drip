@@ -1613,10 +1613,14 @@ def week_minus_cards(conn, days: int = 7) -> list[dict]:
     return out
 
 
-def propose_lessons(conn, lessons: list[str], cfg: dict) -> dict:
+def propose_lessons(conn, lessons, cfg: dict) -> dict:
     """A weekly session proposed (at most 3) lessons: they wait on a card "Lessons for the agent"; Schválit = Marek's ok."""
     if not lessons_on(cfg):
         raise Fail("agent lessons are off (config agent_lessons)", 1)
+    from_cards = []
+    if isinstance(lessons, dict):  # the daily run: {"lessons": [...], "cards": [item ids the rules came from]}
+        from_cards = [int(x) for x in lessons.get("cards") or [] if str(x).isdigit()][:20]
+        lessons = lessons.get("lessons") or []
     lessons = [" ".join(str(x).split()) for x in lessons if str(x).strip()][:3]
     if not lessons:
         return {"ok": True, "item": None}
@@ -1634,7 +1638,7 @@ def propose_lessons(conn, lessons: list[str], cfg: dict) -> dict:
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (key, "lesson", key, "waiting", "Lessons for the agent", "Drip", f"{len(lessons)} lessons from this week's -1 cards",
              0, "weekly lessons", text, h, at_s, at_s, at_s, at_s, "rules"))
-        add_event(conn, cur.lastrowid, None, "waiting", {"lessons": lessons})
+        add_event(conn, cur.lastrowid, None, "waiting", {"lessons": lessons, "cards": from_cards})
         conn.execute("COMMIT")
     except Exception:
         if conn.in_transaction:
@@ -1658,12 +1662,12 @@ def daily_gather(conn, cfg: dict) -> dict:
         return {"ok": True, "due": False}
     since = meta_get(conn, "daily_lessons_at") or iso(now - timedelta(days=1))
     cards, notes = [], []
-    for r in conn.execute("""SELECT e.kind, e.detail, i.title, i.card_facts FROM agenda_events e JOIN agenda_items i ON i.id = e.item_id
+    for r in conn.execute("""SELECT e.kind, e.item_id, e.detail, i.title, i.card_facts FROM agenda_events e JOIN agenda_items i ON i.id = e.item_id
                              WHERE e.at > ? AND e.kind IN ('score', 'state') ORDER BY e.id""", (since,)):
         d = json.loads(r["detail"] or "{}")
         if r["kind"] == "score" and d.get("score", 0) < 0 and d.get("reason"):
             f = json.loads(r["card_facts"] or "{}")
-            cards.append({"card": f"{f.get('source')}, {f.get('sender') or '?'}: \"{snippet(f.get('title') or '', 120)}\" - "
+            cards.append({"id": r["item_id"], "card": f"{f.get('source')}, {f.get('sender') or '?'}: \"{snippet(f.get('title') or '', 120)}\" - "
                                   f"\"{snippet(f.get('latest_text') or '', 300)}\"",
                           "suggested": d.get("suggested"), "chose": d.get("chose"), "reason": d["reason"]})
         elif r["kind"] == "state" and d.get("feedback") and not d.get("reason"):
@@ -1811,6 +1815,12 @@ def card_out(conn, r) -> dict:
                         "version": draft_version(conn, r["id"])}
         if r["source"] in ("teams", "idea"):  # „Kopírovat text“ copies this: Teams shows Markdown as ** (kontrola-5)
             out["draft"]["plain"] = md_to_plain(r["draft_text"])
+    if r["source"] == "lesson":  # the cards the rules came from (the daily run stores their ids)
+        ev = conn.execute("SELECT detail FROM agenda_events WHERE item_id = ? AND kind = 'state' ORDER BY id LIMIT 1",
+                          (r["id"],)).fetchone()
+        ids = [int(x) for x in (json.loads(ev["detail"]).get("cards") or [])] if ev else []
+        out["lesson_cards"] = [{"id": x["id"], "title": x["title"]} for x in (conn.execute(
+            f"SELECT id, title FROM agenda_items WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall() if ids else [])]
     return out
 
 
@@ -2256,8 +2266,9 @@ def act(conn, item_id, action, session_id=None, text=None, check=False, to=None,
             fields["reason"] = None
         if action == "snooze":
             fields["snooze_until"] = (local_today() + timedelta(days=1)).isoformat()
+        scored = None
         if action == "seen":  # R58: „nothing, seen“ scores the agent's suggestion
-            record_score(conn, item, "seen")
+            scored = record_score(conn, item, "seen")
         if action == "promote" and needs_agent(conn, item):
             fields["step_source"] = "pending"
         if action in ("start", "running") and session_id is not None:
@@ -2274,7 +2285,7 @@ def act(conn, item_id, action, session_id=None, text=None, check=False, to=None,
     except Exception:
         conn.execute("ROLLBACK")
         raise
-    return {"ok": True, "item": item_id, "state": to_state, "from": item["state"]}
+    return {"ok": True, "item": item_id, "state": to_state, "from": item["state"], **({"score": scored} if scored else {})}
 
 
 def draft_hash(text: str, assignee_id=None, status_id=None) -> str:
