@@ -126,6 +126,30 @@ class CopyButAsked(Base):
         m.update(to=["boss@acme.cz"], cc=["marek.mikesz@easy8.com"], body="Petr, can you send the export by Friday? Thanks")
         self.assertEqual(d.classify(d.mail_event(m, {}), {}), ("info", "mail, you are in copy"))
 
+    CARD27 = ("Dobrý den, pane Magrlo, doufám, že máte fajn týden. Píšu Vám s upozorněním k n8n, které by Vás mohlo zajímat. "
+              "Začátkem prosince vychází n8n 3.0, nová hlavní verze n8n. Z n8n 3.0 se nedá vrátit zpět na verzi 2. "
+              "Pokud tam něco má označení Upgrade blocked nebo Executions will fail, klikněte na Export CSV a pošlete nám soubor. "
+              "S technickými dotazy se můžete obrátit přímo na mě: Marek Mikesz, marek.mikesz@easy8.com S pozdravem Valeri "
+              "Valeri Moscovciuc Customer Success Consultant valeri.moscovciuc@easy8.com")
+
+    def test_named_as_the_contact_is_a_waiting_card_with_a_reply_step(self):  # real card 27, 30 Nov
+        m = mail(54, "valeri.moscovciuc@easy8.com", "n8n 3.0: jak se připravit a bezpečně aktualizovat", "x", "Valeri Moscovciuc")
+        m.update(to=["magrla@client.cz"], cc=["marek.mikesz@easy8.com"], body=self.CARD27)
+        out = self.ingest({"mail_messages": [m]})
+        self.assertEqual((out["added"], out["info"]), (1, 0), out)
+        c = self.cli("now")["cards"][0]
+        self.assertEqual(c["state"], "new")
+        self.assertTrue(c["suggested_step"]["prompt"])
+
+    def test_a_quoted_cc_header_is_not_being_named(self):  # real card 30: only "Cc: Marek Mikesz" in the quoted mail
+        m = mail(55, "tamas@focusaudit.hu", "Re: n8n 3.0", "x", "Fodor Tamás")
+        m.update(to=["valeri.moscovciuc@easy8.com"], cc=["marek.mikesz@easy8.com"],
+                 body="Dear Valeri, Thank you! No workflow issues were detected. Kind regards, Tamas From: Valeri Moscovciuc "
+                      "Sent: Monday To: Fodor Tamás Cc: Marek Mikesz <marek.mikesz@easy8.com> Subject: n8n 3.0")
+        self.assertEqual(d.classify(d.mail_event(m, {}), {}), ("info", "mail, you are in copy"))
+        m.update(body="Dear Valeri, thanks. Cc: Marek Mikesz <marek.mikesz@easy8.com> Subject: n8n 3.0")
+        self.assertEqual(d.classify(d.mail_event(m, {}), {})[0], "info")
+
     def test_other_mareks_are_not_Marek(self):
         for body in ("Marek Lochman, can you check the export?", "Dear Marek Rubik, can you check the export?"):
             m = mail(53, "jana@acme.cz", "Export", "x", "Jana")

@@ -278,6 +278,17 @@ MAREK_VOCATIVE = re.compile(r"\bmarku\b|@marek\b|\b(hi|hello|dear|hey|ahoj)\s+ma
                             r"\bmarek\s+(can|could|would|will|please|may|need)\b|\bahoj marku\b", re.I)
 
 
+QUOTE_START = re.compile(r"-{3,}\s*(original|původní)|\b(from|od|von|sent|odesláno)\s*:\s|\b(cc|kopie)\s*:\s|\bon .{3,80} wrote\s*:", re.I)
+CONTACT_RE = re.compile(r"marek\s+mikesz|marek\.mikesz@(easy8\.com|easysoftware\.com)", re.I)
+
+
+def named_contact(text: str) -> bool:
+    """Marek's full name or address in the mail's own text, before any quoted header or earlier message ("obrátit se na mě:
+    Marek Mikesz, marek.mikesz@easy8.com"). A quoted "Cc: Marek Mikesz" header does not count."""
+    m = QUOTE_START.search(text or "")
+    return bool(CONTACT_RE.search((text or "")[: m.start()] if m else text or ""))
+
+
 def asks(text: str) -> bool:
     return bool(ASK_RE.search(text or ""))
 
@@ -327,6 +338,8 @@ def classify(ev: dict, cfg: dict) -> tuple[str | None, str]:
         # Marek only in Cc or on a list (kontrola-4: Valeri's VARS check-in asks the client): for info, unless the
         # mail speaks to him by name ("Marku, ...").
         if ev.get("to_marek") is False and not MAREK_VOCATIVE.search(text):
+            if named_contact(text):  # batch 2: the mail names him as the person to turn to
+                return "card", "mail names you as the contact"
             return "info", "mail, you are in copy"
         if ev.get("to_marek") and ev.get("forwarded"):
             return "card", "mail forwarded to you"
