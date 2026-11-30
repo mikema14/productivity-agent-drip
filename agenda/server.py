@@ -928,12 +928,20 @@ READ_FIRST = ("Before anything else read SSOT.md, PROJECT_STATE.md and the relev
               "this project folder and base your work on them.")  # R59
 
 
-def editable_prompt(card: dict, step_prompt: str, images: list[str] | None = None) -> str:
+NO_FOLDER_LINE = ("No project folder is chosen yet: first find this task's project folder under Work/ from the task and "
+                  "its Easy8 project, then read its SSOT.md, PROJECT_STATE.md and the relevant files in Inputs/ and Outputs/.")
+_CARD_FOLDER = object()
+
+
+def editable_prompt(card: dict, step_prompt: str, images: list[str] | None = None, folder=_CARD_FOLDER) -> str:
     """The part of a session's prompt Marek sees and may edit in the launch preview (R47). English (R50); the
-    card's content and the step stay as they are."""
+    card's content and the step stay as they are. `folder` = where the session will run (default: the card's own);
+    without one the first line asks the session to find the project folder itself."""
     mail = card.get("source") == "mail"
+    if folder is _CARD_FOLDER:
+        folder = card.get("folder")
     lines = [
-        READ_FIRST,
+        READ_FIRST if folder else NO_FOLDER_LINE,
         f"Drip Agenda, card {card['id']}: {card['title']}",
         f"From: {SOURCE_CS.get(card['source'], card['source'])}" + (f", {card['who']}" if card.get("who") else "") +
         (f" ({card['url']})" if card.get("url") else ""),
@@ -1012,8 +1020,8 @@ def skill_line(text: str) -> str:
     return f"Run the skill command {m.group(1)} first (with the Skill tool), then do the rest of the step."
 
 
-def session_prompt(card: dict, step_prompt: str, images: list[str] | None = None) -> str:
-    return editable_prompt(card, step_prompt, images) + "\n\n" + fixed_rules(card)
+def session_prompt(card: dict, step_prompt: str, images: list[str] | None = None, folder=_CARD_FOLDER) -> str:
+    return editable_prompt(card, step_prompt, images, folder) + "\n\n" + fixed_rules(card)
 
 
 SOURCE_CS = {"easy8": "Easy8", "teams": "Teams", "mail": "Mail", "idea": "Marek's own idea"}
@@ -1031,22 +1039,93 @@ def folders() -> list[str]:
     return listed or dv.project_folders(WORK)
 
 
+def check_folder(raw: str) -> dict:
+    """A folder Marek typed or chose: it must exist and lie under Work/, not Work/ itself and not a category level (R48).
+    A relative path is read from Work/. Any such folder is fine, with or without its own CLAUDE.md."""
+    raw = (raw or "").strip()
+    if not raw:
+        return {"ok": False, "error": "Type a folder path."}
+    p = Path(raw).expanduser()
+    p = p if p.is_absolute() else WORK / p
+    try:
+        p = p.resolve()
+    except OSError:
+        return {"ok": False, "error": "That path cannot be read."}
+    work = WORK.resolve()
+    if not p.is_dir():
+        return {"ok": False, "error": "That folder does not exist."}
+    if p == work or work not in p.parents:
+        return {"ok": False, "error": "The folder must be inside Work/ (not Work/ itself)."}
+    r = str(p.relative_to(work))
+    if r.casefold() in {c.casefold() for c in dv.CATEGORY_DIRS} | {"reports"}:
+        return {"ok": False, "error": "That is a category folder, not a project: pick a folder inside it."}
+    if any(part.casefold() == "archive" for part in r.split("/")):
+        return {"ok": False, "error": "That folder is in an Archive: sessions do not run in retired material."}
+    return {"ok": True, "folder": str(p), "label": r}
+
+
 def allowed_folder(folder: str) -> bool:
-    """A folder Marek picked in the preview: a project folder under Work/ (the cached list, or a fresh scan when a
-    project was added since)."""
-    return folder in folders() or folder in dv.project_folders(WORK)
+    """A folder Marek picked, typed or chose in the preview (see check_folder)."""
+    return folder in folders() or check_folder(folder)["ok"]
+
+
+_scan_cache: dict = {"at": 0.0, "fmap": None}
+
+
+def fresh_folder_map() -> dict:
+    """A fresh scan of Work/ (kept 60 s) with Marek's remembered picks: read-only, the cached copy in the database may
+    predate a project or a rule change."""
+    now = time.time()
+    if not _scan_cache["fmap"] or now - _scan_cache["at"] > 60:
+        _scan_cache.update(at=now, fmap=dv.scan_folders(WORK))
+    picks = {}
+    try:
+        conn = sqlite3.connect(f"file:{ITEMS_DB}?mode=ro", uri=True)
+        row = conn.execute("SELECT value FROM agenda_meta WHERE key = 'folder_picks'").fetchone()
+        conn.close()
+        picks = json.loads(row[0]) if row and row[0] else {}
+    except (sqlite3.Error, ValueError):
+        pass
+    return dict(_scan_cache["fmap"], picks=picks)
+
+
+def card_event(card: dict) -> dict:
+    """The facts of a card that folder resolution reads, in the shape drip_v2 resolves from."""
+    facts = card.get("facts") or {}
+    return {"source": card.get("source"), "title": card.get("title") or "", "project_name": facts.get("project"),
+            "issue_id": card.get("task_id"), "parent_id": card.get("parent_id"), "project_id": card.get("project_id"),
+            "sender_domain": facts.get("sender_domain"), "linked_issue_ids": []}
+
+
+def found_folder(card: dict) -> str | None:
+    """The folder Drip works out for a card that has none (ids in any CLAUDE.md, Marek's earlier pick, a single folder
+    named in the title or project); None when it cannot tell."""
+    try:
+        f = dv.resolve_folder(fresh_folder_map(), card_event(card), dv.load_config())
+    except (OSError, KeyError, ValueError):
+        return None
+    return f if f and check_folder(f)["ok"] else None
+
+
+def folder_suggestions(card: dict) -> list[dict]:
+    """Folders whose name the card's title or project contains (shown first in the panel when none is certain)."""
+    try:
+        found = dv.folders_by_name(fresh_folder_map(), dv.name_text(card_event(card)))
+    except OSError:
+        return []
+    return [{"path": f, "label": rel(f)} for f in sorted(found, key=lambda x: rel(x).lower())]
 
 
 def card_folder(card: dict) -> str | None:
     """Where the session runs: the card's project folder (found by Drip or picked by Marek); a made-up test card
-    without one in the test project (config test_folder, R54); else None (Marek picks). Marek may pick another
-    folder on every card in the preview."""
+    without one in the test project (config test_folder, R54); a card created before Drip knew its folder is resolved
+    again now; else None (Marek picks). Marek may pick another folder on every card in the preview."""
     f = card.get("folder")
     if f and Path(f).is_dir() and Path(f).resolve() != WORK.resolve() and WORK.resolve() in Path(f).resolve().parents:
         return f
     if dv.TEST_TASK_PREFIX in (card.get("title") or ""):
         return dv.test_folder(dv.load_config(), WORK)
-    return None
+    return found_folder(card)
 
 
 def skill_of(prompt: str) -> str | None:
@@ -1060,13 +1139,14 @@ def preview(item_id: int, alt: bool = False) -> dict:
     if not card:
         return {"ok": False, "error": "Card not found."}
     step = (card.get("alt_step") if alt else card.get("suggested_step")) or {}
-    text = editable_prompt(card, step.get("prompt") or "", fetch_images(card))
     folder = card_folder(card)
+    text = editable_prompt(card, step.get("prompt") or "", fetch_images(card), folder)
     tools = session_tools(card, folder)
     return {"ok": True, "id": item_id, "alt": bool(alt), "text": text, "rules": fixed_rules(card), "label": step.get("label") or "Own step",
             "skill": skill_of(step.get("prompt") or ""), "rule": step.get("rule"), "why": step.get("why"),
             "note": step.get("note"),
             "folder": folder, "folder_label": rel(folder) if folder else None,
+            "suggested": [] if folder else folder_suggestions(card),
             # the picker is on every card (F2): a found folder is preselected, Marek may point the session elsewhere
             "folders": [{"path": f, "label": rel(f)} for f in sorted(set(folders()) | ({folder} if folder else set()),
                                                                      key=lambda x: rel(x).lower())],
@@ -1153,14 +1233,18 @@ def _start(item_id: int, custom: str | None, reply: bool = False, text: str | No
         return {"ok": False, "error": chk.get("message") or chk["error"]}
     # R48: a session runs in the project folder of its type of work, never in Work/ itself
     home = card_folder(card)
+    picked = False
     if folder and folder != home:
-        if not allowed_folder(folder):
-            return {"ok": False, "error": "This folder is not a project folder under Work/."}
-        home = folder
+        chk_f = check_folder(folder)
+        if not chk_f["ok"] and folder not in folders():
+            return {"ok": False, "error": chk_f["error"]}
+        home = chk_f["folder"] if chk_f["ok"] else folder
+        picked = True
     if not home:
         return {"ok": False, "error": "Pick the project folder the session should run in."}
     step = card.get("suggested_step") or card.get("alt_step") or {}
     if (text or "").strip():
+        text = swap_no_folder_line(text)
         prompt = text.strip() + "\n\n" + (skill_line(text) + "\n\n" if skill_line(text) else "") + fixed_rules(card)
         label = " ".join(str(label or "Krok").split())[:40]
     else:
@@ -1168,9 +1252,9 @@ def _start(item_id: int, custom: str | None, reply: bool = False, text: str | No
         if not step_prompt:
             return {"ok": False, "error": "The card has no suggested step; write your own."}
         label = "Own step" if (custom or "").strip() else step.get("label", "Krok")
-        prompt = session_prompt(card, step_prompt, fetch_images(card))
+        prompt = session_prompt(card, step_prompt, fetch_images(card), home)
     if home != card.get("folder"):
-        set_card_folder(item_id, home)
+        set_card_folder(item_id, home, card.get("project_id") if picked else None)
     name = f"Drip · {label}: {card['title']}"[:60]
     tools = session_tools(card, home)
     # R47a: auto mode, like Marek's own sessions: what auto refuses is refused without asking, so a background
@@ -1210,18 +1294,30 @@ def _start(item_id: int, custom: str | None, reply: bool = False, text: str | No
         shown = (card.get("alt_step") if alt else step) or {}
         scored = drip(["score", "--item", str(item_id)], stdin=json.dumps({
             "alt": bool(alt), "label": label,
-            "orig": editable_prompt(card, shown.get("prompt") or "", fetch_images(card)), "text": text.strip()},
+            "orig": editable_prompt(card, shown.get("prompt") or "", fetch_images(card), home), "text": text.strip()},
             ensure_ascii=False))
     return {"ok": not out.get("error"), "session": sid, "folder": home, "error": out.get("error"),
             "score": (scored or {}).get("score")}
 
 
-def set_card_folder(item_id: int, folder: str):
-    """The folder Marek picked (or Drip resolved) is shown on the card and reused by later sessions on it."""
+def swap_no_folder_line(text: str) -> str:
+    """A prompt written while no folder was known gets the normal read-first line once the session has its folder."""
+    if text.lstrip().startswith(NO_FOLDER_LINE):
+        return READ_FIRST + text.lstrip()[len(NO_FOLDER_LINE):]
+    return text
+
+
+def set_card_folder(item_id: int, folder: str, pick_project_id=None):
+    """The folder Marek picked (or Drip resolved) is shown on the card and reused by later sessions on it. A folder
+    Marek picked is also remembered for the card's Easy8 project (agenda_meta `folder_picks`), so the next card of that
+    project opens with it."""
     conn = sqlite3.connect(str(ITEMS_DB), timeout=5.0)
     try:
         conn.execute("UPDATE agenda_items SET folder = ?, client = ? WHERE id = ?",
                      (folder, int(dv.is_client_folder(folder)), item_id))
+        if pick_project_id:
+            conn.row_factory = sqlite3.Row
+            dv.remember_pick(conn, pick_project_id, folder)
         conn.commit()
     finally:
         conn.close()
@@ -1401,6 +1497,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": False, "error": "Loading is already running."})
             threading.Thread(target=collect, daemon=True).start()
             return self._json({"ok": True, "started": True})
+        if p == "/api/folder":  # a folder Marek typed or chose in the launch panel: may a session run there?
+            path = body.get("path")
+            return self._json(check_folder(path if isinstance(path, str) else ""))
         if p == "/api/click":
             what = " ".join(str(body.get("what") or "").split())[:80]
             return self._json(log_click(item, what or "?"))

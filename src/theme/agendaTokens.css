@@ -168,6 +168,7 @@ nav[aria-label='Primary'] :focus-visible { outline: 2px solid var(--b-acc); outl
 .ad-folderlist [role='option'].hi { background: var(--b-sel); }
 .ad-folderlist [role='option'][aria-selected='true'] { color: var(--b-acc); font-weight: 600; }
 .ad-folderlist .empty { padding: 6px 8px; font-size: 12.5px; color: var(--b-2); }
+.ad-palpath { display: flex; gap: 6px; align-items: flex-start; } .ad-palpath .ad-palfind { margin-bottom: 0; flex: 1; min-width: 0; } .ad-palpath .ad-btn { flex: none; }
 .ad-palwhy { margin-top: 12px; display: grid; gap: 4px; }
 .ad-palwhy .k span { color: var(--b-3); font-weight: 400; }
 .ad-palwhy input { border: 1px solid var(--b-line); border-radius: 7px; background: var(--b-panel); color: var(--b-fg); font: inherit; font-size: 13px; padding: 5px 9px; }

@@ -42,6 +42,12 @@ const FOLDER_OF: Record<string, { path: string; label: string } | null> = { 'i-f
 const CARD_OF: Record<string, number> = { 'i-fb': 9701, 'i-acme': 9702, 'i-misc': 9703 };
 const TEXT_OF: Record<number, string> = { 9701: `${NOTE}\n\nFrom Drip feedback (2026-11-30 08:00): ${NOTE}\nScreenshots (1):\n${SHOT}`, 9702: 'Export fails on large files', 9703: 'Think about pricing' };
 
+const SUGGESTED = [{ path: '/fx/Consulting/Internal/Hubspot sync', label: 'Consulting/Internal/Hubspot sync' }];
+const CHECKED: Record<string, { ok: boolean; folder?: string; label?: string; error?: string }> = {
+  'Consulting/Plain folder': { ok: true, folder: '/fx/Consulting/Plain folder', label: 'Consulting/Plain folder' },
+  '/etc': { ok: false, error: 'The folder must be inside Work/ (not Work/ itself).' },
+};
+
 function server(base?: ReturnType<typeof nowOf>) {
   const posts: Post[] = [];
   const request = vi.fn(async (method: string, path: string, body?: Record<string, unknown>) => {
@@ -52,13 +58,14 @@ function server(base?: ReturnType<typeof nowOf>) {
       const id = CARD_OF[String(body?.plan_item)];
       return { status: 200, data: { ok: true, created: true, card: card(id, { title: 'Session card', state: 'snoozed', source: 'plan', snooze_until: '' }) } };
     }
+    if (path === '/api/folder') return { status: 200, data: CHECKED[String(body?.path)] ?? { ok: false, error: 'That folder does not exist.' } };
     if (path === '/api/preview') {
       const id = Number(body?.id);
       const entry = Object.entries(CARD_OF).find(([, v]) => v === id)?.[0];
       const f = entry ? FOLDER_OF[entry] : { path: '/fx/Acme', label: 'Acme' };
       const p: LaunchPreview = {
         ok: true, id, alt: false, text: TEXT_OF[id] ?? 'Prompt of the card', rules: 'Drip rules text', label: entry ? 'session' : 'double check', skill: null,
-        folder: f?.path ?? null, folder_label: f?.label ?? null, folders: FOLDERS, tools: { deny: [], verbs: [], allow_back: [], bash: 'sandbox', files: 'project folder only' },
+        folder: f?.path ?? null, folder_label: f?.label ?? null, folders: FOLDERS, suggested: id === 9703 ? SUGGESTED : [], tools: { deny: [], verbs: [], allow_back: [], bash: 'sandbox', files: 'project folder only' },
       };
       return { status: 200, data: p };
     }
@@ -83,9 +90,10 @@ beforeEach(() => {
 });
 afterEach(() => { useAgendaStore.getState().stopPolling(); clearFocusRecord(); resetTimer(); });
 
-async function openItem(title: string) {
+async function openItem(title: string, bridge: Partial<NonNullable<Window['agendaAPI']>> = {}) {
   const user = userEvent.setup();
   const srv = server();
+  window.agendaAPI = { ...window.agendaAPI!, ...bridge };
   renderDesk(<AgendaDesk />);
   await screen.findByRole('group', { name: 'Backlog' });
   await settle();
@@ -119,6 +127,50 @@ describe('Session on a Backlog item', () => {
     const run = within(dlg).getByRole('button', { name: /^Run/ });
     expect(run).toBeDisabled();
     expect(run).toHaveAttribute('title', 'Pick a project folder first');
+  });
+
+  it('with no folder the panel says why and lists the name matches first', async () => {
+    const { dlg } = await openItem('Think about pricing');
+    expect(within(dlg).getByText(/Drip could not tell the project from the task; pick, type or choose a folder/)).toBeInTheDocument();
+    const opts = within(within(dlg).getByLabelText('Folder')).getAllByRole('option').map(o => o.textContent);
+    expect(opts.slice(0, 3)).toEqual(['Pick a project folder…', 'Consulting/Internal/Hubspot sync', 'Consulting/Clients/Acme Corp']);
+    expect(within(dlg).getByRole('button', { name: /^Run/ })).toBeDisabled();
+    expect(within(dlg).queryByRole('button', { name: 'Choose folder…' })).toBeNull();  // no bridge method, no inert button
+  });
+
+  it('a typed folder inside Work/ is checked, selected and enables Run; a wrong one keeps Run off with the reason', async () => {
+    const { user, srv, dlg } = await openItem('Think about pricing');
+    const field = within(dlg).getByLabelText('Folder path');
+    await user.type(field, '/etc{Enter}');
+    expect(await within(dlg).findByRole('alert')).toHaveTextContent('must be inside Work/');
+    const run = within(dlg).getByRole('button', { name: /^Run/ });
+    expect(run).toBeDisabled();
+    expect(run).toHaveAttribute('title', expect.stringContaining('must be inside Work/'));
+    await user.clear(field);
+    await user.type(field, 'Consulting/Plain folder{Enter}');
+    await within(dlg).findByText('Using Consulting/Plain folder');
+    expect(within(dlg).getByLabelText('Folder')).toHaveValue('/fx/Consulting/Plain folder');
+    expect(run).toBeEnabled();
+    await user.click(run);
+    await waitFor(() => expect(srv.of('/api/start')).toHaveLength(1));
+    expect(srv.of('/api/start')[0]).toMatchObject({ folder: '/fx/Consulting/Plain folder' });
+  });
+
+  it('Choose folder… opens the macOS dialog through the bridge and checks what it returns', async () => {
+    const chooseFolder = vi.fn(async () => ({ path: 'Consulting/Plain folder' }));
+    const { user, dlg } = await openItem('Think about pricing', { chooseFolder });
+    await user.click(within(dlg).getByRole('button', { name: 'Choose folder…' }));
+    expect(chooseFolder).toHaveBeenCalledTimes(1);
+    await within(dlg).findByText('Using Consulting/Plain folder');
+    expect(within(dlg).getByRole('button', { name: /^Run/ })).toBeEnabled();
+  });
+
+  it('a cancelled dialog changes nothing', async () => {
+    const chooseFolder = vi.fn(async () => ({ path: null }));
+    const { user, dlg } = await openItem('Think about pricing', { chooseFolder });
+    await user.click(within(dlg).getByRole('button', { name: 'Choose folder…' }));
+    expect(within(dlg).getByLabelText('Folder')).toHaveValue('');
+    expect(within(dlg).getByRole('button', { name: /^Run/ })).toBeDisabled();
   });
 
   it('Run sends the mode: Plan by default, Auto when it is chosen', async () => {

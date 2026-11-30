@@ -58,7 +58,7 @@ class Items(unittest.TestCase):
     def test_other_step_example_keeps_only_step_and_its_prompt(self):
         c = {"id": 41, "state": "new", "source": "easy8", "title": "#1 Made-up", "who": "Petra", "url": "u", "snippet": "s",
              "suggested_step": {"label": "a", "prompt": "/inbox u"}}
-        text = server.editable_prompt(c, "/quick-estimate u", [])
+        text = server.editable_prompt(c, "/quick-estimate u", [], "/some/folder")
         self.assertIn("Before anything else read SSOT.md", text)
         self.assertEqual(dv.step_part(text), "/quick-estimate u")
         self.assertEqual(dv.step_part("no step line here"), "no step line here")

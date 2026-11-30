@@ -383,6 +383,11 @@ class Handler(BaseHTTPRequestHandler):
             if choice != "shown":
                 SHADOW_DONE[item] = choice
             return self._json({"ok": True, "item": item, "choice": choice, "logged": True, "fixture": True})
+        if path == "/api/folder":  # a typed or chosen folder: the fixture accepts a path inside its made-up Work/ and nothing else
+            raw = str(body.get("path") or "").strip()
+            known = [f for f in load()["folders"] if f == raw or f.endswith("/" + raw.strip("/"))]
+            return self._json({"ok": True, "folder": known[0], "label": known[0].rsplit("/", 1)[-1], "fixture": True} if known
+                              else {"ok": False, "error": "That folder does not exist."})
         if path not in ("/api/preview", "/api/start", "/api/open", "/api/act", "/api/approve", "/api/draft", "/api/time", "/api/link"):
             return self._json({"error": "not found"}, 404)
         if item is None:
