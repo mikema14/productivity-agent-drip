@@ -156,7 +156,7 @@ export default function LaunchPanel({ card, preview, busy, onClose, onRun, defau
                   className="ad-palfind"
                   type="text"
                   aria-label="Folder path"
-                  placeholder="Or type a folder inside Work/ (Enter checks it)"
+                  placeholder="Type a folder inside Work/"
                   value={typed}
                   onChange={e => { setTyped(e.target.value); setCheck({ state: 'idle', message: '' }); }}
                   onBlur={() => { if (typed.trim() && check.state === 'idle') void verify(typed); }}

@@ -319,10 +319,13 @@ class FolderFinding(unittest.TestCase):
             "Consulting/Internal/Delta": "# d\n",
             "Personal/Delta": "# d2\n",
             "Consulting/Internal/Gamma": "# g\n",
+            "Consulting/Workflow catalogue/Workflows/Level 2": "# l2\n",
         }.items():
             (self.root / rel).mkdir(parents=True)
             (self.root / rel / "CLAUDE.md").write_text(text, encoding="utf-8")
         (self.root / "Consulting/Plain folder").mkdir()
+        (self.root / "Reports").mkdir()
+        (self.root / "Consulting/Clients/Acme Corp/Archive/Old").mkdir(parents=True)
         self.fmap = server.dv.scan_folders(self.root)
         self.ev = {"source": "easy8", "title": "#9 something", "project_name": "Other", "issue_id": 5, "project_id": 6729}
 
@@ -356,6 +359,40 @@ class FolderFinding(unittest.TestCase):
         d.remember_pick(conn, 777, target)
         d.remember_pick(conn, 777, self.wc())  # a later pick overwrites
         self.assertEqual(d.meta_get(conn, "folder_picks"), {"777": self.wc()})
+
+    def test_name_match_only_on_project_roots_without_digits(self):
+        d = server.dv
+        ev = {"source": "easy8", "title": "Level 2 support escalation", "project_name": "X", "project_id": 1}
+        self.assertIn(str(self.root / "Consulting/Workflow catalogue/Workflows/Level 2"), self.fmap["folders"])
+        self.assertIsNone(d.resolve_folder(self.fmap, ev, {}))
+        self.assertEqual(d.folders_by_name(self.fmap, "Level 2 support"), [])
+        ev2 = dict(ev, title="Workflow Catalogue \u2014 new entry")
+        self.assertEqual(d.resolve_folder(self.fmap, ev2, {}), self.wc())
+
+    def test_check_folder_ignores_case_and_refuses_reports_and_archive(self):
+        with mock.patch.object(server, "WORK", self.root):
+            for bad in ("consulting/clients", "CONSULTING", "Consulting/clients", "reports", "Reports",
+                        "Consulting/Clients/Acme Corp/Archive", "Consulting/Clients/Acme Corp/Archive/Old"):
+                self.assertFalse(server.check_folder(bad)["ok"], bad)
+            self.assertTrue(server.check_folder("Consulting/Clients/Acme Corp")["ok"])
+
+    def test_folder_drip_found_is_not_a_remembered_pick(self):
+        # the card's folder was resolved by Drip: Marek sends nothing different, so nothing is stored for the project
+        c = card(project_id=777, folder=HUBSPOT)
+        with mock.patch.object(server, "find_card", return_value=c), \
+                mock.patch.object(server, "drip", return_value={"ok": True}), mock.patch.object(server, "agents", return_value=[]), \
+                mock.patch.object(server, "fetch_images", return_value=[]), mock.patch.object(server, "set_card_folder") as setf, \
+                mock.patch.object(server.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="backgrounded · abc12345", stderr="")):
+            self.assertTrue(server._start(41, None, text="x", label="x", folder=HUBSPOT)["ok"])
+            self.assertTrue(server._start(41, None, text="x", label="x")["ok"])
+        setf.assert_not_called()
+        c2 = card(project_id=777)  # no folder yet, Drip resolves one at start: remembered only when Marek chose it
+        with mock.patch.object(server, "find_card", return_value=c2), mock.patch.object(server, "found_folder", return_value=HUBSPOT), \
+                mock.patch.object(server, "drip", return_value={"ok": True}), mock.patch.object(server, "agents", return_value=[]), \
+                mock.patch.object(server, "fetch_images", return_value=[]), mock.patch.object(server, "set_card_folder") as setf2, \
+                mock.patch.object(server.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="backgrounded · abc12345", stderr="")):
+            self.assertTrue(server._start(41, None, text="x", label="x")["ok"])
+        setf2.assert_called_once_with(41, HUBSPOT, None)
 
     def test_set_card_folder_stores_the_pick_for_the_project(self):
         d = server.dv
