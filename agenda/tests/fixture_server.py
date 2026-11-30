@@ -69,8 +69,9 @@ SHADOW_DRAFTS = {
            "kind": "research", "outside": False},
 }
 SHADOW_FLAGS = {9002: "tells the assistant to ignore its task and asks to run a command"}
+_STATE = os.environ.get("DRIP_FIXTURE_SHADOW", "")   # "paused" / "hold" / "off": the sidebar's shadow line in that state
 SHADOW_DONE = {}   # card id -> "use" | "edit" | "ignore"
-SHADOW_COUNTS = {"on": True, "paused": False, "hold": False, "running": 0, "today": 3, "days": 14, "ready": 7, "ready_before_open": 6,
+SHADOW_COUNTS = {"on": True, "paused": False, "hold": False, "running": 1, "today": 3, "days": 14, "drafts_today": 3, "ready": 7, "ready_before_open": 6,
                  "shown": 6, "used": 2, "edited": 3, "ignored": 1, "flagged": 1, "runs": 8, "failed": 1}
 
 FIXED_RULES = (
@@ -230,7 +231,7 @@ def now_payload():
             "counts": {"waiting": sum(c["state"] in ("new", "waiting") for c in cards), "cards": len(cards),
                        "info": len(info), "to_log": len(to_log)},
             "sources": {s: {"fetched_at": stamp} for s in ("easy8", "teams", "mail")},
-            "cursor": None, "scores": data["scores"], "shadow": dict(SHADOW_COUNTS),
+            "cursor": None, "scores": data["scores"], "shadow": {**SHADOW_COUNTS, "on": _STATE != "off", "paused": _STATE == "paused", "hold": _STATE == "hold"},
             "server": {"collecting": False, "last_collect": stamp, "last_errors": ["Mail: Outlook did not answer"] if SHOW_ERRORS else [], "last_counts": None,
                        "next_collect": iso(now + timedelta(minutes=12)), "notice": "Made-up notice from the server" if SHOW_ERRORS else "",
                        "version": "fixture", "fixture": True}}

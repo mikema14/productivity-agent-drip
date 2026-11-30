@@ -2360,6 +2360,7 @@ def shadow_summary(conn, days: int = 14) -> dict:
     return {"on": bool(meta_get(conn, "shadow_on", False)), "paused": sm["paused"], "hold": sm["hold"],
             "running": len(sm["open"]), "today": sm["today"], "days": days,
             "ready": len(drafts), "ready_before_open": len(before),
+            "drafts_today": sum(1 for d in drafts if sh.local_day(sh._t(d["at"])) == sh.local_day(now)),
             "shown": len({e["item"] for e in ev if e["phase"] == "shown"}),
             "used": chosen("use"), "edited": chosen("edit"), "ignored": chosen("ignore"),
             "flagged": sum(1 for e in ev if e["phase"] == "flag"),

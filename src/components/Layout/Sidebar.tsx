@@ -101,6 +101,9 @@ const Group = ({ children }: { children: string }) => <div className="ad-side-gr
  * stay for now, and a footer with the Agenda's tools. Two levels, 220 px at most, can be hidden; below 1000 px it starts hidden and
  * opens over the content. The whole bar is a window-drag region (it sits under the traffic lights), each button opts out.
  */
+/** Failed runs in a row after which the server pauses the shadow (`FAIL_PAUSE` in agenda/shadow.py). */
+const SHADOW_FAIL_PAUSE = 3;
+
 export default function Sidebar({ view, onNavigate }: SidebarProps) {
   const narrow = useNarrow();
   const [hiddenPref, setHiddenPref] = useState(readHidden);
@@ -141,6 +144,7 @@ export default function Sidebar({ view, onNavigate }: SidebarProps) {
   const counts = now ? viewCounts(now) : null;
   const srv = now?.server;
   const sc = (now?.scores ?? {}) as { good?: number; total?: number };
+  const shadow = now?.shadow?.on ? now.shadow : null;
   const problems = srv?.last_errors?.length ? `Loading: ${srv.last_errors.join(' · ')}` : srv?.notice || '';
   const running = (status === 'focus' || status === 'break') && !isPaused;
 
@@ -244,6 +248,20 @@ export default function Sidebar({ view, onNavigate }: SidebarProps) {
             </div>
           ))}
           {sc.total ? <div>Suggestions this week: {sc.good ?? 0} of {sc.total}</div> : null}
+          {shadow ? (
+            <button
+              type="button"
+              data-testid="sidebar-shadow"
+              className="ad-linkbtn"
+              style={{ ...noDragRegion, ...(shadow.paused || shadow.hold ? { color: 'var(--b-red)' } : null) }}
+              onClick={() => go('settings')}
+              title="The shadow prepares drafts on its own. Switch it in Settings."
+            >
+              {shadow.paused ? `Shadow paused after ${SHADOW_FAIL_PAUSE} failed runs`
+                : shadow.hold ? 'Shadow on hold until the usage limit resets'
+                : `Shadow: ${shadow.running ? `${shadow.running} working · ` : ''}${shadow.drafts_today} ${shadow.drafts_today === 1 ? 'draft' : 'drafts'} today`}
+            </button>
+          ) : null}
           {rules?.ok && rules.rules?.length ? (
             <button type="button" className="ad-linkbtn" style={noDragRegion} onClick={() => toAgenda('rules')} title="How the suggested step is chosen when the agent does not answer">Step rules · {rules.rules.length}</button>
           ) : null}

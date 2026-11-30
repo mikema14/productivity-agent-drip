@@ -230,7 +230,7 @@ async function main() {
   const results = [];
   let browser = null;
   try {
-    spawnOwn('python3', ['agenda/tests/fixture_server.py'], { DRIP_FIXTURE_POSTS_LOG: postsLog, DRIP_AGENDA_FIXTURE_PORT: String(FIXTURE_PORT) });
+    spawnOwn('python3', ['agenda/tests/fixture_server.py'], { DRIP_FIXTURE_POSTS_LOG: postsLog, DRIP_AGENDA_FIXTURE_PORT: String(FIXTURE_PORT), DRIP_FIXTURE_SHADOW: arg('shadow-state', '') });
     spawnOwn('npx', ['vite', '--port', String(VITE_PORT), '--strictPort'], { DRIP_E2E: '1', DRIP_AGENDA_FIXTURE: '1' });
     await waitUrl(`http://127.0.0.1:${FIXTURE_PORT}/api/rules`, 30_000, 'the fixture server');
     await waitUrl(APP_URL, 60_000, 'vite');

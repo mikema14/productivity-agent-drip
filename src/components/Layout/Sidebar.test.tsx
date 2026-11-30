@@ -6,6 +6,8 @@ import type { ViewId } from './views';
 import { useAgendaStore } from '../Agenda/desk/agendaStore';
 import { shiftDate, todayString } from '../DailyLog/reviewLogic';
 import { resetTimer, setTimer } from '../../test/timerState';
+import { fixtureNow } from '../Agenda/desk/testData';
+import type { ShadowSummary } from '../Agenda/desk/agendaApi';
 
 const ORDER = ['Waiting on you', 'Running', 'Later', 'Overview', 'History', 'Log time', 'For info', 'Now', 'Review', 'Settings'];
 /** Visible button names without the numbers, in order; Refresh, Feedback, Classic and the hide toggle are tools, not places. */
@@ -214,5 +216,51 @@ describe('Sidebar hide and narrow window', () => {
     await user.click(screen.getByTestId('sidebar-scrim'));
     expect(screen.queryByRole('navigation', { name: 'Primary' })).toBeNull();
     expect(localStorage.getItem('drip.sidebar.hidden')).toBeNull(); // a narrow window does not change the remembered choice
+  });
+
+  describe('the shadow status line', () => {
+    const SUMMARY: ShadowSummary = { on: true, paused: false, hold: false, running: 1, today: 3, days: 14, drafts_today: 3, ready: 7, ready_before_open: 6, shown: 6, used: 2, edited: 3, ignored: 1, flagged: 1, runs: 8, failed: 1 };
+    const withShadow = (patch: Partial<ShadowSummary> | null) => {
+      const now = fixtureNow();
+      now.shadow = patch ? { ...SUMMARY, ...patch } : undefined;
+      useAgendaStore.setState({ now });
+    };
+
+    it('is not there while the shadow is off', () => {
+      withShadow({ on: false });
+      renderSidebar();
+      expect(screen.queryByTestId('sidebar-shadow')).toBeNull();
+    });
+
+    it('says how many runs work and how many drafts came today, and drops "working" at 0', () => {
+      withShadow({});
+      const { unmount } = renderSidebar();
+      expect(screen.getByTestId('sidebar-shadow').textContent).toBe('Shadow: 1 working · 3 drafts today');
+      unmount();
+      withShadow({ running: 0 });
+      renderSidebar();
+      expect(screen.getByTestId('sidebar-shadow').textContent).toBe('Shadow: 3 drafts today');
+    });
+
+    it('a pause after failures and a usage-limit hold show in the alert colour', () => {
+      withShadow({ paused: true });
+      const { unmount } = renderSidebar();
+      const paused = screen.getByTestId('sidebar-shadow');
+      expect(paused.textContent).toBe('Shadow paused after 3 failed runs');
+      expect(paused.style.color).toBe('var(--b-red)');
+      unmount();
+      withShadow({ hold: true });
+      renderSidebar();
+      const hold = screen.getByTestId('sidebar-shadow');
+      expect(hold.textContent).toBe('Shadow on hold until the usage limit resets');
+      expect(hold.style.color).toBe('var(--b-red)');
+    });
+
+    it('a click opens Settings', async () => {
+      withShadow({});
+      const { onNavigate } = renderSidebar();
+      await userEvent.setup().click(screen.getByTestId('sidebar-shadow'));
+      expect(onNavigate).toHaveBeenCalledWith('settings');
+    });
   });
 });

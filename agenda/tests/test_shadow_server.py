@@ -388,6 +388,7 @@ class Choices(Base):
         conn.close()
         s = server.drip(["now"])["shadow"]
         self.assertEqual((s["ready"], s["ready_before_open"]), (3, 2))                 # a and c were ready first, b was opened first
+        self.assertEqual(s["drafts_today"], 3)                                         # the sidebar line's number
 
 
 class Guards(unittest.TestCase):

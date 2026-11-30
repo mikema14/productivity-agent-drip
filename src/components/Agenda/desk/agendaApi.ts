@@ -40,7 +40,7 @@ export interface ShadowInfo {
 /** The shadow's numbers for the last 14 days (the two-week verdict counts these). */
 export interface ShadowSummary {
   on: boolean; paused: boolean; hold: boolean; running: number; today: number; days: number;
-  ready: number; ready_before_open: number; shown: number; used: number; edited: number; ignored: number;
+  ready: number; ready_before_open: number; drafts_today: number; shown: number; used: number; edited: number; ignored: number;
   flagged: number; runs: number; failed: number;
 }
 
