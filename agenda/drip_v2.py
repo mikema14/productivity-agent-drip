@@ -1787,6 +1787,21 @@ def wake_snoozed(conn):
         set_state(conn, r, back, {"woke": today})
 
 
+def shadow_lines(conn, cards: list[dict]) -> None:
+    """`shadow_line` on every waiting card while the shadow is on: what it does with this card (from the same decide()
+    and run state the server's governor uses). Off: the key is absent and the screen draws nothing."""
+    if not meta_get(conn, "shadow_on", False):
+        return
+    st = {"on": True}
+    since = meta_get(conn, "shadow_since")
+    sm = sh.summarize(shadow_events(conn, 30), now_utc(), meta_get(conn, "shadow_hold_until"))
+    for c in cards:
+        seen = c.get("shadow") or {}
+        line = sh.status_line(c, st, sm, since, "draft" in seen, "flag" in seen)
+        if line:
+            c["shadow_line"] = line
+
+
 def now_view(conn, cfg: dict) -> dict:
     wake_snoozed(conn)
     sync_plan(conn)
@@ -1821,6 +1836,7 @@ def now_view(conn, cfg: dict) -> dict:
     later = [card_out(conn, r) for r in conn.execute(
         "SELECT * FROM agenda_items WHERE state = 'snoozed' ORDER BY last_event_at DESC, id DESC").fetchall()]
     sources = meta_get(conn, "sources", {})
+    shadow_lines(conn, cards)
     return {"cards": cards, "info": info, "to_log": to_log, "logged": logged, "later": later,
             "counts": {"waiting": sum(c["state"] in WAITING_STATES for c in cards), "cards": len(cards),
                        "info": len(info), "to_log": len(to_log)},

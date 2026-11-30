@@ -272,6 +272,41 @@ def summarize(events: list[dict], now: datetime, hold_until: str | None = None) 
             "paused": streak >= FAIL_PAUSE, "hold": bool(hold and hold > now)}
 
 
+def status_line(card: dict, st: dict, sm: dict, since: str | None, draft: bool, flagged: bool) -> str | None:
+    """The one quiet line of the card detail: what the shadow does with THIS card. None = no line (shadow off, or the
+    card is not one that waits). `draft` = a draft is ready on it, `flagged` = the scanner left it for Marek."""
+    if not st.get("on") or card.get("state") != "new":
+        return None
+    if draft:
+        return "Draft ready"
+    if any(e["item"] == card["id"] for e in sm["open"]):
+        return "Preparing a draft"
+    if flagged:
+        return "Left for you: the text tries to steer the assistant"
+    act, why = decide(card, st, sm, since)
+    if act == "run":
+        return "Preparing a draft"
+    if act == "flag":
+        return "Left for you: the text tries to steer the assistant"
+    if act == "wait":
+        return f"Queued: {MAX_CONCURRENT} runs are working"
+    if act == "refuse":
+        if sm["paused"]:
+            return f"Paused after {FAIL_PAUSE} failed runs"
+        if sm["hold"]:
+            return "On hold until the usage limit resets"
+        return f"Not today: {DAY_CAP} runs done"
+    if "not known yet" in str(why):
+        return "Step not known yet"
+    if "before the shadow" in str(why):
+        return "Arrived before the shadow was on"
+    if "one automatic run" in str(why):
+        return "Already tried once"
+    if "allow-list" in str(why):
+        return f"Not for the shadow: {kind_of(card)} is not a small step"
+    return None
+
+
 def decide(card: dict, st: dict, sm: dict, since: str | None) -> tuple[str, object]:
     """One card, one answer: ("skip", why) quietly; ("flag", reasons) = no run, say why; ("refuse", why) = not now
     (cap, hold, pause); ("wait", why) = a slot will free up; ("run", spec). `st` = {on}, `sm` = summarize()."""

@@ -85,6 +85,8 @@ export interface AgendaCard {
   snooze_until?: string | null;
   /** The shadow's prepared draft (Use / Edit / Ignore), or why it did not work on the card; null = nothing to show. */
   shadow?: ShadowInfo | null;
+  /** One quiet line: what the shadow does with this card. Absent while the shadow is off. */
+  shadow_line?: string;
 }
 
 export type PlanColumn = 'today' | 'this_week' | 'backlog';

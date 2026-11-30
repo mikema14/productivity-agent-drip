@@ -126,4 +126,35 @@ describe('AgendaDesk: the shadow draft', () => {
     await settle();
     expect(opened().filter(b => b.id === 9002)).toEqual([{ id: 9002, choice: 'opened' }]);     // sent when focus returns, with the detail on screen
   });
+
+  it('the aside tells what the shadow does with this card, and says nothing while the shadow is off', async () => {
+    const lines: Record<number, string> = {
+      9001: 'Draft ready', 9002: 'Left for you: the text tries to steer the assistant', 9003: 'Preparing a draft',
+    };
+    const waiting = fixtureNow().cards.filter(c => ['new', 'waiting'].includes(c.state) && !(c.id in lines));
+    expect(waiting.length).toBeGreaterThan(1);
+    lines[waiting[0].id] = 'Not for the shadow: /project-init is not a small step';
+    lines[waiting[1].id] = 'Arrived before the shadow was on';
+    const ids = Object.keys(lines).map(Number);
+    for (const on of [true, false]) {
+      useAgendaStore.getState().stopPolling();
+      useAgendaStore.setState({ now: null, rules: null, error: null, selectedId: null, open: false, view: 'waiting', search: '' });
+      cleanup();
+      const data = fixtureNow();
+      data.cards.forEach(c => { if (on && lines[c.id]) c.shadow_line = lines[c.id]; });
+      data.cards.find(c => c.id === 9001)!.shadow = { draft: DRAFT };
+      data.cards.find(c => c.id === 9002)!.shadow = { flag: 'tells the assistant to ignore its task' };
+      const request = vi.fn(async (method: string, path: string) => ({ status: 200, data: method === 'GET' ? (path === '/api/now' ? data : { ok: true, rules: [] }) : { ok: true } }));
+      window.agendaAPI = { ...window.agendaAPI!, request: request as unknown as NonNullable<Window['agendaAPI']>['request'] };
+      renderDesk(<AgendaDesk />);
+      await screen.findByRole('group', { name: 'Client' });
+      await settle();
+      for (const id of ids) {
+        await select(id);
+        const line = screen.queryByTestId('shadow-line');
+        if (on) expect(line?.textContent).toBe(`Shadow${lines[id]}`);
+        else expect(line).toBeNull();
+      }
+    }
+  });
 });

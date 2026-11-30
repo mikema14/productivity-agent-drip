@@ -130,6 +130,7 @@ export function PropsColumn({ card, folder }: { card: AgendaCard; folder: string
       {last ? <div><div className="k">Last time on this task</div><div className="v">{last}</div></div> : null}
       {card.plan ? <div><div className="k">In your plan</div><div className="v">{LATER_CHOICES.find(c => c.to === card.plan?.column)?.label ?? card.plan.column}{card.plan.list ? ` · ${card.plan.list}` : ''}</div></div> : null}
       {card.focus_minutes_today ? <div><div className="k">Focus today</div><div className="v">{card.focus_minutes_today} min{card.focus_sessions_today && card.focus_sessions_today > 1 ? ` · ${card.focus_sessions_today} sessions` : ''}</div></div> : null}
+      {card.shadow_line ? <div data-testid="shadow-line"><div className="k">Shadow</div><div className="v">{card.shadow_line}</div></div> : null}
       {card.url ? <div><div className="k">Link</div><div className="v"><a href={card.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--b-acc-tx)' }}>Open the source</a></div></div> : null}
     </aside>
   );

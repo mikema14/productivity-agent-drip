@@ -149,6 +149,10 @@ def fresh_card(c, now):
         c["shadow"] = {"draft": {"text": sh["text"], "kind": sh["kind"], "at": iso(now - timedelta(minutes=c.get("created_ago_min", 0) // 2 + 1)), "outside": sh["outside"]}}
     elif c["id"] in SHADOW_FLAGS and c.get("state") == "new":
         c["shadow"] = {"flag": SHADOW_FLAGS[c["id"]]}
+    if _STATE != "off" and c.get("state") == "new":      # the quiet line of the card detail (the shadow's switch is on)
+        c["shadow_line"] = ("Draft ready" if c["shadow"] and "draft" in c["shadow"]
+                            else "Left for you: the text tries to steer the assistant" if c["shadow"]
+                            else "Not for the shadow: /project-init is not a small step")
     if sh and done in ("use", "edit"):
         c["state"] = "waiting"
         c["draft"] = {"text": sh["text"], "assignee_id": None, "assignee_name": None, "status_id": None, "status_name": None, "version": 1}
