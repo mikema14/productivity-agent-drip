@@ -104,7 +104,7 @@ describe('AgendaDesk: new card and launch panel (M3)', () => {
     expect(srv.of('/api/start')).toHaveLength(0);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     // choosing a folder enables it
-    await user.selectOptions(within(dlg).getByLabelText('Folder'), '/fx/Internal');
+    await user.click(within(within(dlg).getByRole('listbox')).getByText(/Internal/));
     expect(run).toBeEnabled();
     await user.click(run);
     await waitFor(() => expect(srv.of('/api/start')).toHaveLength(1));

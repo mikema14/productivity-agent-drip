@@ -290,7 +290,7 @@ def preview_payload(item, alt):
             "rules": FIXED_RULES, "label": step.get("label") or "Own step", "skill": m.group(1) if m else None,
             "rule": step.get("rule"), "why": step.get("why"), "note": step.get("note"),
             "folder": folder, "folder_label": card.get("folder_label"),
-            "folders": [{"path": f, "label": f.rsplit("/", 1)[-1]} for f in folders],
+            "folders": [{"path": f, "label": f.split("/Work/", 1)[-1]} for f in folders],
             "tools": {"deny": [{"label": "Send and post", "tools": ["fixture_send_tool"]}], "bash": "sandbox (fixture)",
                       "files": "project folder only (fixture)", "verbs": ["send", "post"], "allow_back": []}}
 

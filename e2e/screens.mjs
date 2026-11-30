@@ -393,6 +393,8 @@ async function main() {
           await measure('session-panel');
           await dlg.getByLabel('Search folders').fill('dri');
           await measure('session-folder-search');
+          await dlg.getByLabel('Search folders').fill('m4b');
+          await measure('session-folder-m4b');
           await page.keyboard.press('Escape');
           // the Board's opened Backlog item: Session next to Start and Log (title click opens it; nothing is started)
           await go('Overview');

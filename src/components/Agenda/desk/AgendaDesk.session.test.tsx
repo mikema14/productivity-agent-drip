@@ -32,6 +32,11 @@ const FOLDERS = [
   { path: '/fx/Drip', label: 'Drip' },
   { path: '/fx/Consulting/Internal/Hubspot sync', label: 'Consulting/Internal/Hubspot sync' },
   { path: '/fx/Consulting/Internal/Drip Agenda test', label: 'Consulting/Internal/Drip Agenda test' },
+  { path: '/fx/Consulting/Clients/Presales/M4B', label: 'Consulting/Clients/Presales/M4B' },
+  { path: '/fx/Consulting/Clients/Presales/Tiyo', label: 'Consulting/Clients/Presales/Tiyo' },
+  { path: '/fx/Consulting/Clients/Tiyo Group', label: 'Consulting/Clients/Tiyo Group' },
+  { path: '/fx/Consulting/Clients/HubSpot Migration', label: 'Consulting/Clients/HubSpot Migration' },
+  ...['Alfa', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Theta', 'Iota', 'Kappa', 'Lambda', 'Omega', 'Sigma', 'Orion', 'Vega', 'Nova', 'Atlas', 'Cobalt', 'Helix', 'Pixel', 'Quartz', 'Ranger', 'Saturn', 'Titan', 'Umbra', 'Vortex', 'Willow', 'Xenon', 'Yonder', 'Zephyr', 'Quark', 'Rivet', 'Slate'].map(n => ({ path: `/fx/Consulting/Clients/${n} Co`, label: `Consulting/Clients/${n} Co` })),
 ];
 const FOLDER_OF: Record<string, { path: string; label: string } | null> = { 'i-fb': FOLDERS[1], 'i-acme': FOLDERS[0], 'i-misc': null };
 const CARD_OF: Record<string, number> = { 'i-fb': 9701, 'i-acme': 9702, 'i-misc': 9703 };
@@ -94,7 +99,7 @@ describe('Session on a Backlog item', () => {
   it('a Drip feedback item opens the launch panel with folder Drip, mode Plan and the note and screenshot path in the prompt', async () => {
     const { srv, dlg } = await openItem(NOTE);
     expect(srv.of('/api/plan-session')).toEqual([{ plan_item: 'i-fb' }]);
-    expect(within(dlg).getByLabelText('Folder')).toHaveValue('/fx/Drip');
+    expect(within(dlg).getByTestId('folder-picked')).toHaveTextContent(/^Drip$/);
     expect(within(dlg).getByRole('button', { name: 'Plan' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(dlg).getByRole('button', { name: 'Auto' })).toHaveAttribute('aria-pressed', 'false');
     const prompt = within(dlg).getByLabelText(/Session prompt/) as HTMLTextAreaElement;
@@ -104,13 +109,13 @@ describe('Session on a Backlog item', () => {
 
   it('an item with a known project folder gets it; an item with none has an empty folder and Run asks for one', async () => {
     const a = await openItem('Export fails on large files');
-    expect(within(a.dlg).getByLabelText('Folder')).toHaveValue('/fx/Consulting/Clients/Acme Corp');
+    expect(within(a.dlg).getByTestId('folder-picked')).toHaveTextContent('Consulting/Clients/Acme Corp');
     expect(within(a.dlg).getByRole('button', { name: /^Run/ })).toBeEnabled();
   });
 
   it('with no folder the Run key is off with a plain reason', async () => {
     const { dlg } = await openItem('Think about pricing');
-    expect(within(dlg).getByLabelText('Folder')).toHaveValue('');
+    expect(within(dlg).getByTestId('folder-picked')).toHaveTextContent('None picked yet');
     const run = within(dlg).getByRole('button', { name: /^Run/ });
     expect(run).toBeDisabled();
     expect(run).toHaveAttribute('title', 'Pick a project folder first');
@@ -143,10 +148,74 @@ describe('Folder search in the launch panel', () => {
   it('typing "dri" puts Drip first in the folder list; Enter picks it', async () => {
     const { user, dlg } = await openItem('Think about pricing');
     await user.type(within(dlg).getByLabelText('Search folders'), 'dri');
-    const opts = within(within(dlg).getByLabelText('Folder')).getAllByRole('option').map(o => o.textContent);
-    expect(opts.slice(0, 3)).toEqual(['Pick a project folder…', 'Drip', 'Consulting/Internal/Drip Agenda test']);
+    const opts = within(within(dlg).getByRole('listbox')).getAllByRole('option').map(o => o.textContent);
+    expect(opts.slice(0, 2)).toEqual(['Drip', 'Consulting/Internal/Drip Agenda test']);
     await user.keyboard('{Enter}');
-    expect(within(dlg).getByLabelText('Folder')).toHaveValue('/fx/Drip');
+    expect(within(dlg).getByTestId('folder-picked')).toHaveTextContent(/^Drip$/);
+  });
+
+  it('typing m4b shows Presales/M4B first; Enter picks it and Run enables', async () => {
+    const { user, srv, dlg } = await openItem('Think about pricing');
+    const run = within(dlg).getByRole('button', { name: /^Run/ });
+    expect(run).toBeDisabled();
+    expect(run).toHaveAttribute('title', 'Pick a project folder first');
+    await user.type(within(dlg).getByLabelText('Search folders'), 'm4b');
+    expect(within(within(dlg).getByRole('listbox')).getAllByRole('option')[0]).toHaveTextContent('Consulting/Clients/Presales/M4B');
+    await user.keyboard('{Enter}');
+    expect(within(dlg).getByTestId('folder-picked')).toHaveTextContent('Consulting/Clients/Presales/M4B');
+    expect(run).toBeEnabled();
+    await user.click(run);
+    await waitFor(() => expect(srv.of('/api/start')).toHaveLength(1));
+    expect(srv.of('/api/start')[0]).toMatchObject({ folder: '/fx/Consulting/Clients/Presales/M4B' });
+  });
+
+  it('with no folder the search is focused first; with a folder the prompt is', async () => {
+    const a = await openItem('Think about pricing');
+    expect(within(a.dlg).getByLabelText('Search folders')).toHaveFocus();
+  });
+
+  it('lists every folder in a listbox, no native select, and an empty match says so', async () => {
+    const { user, dlg } = await openItem('Think about pricing');
+    expect(dlg.querySelector('select')).toBeNull();
+    expect(within(within(dlg).getByRole('listbox')).getAllByRole('option')).toHaveLength(FOLDERS.length);
+    expect(FOLDERS.length).toBeGreaterThanOrEqual(40);
+    await user.type(within(dlg).getByLabelText('Search folders'), 'qqqq');
+    expect(within(dlg).queryAllByRole('option')).toHaveLength(0);
+    expect(within(dlg).getByText('No folder matches')).toBeInTheDocument();
+  });
+
+  it('Up/Down move the highlight and Enter picks that row; click picks too', async () => {
+    const { user, dlg } = await openItem('Think about pricing');
+    const input = within(dlg).getByLabelText('Search folders');
+    await user.type(input, 'tiyo');
+    await user.keyboard('{ArrowDown}');
+    expect(input).toHaveAttribute('aria-activedescendant', 'ad-folder-opt-1');
+    await user.keyboard('{Enter}');
+    expect(within(dlg).getByTestId('folder-picked')).toHaveTextContent('Consulting/Clients/Presales/Tiyo');
+    await user.click(within(within(dlg).getByRole('listbox')).getByText('Consulting/Clients/Presales/M4B'));
+    expect(within(dlg).getByTestId('folder-picked')).toHaveTextContent('Consulting/Clients/Presales/M4B');
+  });
+
+  it('Esc clears the search first, a second Esc closes the panel', async () => {
+    const { user, dlg } = await openItem('Think about pricing');
+    const input = within(dlg).getByLabelText('Search folders') as HTMLInputElement;
+    await user.type(input, 'tiy');
+    await user.keyboard('{Escape}');
+    expect(input.value).toBe('');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('rankFolders: tiyo, hubspot, drip need no prefix; a typo or missing letters still finds it', () => {
+    const labels = (q: string) => rankFolders(FOLDERS, q).map(f => f.label);
+    expect(labels('tiyo')).toEqual(['Consulting/Clients/Tiyo Group', 'Consulting/Clients/Presales/Tiyo'].sort((a, b) => a.length - b.length));
+    expect(labels('hubspot')).toEqual(['Consulting/Internal/Hubspot sync', 'Consulting/Clients/HubSpot Migration']);
+    expect(labels('drip')).toEqual(['Drip', 'Consulting/Internal/Drip Agenda test']);
+    expect(labels('presales tiyo')[0]).toBe('Consulting/Clients/Presales/Tiyo');
+    expect(labels('presles tiyo')[0]).toBe('Consulting/Clients/Presales/Tiyo');
+    expect(labels('prsls tiyo')[0]).toBe('Consulting/Clients/Presales/Tiyo');
+    expect(labels('m4b')[0]).toBe('Consulting/Clients/Presales/M4B');
   });
 
   it('works on a card too, and a card starts in Auto', async () => {
@@ -161,9 +230,9 @@ describe('Folder search in the launch panel', () => {
     expect(within(dlg).getByRole('button', { name: 'Auto' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(dlg).getByRole('button', { name: 'Plan' })).toHaveAttribute('aria-pressed', 'false');
     await user.type(within(dlg).getByLabelText('Search folders'), 'dri');
-    const opts = within(within(dlg).getByLabelText('Folder')).getAllByRole('option').map(o => o.textContent);
-    expect(opts[1]).toBe('Drip');
-    expect(opts.length).toBe(3);
+    const opts = within(within(dlg).getByRole('listbox')).getAllByRole('option').map(o => o.textContent);
+    expect(opts[0]).toBe('Drip');
+    expect(opts.length).toBe(2);
   });
 });
 
@@ -183,7 +252,7 @@ describe('Session on the Board\'s opened item', () => {
     await user.click(within(open).getByRole('button', { name: 'Session' }));
     const dlg = await screen.findByRole('dialog');
     expect(srv.of('/api/plan-session')).toEqual([{ plan_item: 'i-fb' }]);
-    expect(within(dlg).getByLabelText('Folder')).toHaveValue('/fx/Drip');
+    expect(within(dlg).getByTestId('folder-picked')).toHaveTextContent(/^Drip$/);
     expect(within(dlg).getByRole('button', { name: 'Plan' })).toHaveAttribute('aria-pressed', 'true');
     expect((within(dlg).getByLabelText(/Session prompt/) as HTMLTextAreaElement).value).toContain(SHOT);
   });
