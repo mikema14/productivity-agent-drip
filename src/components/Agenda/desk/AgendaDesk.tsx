@@ -176,6 +176,9 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
   const armTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (armTimer.current) clearTimeout(armTimer.current); }, []);
   const detailVisible = () => { const d = rootRef.current?.querySelector('.ad-detail'); return !!d && getComputedStyle(d).display !== 'none'; };
+  // the card's detail is on screen (also when a view opened it by itself) and the window has focus: the shadow's "opened" mark, first time only
+  const { cardOpened } = actions;
+  useEffect(() => { if (card && focused && detailVisible()) cardOpened(card); }, [card?.id, focused, pane]); // eslint-disable-line react-hooks/exhaustive-deps
   const paneRef = useRef(pane);
   paneRef.current = pane;
   useDeskKeys({

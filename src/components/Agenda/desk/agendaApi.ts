@@ -40,7 +40,7 @@ export interface ShadowInfo {
 /** The shadow's numbers for the last 14 days (the two-week verdict counts these). */
 export interface ShadowSummary {
   on: boolean; paused: boolean; hold: boolean; running: number; today: number; days: number;
-  ready: number; ready_before_open: number; shown: number; used: number; edited: number; ignored: number;
+  ready: number; ready_before_open: number; drafts_today: number; shown: number; used: number; edited: number; ignored: number;
   flagged: number; runs: number; failed: number;
 }
 
@@ -85,6 +85,8 @@ export interface AgendaCard {
   snooze_until?: string | null;
   /** The shadow's prepared draft (Use / Edit / Ignore), or why it did not work on the card; null = nothing to show. */
   shadow?: ShadowInfo | null;
+  /** One quiet line: what the shadow does with this card. Absent while the shadow is off. */
+  shadow_line?: string;
 }
 
 export type PlanColumn = 'today' | 'this_week' | 'backlog';

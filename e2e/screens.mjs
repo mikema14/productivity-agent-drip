@@ -230,7 +230,7 @@ async function main() {
   const results = [];
   let browser = null;
   try {
-    spawnOwn('python3', ['agenda/tests/fixture_server.py'], { DRIP_FIXTURE_POSTS_LOG: postsLog, DRIP_AGENDA_FIXTURE_PORT: String(FIXTURE_PORT) });
+    spawnOwn('python3', ['agenda/tests/fixture_server.py'], { DRIP_FIXTURE_POSTS_LOG: postsLog, DRIP_AGENDA_FIXTURE_PORT: String(FIXTURE_PORT), DRIP_FIXTURE_SHADOW: arg('shadow-state', '') });
     spawnOwn('npx', ['vite', '--port', String(VITE_PORT), '--strictPort'], { DRIP_E2E: '1', DRIP_AGENDA_FIXTURE: '1' });
     await waitUrl(`http://127.0.0.1:${FIXTURE_PORT}/api/rules`, 30_000, 'the fixture server');
     await waitUrl(APP_URL, 60_000, 'vite');
@@ -306,7 +306,8 @@ async function main() {
         // Substring on purpose: a place reads "Now 12:40", "Review 12 to log", "Waiting on you 4".
         const go = async label => {
           if (!(await nav.isVisible())) await showNav.click();
-          await nav.getByRole('button', { name: label }).click();
+          // anchored at the start: the shadow's status line ("... drafts today") is a button of the sidebar too
+          await nav.getByRole('button', { name: new RegExp(`^${label}`) }).click();
         };
 
         // The colour set follows the system switch without a reload (C4 left this as a manual check): flip the emulated scheme and back on this very page.

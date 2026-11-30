@@ -329,6 +329,14 @@ export function useDeskActions(onUndone: (id: number) => void) {
     void agendaPost('/api/shadow', { id: card.id, choice: 'shown' });
   }, []);
 
+  /** The card's detail is on screen while the window has focus: tell the server once per card (it keeps the first only), so "ready before you opened it" is exact. No click line. */
+  const opened = useRef(new Set<number>());
+  const cardOpened = useCallback((card: AgendaCard) => {
+    if (opened.current.has(card.id)) return;
+    opened.current.add(card.id);
+    void agendaPost('/api/shadow', { id: card.id, choice: 'opened' });
+  }, []);
+
   /** Redo / Answer: `/api/start {id, reply: true, prompt}` with the prompt composed like today's page. */
   const reply = useCallback((card: AgendaCard, instruction: string, question: boolean) => {
     const text = instruction.trim();
@@ -374,6 +382,6 @@ export function useDeskActions(onUndone: (id: number) => void) {
     toast, launch, feedback, busyIds, mode, texts, notices, setMode, setText,
     laterFor, toggleLater, closeLater, later,
     act, undo, focus, focusItem, moveItem, doneItem, dropCard, openLaunch, startRun, closeLaunch, addIdea, collect, openFeedback, closeFeedback, sendFeedback,
-    approve, saveDraft, cancelEdit, shadow, shadowShown, reply, openChat, copy, timeOf, setTime, logTime,
+    approve, saveDraft, cancelEdit, shadow, shadowShown, cardOpened, reply, openChat, copy, timeOf, setTime, logTime,
   };
 }

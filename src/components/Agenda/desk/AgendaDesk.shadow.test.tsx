@@ -37,11 +37,14 @@ function fakeServer() {
 const settle = () => act(async () => { await new Promise(r => setTimeout(r, 25)); });
 const select = async (id: number) => { await act(async () => { useAgendaStore.getState().select(id); }); await settle(); };
 
+let hasFocus = true;
 beforeEach(() => {
+  hasFocus = true;
+  vi.spyOn(document, 'hasFocus').mockImplementation(() => hasFocus);
   useAgendaStore.getState().stopPolling();
   useAgendaStore.setState({ now: null, rules: null, error: null, selectedId: null, open: false, view: 'waiting', search: '' });
 });
-afterEach(() => { useAgendaStore.getState().stopPolling(); cleanup(); });
+afterEach(() => { vi.restoreAllMocks(); useAgendaStore.getState().stopPolling(); cleanup(); });
 
 async function open() {
   const user = userEvent.setup();
@@ -62,7 +65,7 @@ describe('AgendaDesk: the shadow draft', () => {
     await select(9003);
     expect(screen.queryByTestId('shadow-draft')).toBeNull();
     await select(9001);
-    expect(srv.of('/api/shadow')).toEqual([{ id: 9001, choice: 'shown' }]);          // once per draft, however often it is drawn
+    expect(srv.of('/api/shadow').filter(b => b.choice === 'shown')).toEqual([{ id: 9001, choice: 'shown' }]);          // once per draft, however often it is drawn
     expect(screen.getAllByTestId('shadow-ready')).toHaveLength(1);                    // only the row of the card with a draft
   });
 
@@ -71,7 +74,7 @@ describe('AgendaDesk: the shadow draft', () => {
     await select(9002);
     expect(screen.queryByTestId('shadow-draft')).toBeNull();
     expect(screen.getByTestId('shadow-flag').textContent).toContain('tells the assistant to ignore its task');
-    expect(srv.of('/api/shadow').filter(b => b.id === 9002)).toEqual([]);
+    expect(srv.of('/api/shadow').filter(b => b.id === 9002 && b.choice !== 'opened')).toEqual([]);
   });
 
   it('Use sends one click line and one /api/shadow, puts the draft on the card, and never approves', async () => {
@@ -80,7 +83,7 @@ describe('AgendaDesk: the shadow draft', () => {
     await user.click(within(screen.getByTestId('shadow-draft')).getByRole('button', { name: 'Use' }));
     await settle();
     expect(srv.of('/api/click').filter(c => c.what === 'Shadow: Use')).toEqual([{ id: 9001, what: 'Shadow: Use' }]);
-    expect(srv.of('/api/shadow').filter(b => b.choice !== 'shown')).toEqual([{ id: 9001, choice: 'use' }]);
+    expect(srv.of('/api/shadow').filter(b => b.choice !== 'shown' && b.choice !== 'opened')).toEqual([{ id: 9001, choice: 'use' }]);
     expect(screen.queryByTestId('shadow-draft')).toBeNull();
     expect(screen.getByRole('button', { name: /Approve and post/ })).toBeTruthy();   // the normal draft part, still waiting for his click
     expect(srv.of('/api/approve')).toEqual([]);
@@ -91,7 +94,7 @@ describe('AgendaDesk: the shadow draft', () => {
     await select(9001);
     await user.click(within(screen.getByTestId('shadow-draft')).getByRole('button', { name: 'Edit' }));
     await settle();
-    expect(srv.of('/api/shadow').filter(b => b.choice !== 'shown')).toEqual([{ id: 9001, choice: 'edit' }]);
+    expect(srv.of('/api/shadow').filter(b => b.choice !== 'shown' && b.choice !== 'opened')).toEqual([{ id: 9001, choice: 'edit' }]);
     expect(screen.getByRole('textbox', { name: 'Edit the draft' })).toBeTruthy();
   });
 
@@ -103,5 +106,55 @@ describe('AgendaDesk: the shadow draft', () => {
     expect(srv.of('/api/click').filter(c => c.what === 'Shadow: Ignore')).toHaveLength(1);
     expect(srv.of('/api/shadow').filter(b => b.choice === 'ignore')).toEqual([{ id: 9001, choice: 'ignore' }]);
     expect(screen.queryByTestId('shadow-draft')).toBeNull();
+  });
+
+  it('tells the server once per card that its detail was opened, never a second time, and only while the window has focus', async () => {
+    const { srv } = await open();
+    const opened = () => srv.of('/api/shadow').filter(b => b.choice === 'opened');
+    await select(9003);
+    await select(9001);
+    await select(9003);                                                              // shown again: no second mark
+    expect(opened().filter(b => b.id === 9003)).toEqual([{ id: 9003, choice: 'opened' }]);
+    expect(opened().filter(b => b.id === 9001)).toEqual([{ id: 9001, choice: 'opened' }]);
+    expect(srv.of('/api/click').filter(c => String(c.what).includes('opened'))).toEqual([]);   // no usage-log line
+    hasFocus = false;
+    await act(async () => { window.dispatchEvent(new Event('blur')); });
+    await select(9002);                                                              // another window has focus: nothing sent
+    expect(opened().filter(b => b.id === 9002)).toEqual([]);
+    hasFocus = true;
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await settle();
+    expect(opened().filter(b => b.id === 9002)).toEqual([{ id: 9002, choice: 'opened' }]);     // sent when focus returns, with the detail on screen
+  });
+
+  it('the aside tells what the shadow does with this card, and says nothing while the shadow is off', async () => {
+    const lines: Record<number, string> = {
+      9001: 'Draft ready', 9002: 'Left for you: the text tries to steer the assistant', 9003: 'Preparing a draft',
+    };
+    const waiting = fixtureNow().cards.filter(c => ['new', 'waiting'].includes(c.state) && !(c.id in lines));
+    expect(waiting.length).toBeGreaterThan(1);
+    lines[waiting[0].id] = 'Not for the shadow: /project-init is not a small step';
+    lines[waiting[1].id] = 'Arrived before the shadow was on';
+    const ids = Object.keys(lines).map(Number);
+    for (const on of [true, false]) {
+      useAgendaStore.getState().stopPolling();
+      useAgendaStore.setState({ now: null, rules: null, error: null, selectedId: null, open: false, view: 'waiting', search: '' });
+      cleanup();
+      const data = fixtureNow();
+      data.cards.forEach(c => { if (on && lines[c.id]) c.shadow_line = lines[c.id]; });
+      data.cards.find(c => c.id === 9001)!.shadow = { draft: DRAFT };
+      data.cards.find(c => c.id === 9002)!.shadow = { flag: 'tells the assistant to ignore its task' };
+      const request = vi.fn(async (method: string, path: string) => ({ status: 200, data: method === 'GET' ? (path === '/api/now' ? data : { ok: true, rules: [] }) : { ok: true } }));
+      window.agendaAPI = { ...window.agendaAPI!, request: request as unknown as NonNullable<Window['agendaAPI']>['request'] };
+      renderDesk(<AgendaDesk />);
+      await screen.findByRole('group', { name: 'Client' });
+      await settle();
+      for (const id of ids) {
+        await select(id);
+        const line = screen.queryByTestId('shadow-line');
+        if (on) expect(line?.textContent).toBe(`Shadow${lines[id]}`);
+        else expect(line).toBeNull();
+      }
+    }
   });
 });

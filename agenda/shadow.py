@@ -37,7 +37,7 @@ FAIL_OUTCOMES = ("failed", "timeout", "empty")   # 'limit' and 'lost' neither co
 
 READ_ONLY = ("Read", "Grep", "Glob")
 # Kind of step (the step agent's own strings, step_agent.STEPS) -> the tools a run of that kind may have. Everything not
-# listed is not eligible: starting a project, a skill-store merge request, an Outlook thread, a meeting follow-up. A kind
+# listed is not eligible: starting a project, a skill-store merge request, a meeting follow-up. A kind
 # is a short allow-list, not "everything except": the day a new step appears it does not run by itself.
 ALLOWED: dict[str, tuple[str, ...]] = {
     "/quick-estimate": READ_ONLY,
@@ -46,6 +46,7 @@ ALLOWED: dict[str, tuple[str, ...]] = {
     "n8n-workflow-debugger": READ_ONLY,
     "change: /workflow-repair or /architect": READ_ONLY,   # a proposal as text; the shadow never edits a file
     "/post": (),                                           # a short reply: text only
+    "/inbox": (),                                          # a person's mail: what is asked + a reply as text; mail is outside text, so no tools anyway
 }
 LABEL_KIND = {"průzkum": "research", "/workflow-repair": "change: /workflow-repair or /architect"}   # how step_agent.STEPS shows them
 TASK = {
@@ -60,6 +61,8 @@ TASK = {
     "change: /workflow-repair or /architect": "Describe the smallest change that does what is asked, in at most 8 "
                                               "lines: what changes, where, and how to test it. Do not make it.",
     "/post": "Write a short, friendly reply that Marek can send unchanged.",
+    "/inbox": "Say in one or two lines what the sender asks of Marek, then draft a short reply in the sender's language "
+              "that Marek can send unchanged. Never say or imply that anything was sent, forwarded or done.",
 }
 SYSTEM = (
     "You prepare a FIRST DRAFT for Marek, an Easy8 consultant, so it waits for him when he opens the card. Answer with "
@@ -269,6 +272,41 @@ def summarize(events: list[dict], now: datetime, hold_until: str | None = None) 
             "paused": streak >= FAIL_PAUSE, "hold": bool(hold and hold > now)}
 
 
+def status_line(card: dict, st: dict, sm: dict, since: str | None, draft: bool, flagged: bool) -> str | None:
+    """The one quiet line of the card detail: what the shadow does with THIS card. None = no line (shadow off, or the
+    card is not one that waits). `draft` = a draft is ready on it, `flagged` = the scanner left it for Marek."""
+    if not st.get("on") or card.get("state") != "new":
+        return None
+    if draft:
+        return "Draft ready"
+    if any(e["item"] == card["id"] for e in sm["open"]):
+        return "Preparing a draft"
+    if flagged:
+        return "Left for you: the text tries to steer the assistant"
+    act, why = decide(card, st, sm, since)
+    if act == "run":
+        return "Preparing a draft"
+    if act == "flag":
+        return "Left for you: the text tries to steer the assistant"
+    if act == "wait":
+        return f"Queued: {MAX_CONCURRENT} runs are working"
+    if act == "refuse":
+        if sm["paused"]:
+            return f"Paused after {FAIL_PAUSE} failed runs"
+        if sm["hold"]:
+            return "On hold until the usage limit resets"
+        return f"Not today: {DAY_CAP} runs done"
+    if "not known yet" in str(why):
+        return "Step not known yet"
+    if "before the shadow" in str(why):
+        return "Arrived before the shadow was on"
+    if "one automatic run" in str(why):
+        return "Already tried once"
+    if "allow-list" in str(why):
+        return f"Not for the shadow: {kind_of(card)} is not a small step"
+    return None
+
+
 def decide(card: dict, st: dict, sm: dict, since: str | None) -> tuple[str, object]:
     """One card, one answer: ("skip", why) quietly; ("flag", reasons) = no run, say why; ("refuse", why) = not now
     (cap, hold, pause); ("wait", why) = a slot will free up; ("run", spec). `st` = {on}, `sm` = summarize()."""
@@ -279,7 +317,9 @@ def decide(card: dict, st: dict, sm: dict, since: str | None) -> tuple[str, obje
     k = kind_of(card)
     if k is None:
         return "skip", "the step is not known yet"
-    created, began = _t(card.get("created_at")), _t(since)
+    # new = collected by Drip after the switch (the row's own time), not the message time: an older message that Drip
+    # collected after switch-on is included. `created_at` stays the fallback for a card without `collected_at`.
+    created, began = _t(card.get("collected_at") or card.get("created_at")), _t(since)
     if not began or not created or created < began:
         return "skip", "the card arrived before the shadow was switched on"
     if card["id"] in sm["tried"]:

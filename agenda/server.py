@@ -1213,7 +1213,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(log_click(item, what or "?"))
         if p == "/api/shadow":  # Use / Edit / Ignore on a shadow draft (and `shown`): exactly one counted event per click
             choice = body.get("choice")
-            if choice not in ("use", "edit", "ignore", "shown") or item is None:
+            if choice not in ("use", "edit", "ignore", "shown", "opened") or item is None:
                 return self._json({"ok": False, "error": "unknown choice"}, 400)
             return self._json(drip(["shadow", "--phase", choice, "--item", str(item)]))
         if p == "/api/idea":
