@@ -337,6 +337,7 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
             onPickFolder: actions.pickFolder,
             onFocus: c => void actions.focus(c),
             onTryAgain: c => void actions.openLaunch(c, false, LABEL.tryAgain),
+            onSession: c => void actions.openLaunch(c, false, LABEL.startSession),
             onShadow: (c, choice) => void actions.shadow(c, choice),
             onShadowShown: c => actions.shadowShown(c),
             onApprove: c => void actions.approve(c),

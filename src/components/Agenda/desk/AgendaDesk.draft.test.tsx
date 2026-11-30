@@ -173,6 +173,25 @@ describe('AgendaDesk: the draft (M4)', () => {
     for (const bad of [/Sent in Teams/, /Sent by mail/, /^Send/]) expect(screen.queryByRole('button', { name: bad })).toBeNull();
   });
 
+  it('batch 2: a draft card has More with Start a session and Focus; Start a session opens the launch panel for that card', async () => {
+    const { user, srv } = await open();
+    await select(9008);
+    expect(screen.queryByRole('button', { name: 'Start a session' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    const group = screen.getByRole('group', { name: 'More' });
+    expect(within(group).getByRole('button', { name: 'Focus' })).toBeTruthy();
+    await user.click(within(group).getByRole('button', { name: 'Start a session' }));
+    await screen.findByRole('dialog');
+    expect(srv.of('/api/preview')).toEqual([{ id: 9008, alt: false }]);
+    expect(srv.clicks().slice(-1)).toEqual([{ id: 9008, what: 'Start a session' }]);
+    expect(srv.of('/api/start')).toHaveLength(0);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // the labels of batch 2 check 6 are unchanged
+    expect(screen.getByRole('button', { name: 'Copy reply' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
+  });
+
   it('a refused Approve ({ok: false, reason}) shows the reason in full at the button and the card stays', async () => {
     const reason = 'The draft still has notes for you or gaps [?]. Edit it, then approve. ' + 'More detail '.repeat(12).trim();
     const { user, srv } = await open({ approveAnswer: { ok: false, item: 9006, state: 'waiting', reason } });

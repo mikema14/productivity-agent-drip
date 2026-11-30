@@ -30,6 +30,8 @@ export interface DetailActions {
   onFocus: (c: AgendaCard) => void;
   /** Stuck card: Try again opens the launch panel. */
   onTryAgain: (c: AgendaCard) => void;
+  /** More on a draft card: Start a session opens the launch panel, as Run step does on a new card. */
+  onSession: (c: AgendaCard) => void;
   /** Shadow draft: Use / Edit / Ignore, and "the detail drew it" (logged once per draft). */
   onShadow: (c: AgendaCard, choice: ShadowChoice) => void;
   onShadowShown: (c: AgendaCard) => void;

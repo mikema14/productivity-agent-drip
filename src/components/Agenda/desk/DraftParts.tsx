@@ -4,6 +4,7 @@ import { ACT, LABEL } from './deskActions';
 import { canApprove, elapsedText, hasOpenDraft, minutesText } from './deskLogic';
 import type { DetailActions } from './CardDetail';
 import Markdown from './markdown';
+import { FocusButton } from './DetailParts';
 
 /** Work in a session and the draft (B6–B8, B18–B24): running, the session's question, stuck, the draft document with its answers, posting. */
 
@@ -163,6 +164,7 @@ export function DetailLesson({ card, actions }: { card: AgendaCard; actions: Det
 }
 
 export function DetailDraft({ card, actions }: { card: AgendaCard; actions: DetailActions }) {
+  const [more, setMore] = useState(false);
   const d = card.draft;
   if (!d) return null;
   const open = hasOpenDraft(card);
@@ -230,7 +232,14 @@ export function DetailDraft({ card, actions }: { card: AgendaCard; actions: Deta
           )}
           <span className="sp" />
           <Chat card={card} actions={actions} />
+          <button type="button" className="ad-btn ghost" aria-haspopup="true" aria-expanded={more} disabled={actions.busy} onClick={() => setMore(m => !m)}>{LABEL.more}</button>
           <Ignore card={card} actions={actions} />
+        </div>
+      ) : null}
+      {open && more ? (
+        <div className="ad-acts sec" role="group" aria-label="More">
+          <button type="button" className="ad-btn" disabled={actions.busy} title="Open the launch panel to work on this card in a Claude session" onClick={() => { setMore(false); actions.onSession(card); }}>{LABEL.startSession}</button>
+          <FocusButton card={card} actions={actions} />
         </div>
       ) : null}
       {note && note !== card.reason ? <div className="ad-note red" role="alert">Not approved: {note}</div> : null}
