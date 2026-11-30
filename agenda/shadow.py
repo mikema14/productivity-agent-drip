@@ -37,7 +37,7 @@ FAIL_OUTCOMES = ("failed", "timeout", "empty")   # 'limit' and 'lost' neither co
 
 READ_ONLY = ("Read", "Grep", "Glob")
 # Kind of step (the step agent's own strings, step_agent.STEPS) -> the tools a run of that kind may have. Everything not
-# listed is not eligible: starting a project, a skill-store merge request, an Outlook thread, a meeting follow-up. A kind
+# listed is not eligible: starting a project, a skill-store merge request, a meeting follow-up. A kind
 # is a short allow-list, not "everything except": the day a new step appears it does not run by itself.
 ALLOWED: dict[str, tuple[str, ...]] = {
     "/quick-estimate": READ_ONLY,
@@ -46,6 +46,7 @@ ALLOWED: dict[str, tuple[str, ...]] = {
     "n8n-workflow-debugger": READ_ONLY,
     "change: /workflow-repair or /architect": READ_ONLY,   # a proposal as text; the shadow never edits a file
     "/post": (),                                           # a short reply: text only
+    "/inbox": (),                                          # a person's mail: what is asked + a reply as text; mail is outside text, so no tools anyway
 }
 LABEL_KIND = {"průzkum": "research", "/workflow-repair": "change: /workflow-repair or /architect"}   # how step_agent.STEPS shows them
 TASK = {
@@ -60,6 +61,8 @@ TASK = {
     "change: /workflow-repair or /architect": "Describe the smallest change that does what is asked, in at most 8 "
                                               "lines: what changes, where, and how to test it. Do not make it.",
     "/post": "Write a short, friendly reply that Marek can send unchanged.",
+    "/inbox": "Say in one or two lines what the sender asks of Marek, then draft a short reply in the sender's language "
+              "that Marek can send unchanged. Never say or imply that anything was sent, forwarded or done.",
 }
 SYSTEM = (
     "You prepare a FIRST DRAFT for Marek, an Easy8 consultant, so it waits for him when he opens the card. Answer with "
