@@ -29,12 +29,15 @@ function weekData(monday: string, filled: boolean): AgendaHistory {
 }
 
 const asked: string[] = [];
+const acts: Array<Record<string, unknown>> = [];
 const compute = vi.fn(async () => undefined);
 function server(opts: { fail?: boolean } = {}) {
   asked.length = 0;
+  acts.length = 0;
   compute.mockClear();
-  const request = vi.fn(async (method: string, path: string) => {
+  const request = vi.fn(async (method: string, path: string, body?: Record<string, unknown>) => {
     asked.push(`${method} ${path}`);
+    if (method === 'POST' && path === '/api/act') acts.push(body ?? {});
     if (method !== 'GET') return { status: 200, data: { ok: true } };
     if (path.startsWith('/api/history')) {
       if (opts.fail) return { status: 0, data: { ok: false, error: 'The Agenda server does not answer.' } };
@@ -166,5 +169,21 @@ describe('History (C11)', () => {
     await user.click(screen.getByRole('button', { name: 'Previous week' }));
     await settle();
     expect(compute.mock.calls).toEqual([[THIS_WEEK], ['2026-11-16']]);
+  });
+
+  it('batch 2: every closed card has a Reopen button; one click sends one reopen request for that card and reads Today again', async () => {
+    const user = userEvent.setup();
+    server();
+    renderDesk(<AgendaDesk />);
+    await screen.findByTestId('history-week');
+    await settle();
+    const buttons = screen.getAllByRole('button', { name: 'Reopen' });
+    expect(buttons).toHaveLength(3);
+    const nowReads = () => asked.filter(a => a === 'GET /api/now').length;
+    const before = nowReads();
+    await user.click(buttons[1]);
+    await settle();
+    expect(acts).toEqual([{ id: 2, action: 'reopen' }]);
+    expect(nowReads()).toBeGreaterThan(before);
   });
 });

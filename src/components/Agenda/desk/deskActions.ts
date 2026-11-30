@@ -40,6 +40,8 @@ export const LABEL = {
   toCard: 'To card',
   stepRules: 'Step rules',
   focus: 'Focus',
+  reopen: 'Reopen',
+  startSession: 'Start a session',
   finishLog: 'Finish and log',
   pickFolder: 'Which project?',
   drop: 'Drop',

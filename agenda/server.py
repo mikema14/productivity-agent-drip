@@ -1829,8 +1829,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(open_chat(item))
         if p == "/api/act":
             action = body.get("action")
-            if action not in ("dismiss", "snooze", "retry", "notime", "done", "promote", "seen", "notmine", "restore", "later", "unlater"):
+            if action not in ("dismiss", "snooze", "retry", "notime", "done", "promote", "seen", "notmine", "restore", "later", "unlater", "reopen"):
                 return self._json({"ok": False, "error": "unknown action"}, 400)
+            if action == "reopen":  # batch 2: History's Reopen puts a closed card back as new (drip_v2.py reopen)
+                return self._json(drip(["reopen", "--item", str(item)]))
             if action == "later":  # Whole Drip C3: the card becomes a plan item (drip_plan.py, never a direct write)
                 to = body.get("to")
                 if to not in ("today", "this_week", "backlog"):

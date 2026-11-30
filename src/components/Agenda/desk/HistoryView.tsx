@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAgendaStore } from './agendaStore';
-import type { AgendaHistory } from './agendaApi';
+import { agendaPost, logClick, type AgendaHistory } from './agendaApi';
+import { LABEL } from './deskActions';
 import {
   SOURCES, SOURCE_NAME, barScale, cardTimeText, closedDay, closedTitle, dayText, daySegments, hasWeekend, isEmptyWeek, stepsText, timeText, visibleDays, weekLabel,
 } from './historyLogic';
@@ -18,6 +19,18 @@ function Stat({ label, value, testId }: { label: string; value: string; testId: 
 }
 
 function Week({ h }: { h: AgendaHistory }) {
+  const [busy, setBusy] = useState<number | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  /** Reopen: one request; the server runs `reopen`, the card is new again and shows in Today. */
+  const reopen = async (id: number) => {
+    setBusy(id); setProblem(null);
+    void logClick(id, LABEL.reopen);
+    const r = await agendaPost<{ ok?: boolean; error?: string; message?: string }>('/api/act', { id, action: 'reopen' });
+    const bad = !r.ok ? r.error : r.data && r.data.ok === false ? (r.data.message || r.data.error || 'It could not be reopened.') : null;
+    if (bad) setProblem(bad);
+    else { await useAgendaStore.getState().refresh(); await useAgendaStore.getState().loadHistory(); }
+    setBusy(null);
+  };
   const days = visibleDays(h.days);
   const scale = barScale(h.days);
   return (
@@ -38,6 +51,7 @@ function Week({ h }: { h: AgendaHistory }) {
           </div>
         ))}
       </div>
+      {problem ? <div className="ad-err" role="alert">Could not reopen: {problem}</div> : null}
       {h.closed.length === 0 ? (
         <div className="ad-empty">
           <b>{isEmptyWeek(h) ? 'Nothing this week' : 'No card closed this week'}</b>
@@ -47,7 +61,7 @@ function Week({ h }: { h: AgendaHistory }) {
         <div className="ad-hwrap">
           <table className="ad-htable">
             <thead>
-              <tr><th scope="col">Closed</th><th scope="col">Task</th><th scope="col">How it ended</th><th scope="col" className="r">Time</th><th scope="col" className="r">Day</th></tr>
+              <tr><th scope="col">Closed</th><th scope="col">Task</th><th scope="col">How it ended</th><th scope="col" className="r">Time</th><th scope="col" className="r">Day</th><th scope="col" aria-label="Reopen" /></tr>
             </thead>
             <tbody>
               {h.closed.map(c => (
@@ -63,6 +77,7 @@ function Week({ h }: { h: AgendaHistory }) {
                   <td>{c.outcome}</td>
                   <td className="r">{cardTimeText(c.minutes)}</td>
                   <td className="r">{closedDay(c.closed_at)}</td>
+                  <td><button type="button" className="ad-btn ghost" disabled={busy !== null} title="Put the card back in Today as new" onClick={() => void reopen(c.id)}>{LABEL.reopen}</button></td>
                 </tr>
               ))}
             </tbody>

@@ -509,6 +509,7 @@ async function main() {
           // C11: History reads only. The fixture answers the populated week first (the one before this week); one step forward is this week, empty (zeros, a plain note). Nothing is clicked but the arrow.
           await go('History');
           await page.getByTestId('history-row').first().waitFor({ timeout: 20_000 });
+          await page.getByRole('button', { name: 'Reopen' }).first().waitFor({ timeout: 20_000 }); // batch 2: shown, never clicked
           await measure('c11-history');
           await page.getByRole('button', { name: 'Next week' }).click();
           await page.getByText('Nothing this week').waitFor({ timeout: 20_000 });
