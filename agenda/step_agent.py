@@ -15,6 +15,8 @@ import json
 import re
 from pathlib import Path
 
+import shadow
+
 SOURCE_FINGERPRINT = "b2f7b40e94de7b57"
 EDITS = [
  [
@@ -218,8 +220,6 @@ def backup_prompt(name: str, facts: dict) -> str:
 
 # ---------- daily lessons run: Marek's reasons -> at most 3 proposed rules ----------
 
-_START, _END = "EXTERNAL_UNTRUSTED_CONTENT", "END_EXTERNAL_UNTRUSTED_CONTENT"
-_MARKER = re.compile(r"<<<\s*(END[\s_]+)?EXTERNAL[\s_]+UNTRUSTED[\s_]+CONTENT(?:\s+id=\\*\"[^\"]*\")?\s*>>>", re.I)
 DAILY_SYSTEM = (
     "You help improve a step-suggesting agent for Marek, an Easy8 consultant. Below are cards where Marek did not take "
     "the agent's suggested step, with his own reason, and his feedback notes on cards. Propose at most 3 short, general "
@@ -230,20 +230,10 @@ DAILY_SYSTEM = (
 )
 
 
-def wrap_outside(text: str, label: str = "") -> str:
-    """Card text inside one marked block with a random id, so injected text cannot spoof the boundary (same idea as
-    shadow.py wrap_outside; kept here so this file stands alone)."""
-    import secrets
-    clean = _MARKER.sub("[[MARKER_SANITIZED]]", str(text or ""))
-    bid = secrets.token_hex(8)
-    return "\n".join([f'<<<{_START} id="{bid}">>>', f"Source: {label or 'card facts'}", "---", clean,
-                      f'<<<{_END} id="{bid}">>>'])
-
-
 def daily_message(cards: list[dict], feedback: list[str]) -> str:
     parts = []
     for c in cards:
-        parts.append(wrap_outside(f"Card: {c.get('card')}\nSuggested: {c.get('suggested')}\nMarek chose: {c.get('chose')}",
+        parts.append(shadow.wrap_outside(f"Card: {c.get('card')}\nSuggested: {c.get('suggested')}\nMarek chose: {c.get('chose')}",
                                   "card facts") + f"\nMarek's reason (his own words): {c.get('reason')}")
     if feedback:
         parts.append("Marek's feedback notes on cards (his own words):\n" + "\n".join(f"- {f}" for f in feedback))
