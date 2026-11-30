@@ -120,9 +120,10 @@ describe('Why? after a step that was not the suggestion', () => {
     expect(within(dlg).queryByLabelText(/Why\?/)).toBeNull();
   });
 
-  it('Seen, nothing against the suggestion offers the Why line; Enter saves the reason, Esc skips', async () => {
+  it('Nothing to do against the suggestion offers the Why line; Enter saves the reason, Esc skips', async () => {
     const { user, srv } = await open();
     await user.keyboard('e');
+    await user.keyboard('1');
     const group = await screen.findByRole('group', { name: 'Why' });
     await user.type(within(group).getByLabelText('Why'), 'It was only a thank you{Enter}');
     await waitFor(() => expect(srv.of('/api/reason')).toEqual([{ id: 9001, text: 'It was only a thank you' }]));

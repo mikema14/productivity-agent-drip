@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import type { AgendaCard, AgendaLogged } from './agendaApi';
+import WhichProject from './WhichProject';
 import { SOURCE_LABEL, SOURCE_LETTER, agoText, lastTimeText, messageText } from './deskLogic';
-import { ACT, LABEL, LATER_CHOICES, newCardButtons } from './deskActions';
+import { LABEL, LATER_CHOICES, newCardButtons } from './deskActions';
 import type { DetailActions } from './CardDetail';
 import { clockText, useFocusLook, useRemainingSeconds, useTimerPaused } from './focusLink';
 
@@ -57,10 +59,9 @@ export function DetailNew({ card, actions }: { card: AgendaCard; actions: Detail
   const off = actions.busy;
   const pending = card.step_source === 'pending';
   const seen = step?.agent_step === 'nothing, seen';
-  const seenBtn = (main: boolean) => (
-    <button type="button" className={`ad-btn${main ? ' pri' : ' ghost'}`} data-key="E" disabled={off} title="The card disappears with no work" onClick={() => actions.onAct(card, 'seen')}>{ACT.seen.label}</button>
-  );
-  const box = pending ? (
+  const [more, setMore] = useState(false);
+  const closeOpen = actions.closeOpenFor === card.id;
+  const box = b.asksFolder ? null : pending ? (
     <div className="ad-box"><span className="lbl">Suggested step</span><span>The agent is suggesting a step…</span></div>
   ) : !step ? (
     <div className="ad-box"><span className="lbl">Suggested step</span><span>No sure step. Write your own.</span></div>
@@ -75,17 +76,33 @@ export function DetailNew({ card, actions }: { card: AgendaCard; actions: Detail
   );
   return (
     <>
+      {b.asksFolder ? <WhichProject card={card} busy={off} onPick={actions.onPickFolder} /> : null}
       {box}
+      {/* option A: Run step (the only primary) · Other step · Close · More (Later, Focus) */}
       <div className="ad-acts">
         {b.run ? <button type="button" className="ad-btn pri lg" data-key="↵" disabled={off} onClick={() => actions.onRun(card)}>{LABEL.run}</button> : null}
-        {b.seenIsMain ? seenBtn(true) : null}
         {b.other ? <button type="button" className="ad-btn lg" data-key="S" disabled={off} onClick={() => actions.onOther(card)}>{LABEL.other}</button> : null}
+        {b.close ? <button type="button" className={`ad-btn lg${b.closeIsMain ? ' pri' : ''}`} data-key="E" disabled={off} aria-expanded={closeOpen} title="Nothing to do, or not mine" onClick={() => actions.onCloseOpen(card)}>{LABEL.close}</button> : null}
+        {b.later ? (
+          <span className="ad-more">
+            <button type="button" className="ad-btn ghost lg" aria-haspopup="true" aria-expanded={more} disabled={off} onClick={() => setMore(m => !m)}>{LABEL.more}</button>
+            {more ? (
+              <span className="ad-moremenu" role="group" aria-label="More">
+                <button type="button" className="ad-btn ghost" data-key="H" disabled={off} aria-expanded={actions.laterOpenFor === card.id} title="Put it in your plan: Today, This week or Backlog" onClick={() => { setMore(false); actions.onLaterOpen(card); }}>{LABEL.later}</button>
+                <FocusButton card={card} actions={actions} />
+              </span>
+            ) : null}
+          </span>
+        ) : null}
       </div>
-      <div className="ad-acts sec">
-        {b.seen && !b.seenIsMain ? seenBtn(false) : null}
-        {b.later ? <button type="button" className="ad-btn ghost" data-key="H" disabled={off} aria-expanded={actions.laterOpenFor === card.id} title="Put it in your plan: Today, This week or Backlog" onClick={() => actions.onLaterOpen(card)}>{LABEL.later}</button> : null}
-        {b.dismiss ? <button type="button" className="ad-btn ghost" data-key="⌫" disabled={off} onClick={() => actions.onAct(card, 'dismiss')}>{ACT.dismiss.label}</button> : null}
-      </div>
+      {b.close && closeOpen ? (
+        <div className="ad-acts sec" role="group" aria-label="Close: why">
+          <span className="ad-sub">Close:</span>
+          <button type="button" className="ad-btn" data-key="1" disabled={off} onClick={() => actions.onAct(card, 'seen')}>{LABEL.seen}</button>
+          <button type="button" className="ad-btn" data-key="2" disabled={off} onClick={() => actions.onAct(card, 'notmine')}>{LABEL.notMine}</button>
+          <button type="button" className="ad-btn ghost" data-key="Esc" onClick={actions.onCloseClose}>{LABEL.cancel}</button>
+        </div>
+      ) : null}
       {b.later && actions.laterOpenFor === card.id ? (
         <div className="ad-acts sec" role="group" aria-label="Later: where in your plan">
           <span className="ad-sub">Later, in Plan:</span>

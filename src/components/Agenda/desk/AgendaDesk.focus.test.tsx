@@ -52,6 +52,13 @@ async function open() {
   return { user, srv, view };
 }
 
+/** Focus sits in the More menu of a new card (option A): open it when it is closed, then give the Focus button. */
+async function focusButton(user: ReturnType<typeof userEvent.setup>) {
+  const more = screen.queryByRole('button', { name: 'More' });
+  if (more && more.getAttribute('aria-expanded') !== 'true') await user.click(more);
+  return screen.getByRole('button', { name: 'Focus' });
+}
+
 const row = (id: number) => document.querySelector(`[data-card-id="${id}"]`) as HTMLElement;
 const detail = () => screen.getByRole('region', { name: 'Detail' });
 
@@ -59,8 +66,8 @@ describe('AgendaDesk: Focus from a card (C2)', () => {
   it('Focus on the card of task 704221 starts the timer there with the card title as the note, on the last length; one click line, no /api/start', async () => {
     setTimer({ durationMinutes: 50 });
     const { user, srv } = await open();
-    expect(screen.getByRole('button', { name: 'Focus' })).toHaveAttribute('title', 'Start a 50-minute focus timer on task 704221');
-    await user.click(screen.getByRole('button', { name: 'Focus' }));
+    expect((await focusButton(user))).toHaveAttribute('title', 'Start a 50-minute focus timer on task 704221');
+    await user.click((await focusButton(user)));
     await waitFor(() => expect(useTimerStore.getState().status).toBe('focus'));
     const t = useTimerStore.getState();
     expect(t.currentTaskId).toBe('704221');
@@ -74,10 +81,10 @@ describe('AgendaDesk: Focus from a card (C2)', () => {
 
   it('while a focus runs, Focus on another card is disabled with the reason in its title, and no second timer starts', async () => {
     const { user, srv } = await open();
-    await user.click(screen.getByRole('button', { name: 'Focus' }));
+    await user.click((await focusButton(user)));
     await waitFor(() => expect(useTimerStore.getState().status).toBe('focus'));
     await user.click(row(9102));
-    const btn = within(detail()).getByRole('button', { name: 'Focus' });
+    const btn = (await focusButton(user));
     expect(btn).toBeDisabled();
     expect(btn).toHaveAttribute('title', 'A focus session is already running. Finish it in Now first.');
     await user.click(btn);
@@ -89,8 +96,8 @@ describe('AgendaDesk: Focus from a card (C2)', () => {
 
   it('during a break Focus is disabled too, and the store refuses a second start even when called directly', async () => {
     setTimer({ status: 'break' });
-    const { srv } = await open();
-    const btn = screen.getByRole('button', { name: 'Focus' });
+    const { user, srv } = await open();
+    const btn = (await focusButton(user));
     expect(btn).toBeDisabled();
     expect(btn).toHaveAttribute('title', 'A break is running. Skip it in Now first.');
     expect(srv.posts).toHaveLength(0);
@@ -98,7 +105,7 @@ describe('AgendaDesk: Focus from a card (C2)', () => {
 
   it('the saved session sends exactly one /api/link {id, kind, ref} and never a post to Easy8', async () => {
     const { user, srv } = await open();
-    await user.click(screen.getByRole('button', { name: 'Focus' }));
+    await user.click((await focusButton(user)));
     await waitFor(() => expect(useTimerStore.getState().status).toBe('focus'));
     await act(async () => { await useTimerStore.getState().finishEarly(); });
     await waitFor(() => expect(srv.of('/api/link')).toHaveLength(1));
@@ -115,13 +122,13 @@ describe('AgendaDesk: Focus from a card (C2)', () => {
 
   it('a cancelled focus saves nothing and links nothing', async () => {
     const { user, srv } = await open();
-    await user.click(screen.getByRole('button', { name: 'Focus' }));
+    await user.click((await focusButton(user)));
     await waitFor(() => expect(useTimerStore.getState().status).toBe('focus'));
     act(() => { useTimerStore.getState().reset(); });
     await settle();
     expect(window.timerAPI.saveSession).not.toHaveBeenCalled();
     expect(srv.of('/api/link')).toHaveLength(0);
-    expect(screen.getByRole('button', { name: 'Focus' })).toBeEnabled();
+    expect((await focusButton(user))).toBeEnabled();
   });
 
   it('when the bridge refuses the wrapper (frozen), the saved session is found afterwards and linked once', async () => {
@@ -131,7 +138,7 @@ describe('AgendaDesk: Focus from a card (C2)', () => {
       { id: 's7', start_at: new Date().toISOString(), source: 'pomodoro', task_id: '704221', duration_minutes: 1 },
     ]) }) as unknown as Window['timerAPI'];
     const { user, srv } = await open();
-    await user.click(screen.getByRole('button', { name: 'Focus' }));
+    await user.click((await focusButton(user)));
     await waitFor(() => expect(useTimerStore.getState().status).toBe('focus'));
     await act(async () => { await useTimerStore.getState().finishEarly(); });
     await waitFor(() => expect(srv.of('/api/link')).toHaveLength(1));
@@ -141,7 +148,7 @@ describe('AgendaDesk: Focus from a card (C2)', () => {
 
   it('the row and the detail show Focusing mm:ss from the timer, and after the window is opened again it is still the same card', async () => {
     const { user, view } = await open();
-    await user.click(screen.getByRole('button', { name: 'Focus' }));
+    await user.click((await focusButton(user)));
     await waitFor(() => expect(row(9101)).toHaveTextContent('Focusing 25:00'));
     expect(within(detail()).getByRole('button', { name: 'Focusing 25:00' })).toBeDisabled();
     act(() => { setTimer({ remainingSeconds: 1469 }); });
@@ -161,17 +168,17 @@ describe('AgendaDesk: Focus from a card (C2)', () => {
   });
 
   it('a focus started in Now on the same task is not shown as the card\'s', async () => {
-    await open();
+    const { user } = await open();
     await act(async () => { await useTimerStore.getState().startFocus('704221'); });
     expect(row(9101)).not.toHaveTextContent('Focusing');
-    expect(within(detail()).getByRole('button', { name: 'Focus' })).toBeDisabled();
+    expect((await focusButton(user))).toBeDisabled();
   });
 
   it('a card without a task starts a focus without one and sends nothing else', async () => {
     const { user, srv } = await open();
     await user.click(row(9103));
-    expect(screen.getByRole('button', { name: 'Focus' })).toHaveAttribute('title', 'Start a 25-minute focus timer with no task');
-    await user.click(screen.getByRole('button', { name: 'Focus' }));
+    expect((await focusButton(user))).toHaveAttribute('title', 'Start a 25-minute focus timer with no task');
+    await user.click((await focusButton(user)));
     await waitFor(() => expect(useTimerStore.getState().status).toBe('focus'));
     const t = useTimerStore.getState();
     expect([t.currentTaskId, t.intention]).toEqual([null, 'Card with no task at all']);
@@ -213,7 +220,7 @@ describe('AgendaDesk: Focus from a card (C2)', () => {
   it('the fallback search only takes a session that started within 15 s of the card focus', async () => {
     window.timerAPI = Object.freeze({ ...window.timerAPI, saveSession: vi.fn(async () => 's7'), getSessions: vi.fn(async () => [{ id: 's8', start_at: new Date(Date.now() + 600_000).toISOString(), source: 'pomodoro', task_id: '704221', duration_minutes: 5 }]) }) as unknown as Window['timerAPI'];
     const { user, srv } = await open();
-    await user.click(screen.getByRole('button', { name: 'Focus' }));
+    await user.click((await focusButton(user)));
     await waitFor(() => expect(useTimerStore.getState().status).toBe('focus'));
     await act(async () => { await useTimerStore.getState().finishEarly(); });
     await settle();
@@ -225,7 +232,7 @@ describe('AgendaDesk: Focus from a card (C2)', () => {
     let down = true;
     const base = window.agendaAPI!.request as unknown as (m: string, p: string, b?: Record<string, unknown>) => Promise<{ status: number; data: unknown }>;
     window.agendaAPI = { ...window.agendaAPI!, request: vi.fn(async (m: string, p: string, b?: Record<string, unknown>) => (down && p === '/api/link' ? { status: 503, data: { error: 'down' } } : base(m, p, b))) as unknown as NonNullable<Window['agendaAPI']>['request'] };
-    await user.click(screen.getByRole('button', { name: 'Focus' }));
+    await user.click((await focusButton(user)));
     await waitFor(() => expect(useTimerStore.getState().status).toBe('focus'));
     await act(async () => { await useTimerStore.getState().finishEarly(); });
     await settle();

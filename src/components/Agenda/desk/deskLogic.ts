@@ -139,7 +139,8 @@ export function cardStatus(c: AgendaCard): CardStatus {
   const mail = c.source === 'mail';
   switch (c.state) {
     case 'new':
-      return c.step_source === 'pending'
+      return c.step_source === 'needs_folder' ? { dot: 'new', label: 'Which project?', tone: 'or' }
+        : c.step_source === 'pending'
         ? { dot: 'new', label: 'The agent is suggesting a step', tone: 'plain' }
         : { dot: 'new', label: 'New', tone: 'plain' };
     case 'running': return { dot: 'run', label: 'Session working', tone: 'acc' };
@@ -152,7 +153,7 @@ export function cardStatus(c: AgendaCard): CardStatus {
     // the words of today's buttons, never the raw state word
     case 'done': return { dot: 'done', label: c.source === 'teams' ? 'Sent in Teams' : 'Done', tone: 'gr' };
     case 'answered': return { dot: 'done', label: 'You answered', tone: 'plain' };
-    case 'dismissed': return { dot: 'info', label: 'Not for me', tone: 'plain' };
+    case 'dismissed': return { dot: 'info', label: 'Closed', tone: 'plain' };
     case 'snoozed': return c.plan
       ? { dot: 'info', label: `Later, in ${PLAN_WORD[c.plan.column] ?? 'Plan'}`, tone: 'plain' }
       : { dot: 'info', label: 'Snoozed until tomorrow', tone: 'plain' };

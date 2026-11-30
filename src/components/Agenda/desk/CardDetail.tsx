@@ -1,7 +1,6 @@
 import type { AgendaCard, AgendaNow, PlanColumn } from './agendaApi';
 import { SOURCE_LABEL, VIEW_LABEL, cardStatus, folderTail, titleOf, type DeskItem } from './deskLogic';
 import type { ActKind, ShadowChoice } from './deskActions';
-import FeedbackField from './FeedbackField';
 import type { DeskView } from './agendaStore';
 import { DetailInfo, DetailLogged, DetailNew, FocusButton, Message, PropsColumn } from './DetailParts';
 import { DetailLogTime } from './TimeParts';
@@ -21,13 +20,14 @@ export interface DetailActions {
   onLaterOpen: (c: AgendaCard) => void;
   onLater: (c: AgendaCard, to: PlanColumn) => void;
   onLaterClose: () => void;
-  onFeedback: (c: AgendaCard) => void;
+  /** Close (E): card id whose two choices (Nothing to do, Not mine) are open, the button that opens them, and closing them. */
+  closeOpenFor: number | null;
+  onCloseOpen: (c: AgendaCard) => void;
+  onCloseClose: () => void;
+  /** "Which project?": the folder Marek picked for a card whose project the agent was not sure of. */
+  onPickFolder: (c: AgendaCard, folder: string) => void;
   /** Focus: start the timer on the card's task (the server never hears of it until the session is saved). */
   onFocus: (c: AgendaCard) => void;
-  /** Card id whose feedback field is open (null = none or the general one). */
-  feedbackOpenFor: number | null;
-  onFeedbackSave: (c: AgendaCard, text: string) => Promise<boolean>;
-  onFeedbackClose: () => void;
   /** Stuck card: Try again opens the launch panel. */
   onTryAgain: (c: AgendaCard) => void;
   /** Shadow draft: Use / Edit / Ignore, and "the detail drew it" (logged once per draft). */
@@ -124,14 +124,7 @@ export default function CardDetail({ item, view, now, onBack, onPrev, onNext, ac
           {!inLog && (c.state === 'stuck' || c.state === 'approve_failed') ? <DetailStuck card={c} actions={actions} /> : null}
           {c.draft && c.source === 'lesson' ? <DetailLesson card={c} actions={actions} /> : null}
           {c.draft && c.source !== 'lesson' ? <DetailDraft card={c} actions={actions} /> : null}
-          {actions.feedbackOpenFor === c.id ? (
-            <FeedbackField key={c.id} cardId={c.id} onSave={t => actions.onFeedbackSave(c, t)} onClose={actions.onFeedbackClose} />
-          ) : (
-            <div className="ad-acts">
-              {canFocus ? <FocusButton card={c} actions={actions} /> : null}
-              <button type="button" className="ad-btn ghost" data-key="F" onClick={() => actions.onFeedback(c)}>Feedback on the card</button>
-            </div>
-          )}
+          {canFocus && c.state !== 'new' ? <div className="ad-acts"><FocusButton card={c} actions={actions} /></div> : null}
         </div>
         <PropsColumn card={c} folder={folderTail(c.folder)} />
       </div>

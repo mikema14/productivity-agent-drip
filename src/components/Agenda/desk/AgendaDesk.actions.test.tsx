@@ -28,7 +28,7 @@ function fakeServer(opts: { folder?: string | null } = {}) {
     if (path === '/api/preview') return { status: 200, data: preview(id, !!body?.alt) };
     if (path === '/api/act') {
       const a = body?.action;
-      if (a === 'dismiss' || a === 'seen' || a === 'later') hidden.add(id);
+      if (a === 'dismiss' || a === 'seen' || a === 'notmine' || a === 'later') hidden.add(id);
       if (a === 'restore' || a === 'unlater') hidden.delete(id);
     }
     return { status: 200, data: { ok: true } };
@@ -121,14 +121,15 @@ describe('AgendaDesk: new card and launch panel (M3)', () => {
     expect(srv.of('/api/start')).toHaveLength(0);
   });
 
-  it('⌫ then Undo sends act dismiss and act restore; the card is back in its place', async () => {
+  it('E then 2 (Not mine), then Undo sends act notmine and act restore; the card is back in its place', async () => {
     const { user, srv } = await open();
     const order = [...document.querySelectorAll('.ad-row[data-card-id]')].map(r => Number(r.getAttribute('data-card-id')));
-    await user.keyboard('{Backspace}');
+    await user.keyboard('e');
+    await user.keyboard('2');
     await waitFor(() => expect(document.querySelector('.ad-row[data-card-id="9001"]')).toBeNull());
     await user.click(await screen.findByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(document.querySelector('.ad-row[data-card-id="9001"]')).not.toBeNull());
-    expect(srv.of('/api/act')).toEqual([{ id: 9001, action: 'dismiss' }, { id: 9001, action: 'restore' }]);
+    expect(srv.of('/api/act')).toEqual([{ id: 9001, action: 'notmine' }, { id: 9001, action: 'restore' }]);
     expect([...document.querySelectorAll('.ad-row[data-card-id]')].map(r => Number(r.getAttribute('data-card-id')))).toEqual(order);
     expect(selectedId()).toBe(9001);
   });
@@ -137,7 +138,7 @@ describe('AgendaDesk: new card and launch panel (M3)', () => {
     const { user, srv } = await open();
     const textOf = (name: RegExp) => screen.getByRole('button', { name }).textContent;
     expect(textOf(/^Run step/)).toBe('Run step'); // the key cap is not part of the text
-    const cases: Array<[string, RegExp]> = [['e', /^Seen, nothing/], ['s', /^Other step/], ['{Enter}', /^Run step/], ['{Backspace}', /^Not for me/]];
+    const cases: Array<[string, RegExp]> = [['s', /^Other step/], ['{Enter}', /^Run step/]];
     for (const [key, name] of cases) {
       // fresh server state and selection for each key
       useAgendaStore.setState({ selectedId: 9001 });
@@ -154,12 +155,41 @@ describe('AgendaDesk: new card and launch panel (M3)', () => {
     }
   });
 
-  it('a mouse click on a button logs the same name', async () => {
+  it('Close (option A): E and the button only open the two choices and send nothing; 1 sends Nothing to do, 2 sends Not mine, each with its click line', async () => {
     const { user, srv } = await open();
-    await user.click(screen.getByRole('button', { name: 'Not for me' }));
+    await user.keyboard('e');
     await settle();
-    expect(srv.clicks().slice(-1)).toEqual([{ id: 9001, what: 'Not for me' }]);
-    expect(srv.of('/api/act')).toEqual([{ id: 9001, action: 'dismiss' }]);
+    expect(sent(srv)).toEqual([]);
+    const group = screen.getByRole('group', { name: /Close/ });
+    expect(within(group).getAllByRole('button').map(b => b.textContent?.replace(/(1|2|Esc)$/, ''))).toEqual(['Nothing to do', 'Not mine', 'Cancel']);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('group', { name: /Close/ })).toBeNull();
+    expect(sent(srv)).toEqual([]);
+    await user.keyboard('e');
+    await user.keyboard('1');
+    await settle();
+    expect(srv.clicks().slice(-1)).toEqual([{ id: 9001, what: 'Nothing to do' }]);
+    expect(srv.of('/api/act')).toEqual([{ id: 9001, action: 'seen' }]);
+    // the next card, by mouse
+    await act(async () => { useAgendaStore.getState().select(9002); });
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await user.click(within(screen.getByRole('group', { name: /Close/ })).getByRole('button', { name: /^Not mine/ }));
+    await settle();
+    expect(srv.clicks().slice(-1)).toEqual([{ id: 9002, what: 'Not mine' }]);
+    expect(srv.of('/api/act').slice(-1)).toEqual([{ id: 9002, action: 'notmine' }]);
+  });
+
+  it('the row is Run step · Other step · Close · More, one primary; Seen, nothing, Not for me and Feedback on the card are gone; ⌫ and F do nothing', async () => {
+    const { user, srv } = await open();
+    const acts = document.querySelector('.ad-detail .ad-acts') as HTMLElement;
+    expect(within(acts).getAllByRole('button').map(b => b.textContent?.replace(/(↵|S|E)$/, ''))).toEqual(['Run step', 'Other step', 'Close', 'More']);
+    expect(acts.querySelectorAll('.pri')).toHaveLength(1);
+    for (const gone of ['Seen, nothing', 'Not for me', 'Feedback on the card']) expect(screen.queryByRole('button', { name: new RegExp(gone) })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    expect(within(screen.getByRole('group', { name: 'More' })).getAllByRole('button').map(b => b.textContent?.replace(/H$/, ''))).toEqual(['Later', 'Focus']);
+    await user.keyboard('{Escape}{Backspace}f');
+    await settle();
+    expect(sent(srv)).toEqual([]);
   });
 
   it('Later (C3): H opens the choice and sends nothing; 2 sends one Later click and one /api/act later this_week; Undo sends unlater', async () => {
@@ -182,12 +212,14 @@ describe('AgendaDesk: new card and launch panel (M3)', () => {
 
   it('Later by mouse and Esc: the button opens the choice, Esc closes it with nothing sent, Backlog sends to backlog', async () => {
     const { user, srv } = await open();
-    await user.click(screen.getByRole('button', { name: 'Later' }));
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    await user.click(within(screen.getByRole('group', { name: 'More' })).getByRole('button', { name: /^Later/ }));
     await user.keyboard('{Escape}');
     await settle();
     expect(screen.queryByRole('group', { name: /Later/ })).toBeNull();
     expect(sent(srv)).toEqual([]);
-    await user.click(screen.getByRole('button', { name: 'Later' }));
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    await user.click(within(screen.getByRole('group', { name: 'More' })).getByRole('button', { name: /^Later/ }));
     await user.click(within(screen.getByRole('group', { name: /Later/ })).getByRole('button', { name: /^Backlog/ }));
     await settle();
     expect(srv.of('/api/act')).toEqual([{ id: 9001, action: 'later', to: 'backlog' }]);
@@ -230,13 +262,15 @@ describe('AgendaDesk: new card and launch panel (M3)', () => {
     expect(srv.posts.slice(base)).toEqual([]);
   });
 
-  it('a held key (auto-repeat) acts once: ⌫ repeated sends one dismiss', async () => {
+  it('a held key (auto-repeat) acts once: E, then 2 repeated sends one notmine', async () => {
     const { srv } = await open();
-    fireEvent.keyDown(window, { key: 'Backspace' });
-    fireEvent.keyDown(window, { key: 'Backspace', repeat: true });
-    fireEvent.keyDown(window, { key: 'Backspace', repeat: true });
+    fireEvent.keyDown(window, { key: 'e' });
     await settle();
-    expect(srv.of('/api/act').filter(b => b.action === 'dismiss')).toHaveLength(1);
+    fireEvent.keyDown(window, { key: '2' });
+    fireEvent.keyDown(window, { key: '2', repeat: true });
+    fireEvent.keyDown(window, { key: '2', repeat: true });
+    await settle();
+    expect(srv.of('/api/act').filter(b => b.action === 'notmine')).toHaveLength(1);
   });
 
   it('the idea line: N focuses it, Enter = Now, ⌘Enter = Backlog, each with one click line', async () => {
@@ -263,15 +297,6 @@ describe('AgendaDesk: new card and launch panel (M3)', () => {
     expect(srv.clicks().filter(c => c.what === 'Refresh')).toEqual([{ id: null, what: 'Refresh' }]);
   });
 
-  it('F opens a feedback line for the card; Enter saves it with the card id', async () => {
-    const { user, srv } = await open();
-    await user.keyboard('f');
-    const box = screen.getByLabelText('Feedback on the card');
-    expect(box).toHaveFocus();
-    await user.type(box, 'Wrong client{Enter}');
-    await waitFor(() => expect(srv.of('/api/feedback')).toEqual([{ id: 9001, text: 'Wrong client' }]));
-    expect(srv.clicks().map(c => c.what)).toEqual(expect.arrayContaining(['Feedback on the card', 'Save']));
-  });
 });
 
 describe('AgendaDesk: one "Waiting on you" number (count rule)', () => {

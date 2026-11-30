@@ -7,16 +7,17 @@ import type { AgendaCard, PlanColumn } from './agendaApi';
 export const LABEL = {
   run: 'Run step',
   other: 'Other step',
-  seen: 'Seen, nothing',
+  close: 'Close',
+  more: 'More',
+  seen: 'Nothing to do',
+  notMine: 'Not mine',
   later: 'Later',
-  dismiss: 'Not for me',
   launch: 'Run',
   cancel: 'Cancel',
   undo: 'Undo',
   refresh: 'Refresh',
   now: 'Now',
   backlog: 'Backlog',
-  feedbackOpen: 'Feedback on the card',
   feedbackSave: 'Save',
   approveEasy8: 'Approve and post',
   approveLessons: 'Approve all',
@@ -39,6 +40,8 @@ export const LABEL = {
   toCard: 'To card',
   stepRules: 'Step rules',
   focus: 'Focus',
+  finishLog: 'Finish and log',
+  pickFolder: 'Which project?',
   drop: 'Drop',
 } as const;
 
@@ -46,12 +49,12 @@ export const LABEL = {
 export const SHADOW_CLICK = { use: 'Shadow: Use', edit: 'Shadow: Edit', ignore: 'Shadow: Ignore' } as const;
 export type ShadowChoice = keyof typeof SHADOW_CLICK;
 
-export type ActKind = 'seen' | 'dismiss' | 'ignore' | 'done' | 'sent' | 'notime' | 'promote';
+export type ActKind = 'seen' | 'notmine' | 'ignore' | 'done' | 'sent' | 'notime' | 'promote';
 
 /** The `/api/act` action, the toast words of today's page, and whether the server can take it back (`restore` only takes a dismissed card, and "seen" is stored as dismissed). */
 export const ACT: Record<ActKind, { action: string; label: string; toast: string; undo: boolean }> = {
-  seen: { action: 'seen', label: LABEL.seen, toast: 'Seen, the card is gone.', undo: true },
-  dismiss: { action: 'dismiss', label: LABEL.dismiss, toast: 'Hidden. Write feedback so the filter can be tuned.', undo: true },
+  seen: { action: 'seen', label: LABEL.seen, toast: 'Closed: nothing to do.', undo: true },
+  notmine: { action: 'notmine', label: LABEL.notMine, toast: 'Closed: not mine. It goes into the lessons as noise.', undo: true },
   ignore: { action: 'dismiss', label: LABEL.ignore, toast: 'Hidden', undo: true },
   done: { action: 'done', label: LABEL.done, toast: 'Done. The card is below in Log time.', undo: false },
   sent: { action: 'done', label: LABEL.sentInTeams, toast: 'Done. The card is below in Log time.', undo: false },
@@ -71,22 +74,24 @@ export interface NewCardButtons {
   run: boolean;
   /** "Other step" (S). */
   other: boolean;
-  /** "Seen, nothing" (E). */
-  seen: boolean;
-  /** When the agent said "nothing, seen", that button is the main one. */
-  seenIsMain: boolean;
-  /** "Later" (H): opens the choice Today / This week / Backlog (nothing is sent until one is chosen). */
+  /** "Close" (E): asks Nothing to do (1) or Not mine (2). */
+  close: boolean;
+  /** When the agent said "nothing, seen", Close is the main button. */
+  closeIsMain: boolean;
+  /** "Later" (H, also in More): opens the choice Today / This week / Backlog (nothing is sent until one is chosen). */
   later: boolean;
-  dismiss: boolean;
+  /** "Which project?": no step yet, Marek picks the folder first. */
+  asksFolder: boolean;
 }
 
-const NONE: NewCardButtons = { run: false, other: false, seen: false, seenIsMain: false, later: false, dismiss: false };
+const NONE: NewCardButtons = { run: false, other: false, close: false, closeIsMain: false, later: false, asksFolder: false };
 
-/** The buttons (and so the keys) of a new card, the same as today's page: while the agent still suggests the step only Later and Not for me are there. */
+/** The row of a new card (option A): Run step · Other step · Close · More. While the agent still suggests the step only Close and More are there; while the project is unknown, the same. */
 export function newCardButtons(c: AgendaCard | null | undefined): NewCardButtons {
   if (!c || c.state !== 'new') return NONE;
   const step = c.suggested_step;
-  if (c.step_source === 'pending') return { ...NONE, later: true, dismiss: true };
+  if (c.step_source === 'needs_folder') return { ...NONE, close: true, later: true, asksFolder: true };
+  if (c.step_source === 'pending') return { ...NONE, close: true, later: true };
   const seenStep = !!step && step.agent_step === 'nothing, seen';
-  return { run: !!step && !seenStep, other: true, seen: true, seenIsMain: seenStep, later: true, dismiss: true };
+  return { run: !!step && !seenStep, other: true, close: true, closeIsMain: seenStep, later: true, asksFolder: false };
 }

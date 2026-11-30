@@ -106,8 +106,9 @@ describe('AgendaDesk: Overview (C10)', () => {
   it('a click opens the detail with the same actions as elsewhere: a waiting card has its card buttons, a plan item its plan buttons, a put-off card Run a step and Drop', async () => {
     const { user } = await open();
     await user.click(rowOf('Question from Petr'));
-    expect(within(detail()).getByRole('button', { name: 'Later' })).toBeInTheDocument();
-    expect(within(detail()).getByRole('button', { name: 'Not for me' })).toBeInTheDocument();
+    expect(within(detail()).getByRole('button', { name: 'More' })).toBeInTheDocument();
+    expect(within(detail()).getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    expect(within(detail()).queryByRole('button', { name: 'Not for me' })).toBeNull();
     await user.click(rowOf('Update the catalogue'));
     expect(within(detail()).getAllByRole('button').map(b => b.textContent?.trim()).filter(t => !/^(↑|↓|‹)/.test(t ?? ''))).toEqual(['Focus', 'Session', 'Done', 'Move to Today', 'Move to This week']);
     await user.click(rowOf('Pricing update'));

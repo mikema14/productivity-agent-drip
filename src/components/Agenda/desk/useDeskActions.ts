@@ -84,15 +84,21 @@ export function useDeskActions(onUndone: (id: number) => void) {
   const reload = () => useAgendaStore.getState().refresh();
   const { timeOf, setTime, logTime } = useDeskTime({ once, say, reload });
 
-  /** Seen, nothing / Not for me and the other one-click actions. */
+  /** Close (E, then 1 = Nothing to do, 2 = Not mine): the card whose two choices are open. */
+  const [closeFor, setCloseFor] = useState<number | null>(null);
+  const toggleClose = useCallback((id: number) => setCloseFor(x => (x === id ? null : id)), []);
+  const closeClose = useCallback(() => setCloseFor(null), []);
+
+  /** Nothing to do / Not mine and the other one-click actions. */
   const act = useCallback((card: AgendaCard, kind: ActKind) => once(`act${card.id}`, card.id, async () => {
+    setCloseFor(null);
     const a = ACT[kind];
     await logClick(card.id, a.label);
     const r = await agendaPost<Reply>('/api/act', { id: card.id, action: a.action });
     const err = problem(r, 'That did not work.');
     if (err) say(err, { error: true });
     else say(a.toast, a.undo ? { undoId: card.id } : {});
-    // "Seen, nothing" against the agent's suggestion is a -1: offer the one-line Why
+    // "Nothing to do" against the agent's suggestion is a -1: offer the one-line Why
     if (!err && kind === 'seen' && r.ok && ((r.data as Reply | null)?.score?.score ?? 0) < 0) setWhy({ id: card.id });
     await reload();
     // To card: the item left For info; follow it to Waiting on you so the detail and the list agree
@@ -134,6 +140,24 @@ export function useDeskActions(onUndone: (id: number) => void) {
     if (!wasDropped) onUndone(id); // a dropped card is asleep again: it is in Later, where it was
 
   }), [once, say, onUndone]);
+
+  /** "Which project?": Marek picked the folder; the server remembers it and the step agent proposes the step. */
+  const pickFolder = useCallback((card: AgendaCard, folder: string) => once(`pick${card.id}`, card.id, async () => {
+    await logClick(card.id, LABEL.pickFolder);
+    const err = problem(await agendaPost<Reply>('/api/pick-folder', { id: card.id, folder }), 'The folder was not set.');
+    if (err) { say(err, { error: true }); return; }
+    say('Project set. The agent is proposing the step.');
+    await reload();
+  }), [once, say]);
+
+  /** "Stop making cards from <sender>?": the click that switches the rule on (mute) or stops the asking (keep). */
+  const noiseRule = useCallback((key: string, choice: 'mute' | 'keep') => once(`noise${key}`, null, async () => {
+    await logClick(null, choice === 'mute' ? 'Stop making cards' : 'Keep making cards');
+    const err = problem(await agendaPost<Reply>('/api/noise-rule', { key, choice }), 'That did not work.');
+    if (err) { say(err, { error: true }); return; }
+    say(choice === 'mute' ? 'Done. Nothing more from it becomes a card.' : 'Kept. Drip will not ask again.');
+    await reload();
+  }), [once, say]);
 
   /** Run step / Other step: ask the server for the launch preview and open the panel. */
   const openLaunch = useCallback((card: AgendaCard, alt: boolean, label?: string) => once(`preview${card.id}`, card.id, async () => {
@@ -261,7 +285,7 @@ export function useDeskActions(onUndone: (id: number) => void) {
 
   /** F or "Feedback on the card": open the field (one click line). */
   const openFeedback = useCallback((id: number | null) => {
-    void logClick(id, id === null ? 'Feedback' : LABEL.feedbackOpen);
+    void logClick(id, 'Feedback');
     setFeedback({ id });
   }, []);
   const closeFeedback = useCallback(() => setFeedback(null), []);
@@ -418,7 +442,7 @@ export function useDeskActions(onUndone: (id: number) => void) {
 
   return {
     toast, launch, feedback, why, busyIds, mode, texts, notices, setMode, setText,
-    laterFor, toggleLater, closeLater, later,
+    laterFor, toggleLater, closeLater, later, closeFor, toggleClose, closeClose, pickFolder, noiseRule,
     act, undo, focus, focusItem, moveItem, doneItem, dropCard, openLaunch, startRun, closeLaunch, addIdea, collect, openFeedback, closeFeedback, sendFeedback, closeWhy, sendReason, sessionFromItem,
     approve, saveDraft, cancelEdit, shadow, shadowShown, cardOpened, reply, openChat, copy, timeOf, setTime, logTime,
   };

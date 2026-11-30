@@ -313,3 +313,8 @@ nav[aria-label='Primary'] :focus-visible { outline: 2px solid var(--b-acc); outl
 .ad-noteslist .t { overflow-wrap: anywhere; color: var(--b-fg); } .ad-noteslist .m { grid-column: 2; font-size: 11.5px; color: var(--b-3); }
 .ad-notestate { border-radius: 999px; padding: 1px 8px; font-size: 11.5px; background: var(--b-hover); color: var(--b-2); white-space: nowrap; }
 .ad-notestate.new { color: var(--b-acc-tx); } .ad-notestate.installed { color: var(--b-gr); }
+.ad-more { position: relative; display: inline-flex; }
+.ad-moremenu { position: absolute; top: 100%; left: 0; z-index: 5; margin-top: 4px; display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 150px; padding: 4px; border: 1px solid var(--b-line); border-radius: 8px; background: var(--b-panel); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12); }
+.ad-moremenu .ad-btn { justify-content: space-between; text-align: left; }
+.ad-which { margin-top: 14px; display: grid; gap: 6px; } .ad-whichh { margin: 0; font-size: 15px; font-weight: 600; color: var(--b-fg); }
+.ad-which .ad-palfind { margin-bottom: 0; }

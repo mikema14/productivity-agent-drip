@@ -4,13 +4,14 @@ import { useEffect, useRef } from 'react';
 export interface CardKeyHandlers {
   run?: () => void;
   other?: () => void;
+  /** E: Close (opens the two choices); on a draft E is Edit. */
   seen?: () => void;
+  /** 1 / 2 while the Close choice is open: Nothing to do / Not mine. */
+  closeTo?: (n: 1 | 2) => void;
   /** H: Later (opens the choice). */
   later?: () => void;
   /** 1 / 2 / 3 while the Later choice is open: Today / This week / Backlog. */
   laterTo?: (n: 1 | 2 | 3) => void;
-  dismiss?: () => void;
-  feedback?: () => void;
   /** ⌘↵ on a draft (never plain Enter). */
   approve?: () => void;
   /** E on a draft. */
@@ -109,15 +110,15 @@ export function useDeskKeys(handlers: DeskKeyHandlers) {
         case 'Enter': fn = c.run ?? c.log; break;
         case '1': case '2': case '3': case '4': {
           const n = Number(e.key) as 1 | 2 | 3 | 4;
-          fn = c.laterTo && n <= 3 ? () => c.laterTo?.(n as 1 | 2 | 3) : c.length ? () => c.length?.(n) : undefined;
+          fn = c.laterTo && n <= 3 ? () => c.laterTo?.(n as 1 | 2 | 3)
+            : c.closeTo && n <= 2 ? () => c.closeTo?.(n as 1 | 2)
+            : c.length ? () => c.length?.(n) : undefined;
           break;
         }
         case '0': fn = c.noTime; break;
         case 's': case 'S': fn = c.other; break;
         case 'e': case 'E': fn = c.seen ?? c.edit; break;
         case 'h': case 'H': fn = c.later; break;
-        case 'Backspace': fn = c.dismiss; break;
-        case 'f': case 'F': fn = c.feedback; break;
         case 'r': case 'R': fn = c.reply; break;
         case 'c': case 'C': fn = c.chat; break;
         case 'n': case 'N': fn = h.idea; break;

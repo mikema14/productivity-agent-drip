@@ -224,11 +224,10 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
       log: logCard && draft && canLog(logCard, draft) ? () => { if (detailVisible()) void actions.logTime(logCard); } : undefined,
       run: btn.run && card ? () => void actions.openLaunch(card, false) : stuck && live ? () => void actions.openLaunch(live, false, LABEL.tryAgain) : undefined,
       other: btn.other && card ? () => void actions.openLaunch(card, true) : undefined,
-      seen: btn.seen && card ? () => void actions.act(card, 'seen') : undefined,
+      seen: btn.close && card ? () => actions.toggleClose(card.id) : undefined,
+      closeTo: btn.close && card && actions.closeFor === card.id ? n => void actions.act(card, n === 1 ? 'seen' : 'notmine') : undefined,
       later: btn.later && card ? () => actions.toggleLater(card.id) : undefined,
       laterTo: btn.later && card && actions.laterFor === card.id ? n => void actions.later(card, LATER_CHOICES[n - 1].to) : undefined,
-      dismiss: btn.dismiss && card ? () => void actions.act(card, 'dismiss') : undefined,
-      feedback: card ? () => actions.openFeedback(card.id) : undefined,
       // never while the card is in Edit, and only when its detail is on screen (narrow window on the list: it is not)
       approve: live && canApprove(live) && actions.mode[live.id] !== 'edit' ? () => { if (detailVisible()) void actions.approve(live); } : undefined,
       edit: live && draftOpen && actions.mode[live.id] !== 'edit' ? () => actions.setMode(live.id, 'edit') : undefined,
@@ -237,6 +236,7 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
     },
     back: () => {
       if (actions.laterFor !== null) { actions.closeLater(); return true; }
+      if (actions.closeFor !== null) { actions.closeClose(); return true; }
       if (paneRef.current !== 'detail') return false;
       setPane('list');
       return true;
@@ -343,11 +343,11 @@ export default function AgendaDesk({ onReview, onNavigate, onCreateList }: Props
             onLaterOpen: c => actions.toggleLater(c.id),
             onLater: (c, to) => void actions.later(c, to),
             onLaterClose: actions.closeLater,
-            onFeedback: c => actions.openFeedback(c.id),
+            closeOpenFor: actions.closeFor,
+            onCloseOpen: c => actions.toggleClose(c.id),
+            onCloseClose: actions.closeClose,
+            onPickFolder: actions.pickFolder,
             onFocus: c => void actions.focus(c),
-            feedbackOpenFor: actions.feedback?.id ?? null,
-            onFeedbackSave: (c, text) => actions.sendFeedback(c.id, text),
-            onFeedbackClose: actions.closeFeedback,
             onTryAgain: c => void actions.openLaunch(c, false, LABEL.tryAgain),
             onShadow: (c, choice) => void actions.shadow(c, choice),
             onShadowShown: c => actions.shadowShown(c),
