@@ -1212,14 +1212,17 @@ PERMISSION_MODES = ("auto", "plan")  # never bypassPermissions (kontrola-7); pla
 
 
 def start(item_id: int, custom: str | None, reply: bool = False, text: str | None = None,
-          folder: str | None = None, label: str | None = None, alt: bool = False, mode: str = "auto") -> dict:
+          folder: str | None = None, label: str | None = None, alt: bool = False, mode: str = "auto",
+          instruction: str | None = None) -> dict:
     with start_lock:  # two clicks at once must not launch two sessions for one card
-        return _start(item_id, custom, reply, text, folder, label, alt, mode)
+        return _start(item_id, custom, reply, text, folder, label, alt, mode, instruction)
 
 
 def _start(item_id: int, custom: str | None, reply: bool = False, text: str | None = None,
-           folder: str | None = None, label: str | None = None, alt: bool = False, mode: str = "auto") -> dict:
-    """text = the prompt Marek saw (and maybe edited) in the launch preview: it goes to the session exactly as is,
+           folder: str | None = None, label: str | None = None, alt: bool = False, mode: str = "auto",
+           instruction: str | None = None) -> dict:
+    """instruction = Marek's own words of an Answer / Redo: when the card's session can be resumed, only they go in.
+    text = the prompt Marek saw (and maybe edited) in the launch preview: it goes to the session exactly as is,
     plus only fixed_rules(card), which the preview also showed (R47). Without text (reply in own words, an old
     page) the prompt is built from the step as before."""
     if mode not in PERMISSION_MODES:
@@ -1270,6 +1273,19 @@ def _start(item_id: int, custom: str | None, reply: bool = False, text: str | No
         subprocess.run([CLAUDE, "stop", prev], capture_output=True, text=True, timeout=30, env=env())
     if reply and row and row.get("sessionId"):
         # Marek's own words go to the same session, which keeps everything it already knows
+        if (instruction or "").strip():
+            # the session already holds the card, the step and the rules: it gets only Marek's words
+            words = instruction.strip()
+            only = "Marek's answer: " + words
+            if card.get("draft"):
+                only += "\n\nRedo the draft with this."
+            cmd = SKILL_IN_STEP.search(words)
+            if cmd:
+                # not skill_line: that says "run it first", but "build and /finish" means finish after building
+                only += f"\n\nRun {cmd.group(1)} with the Skill tool at the point the answer asks for it."
+            label = step.get("label", "Krok")
+            name = f"Drip · {label}: {card['title']}"[:60]
+            args = args[:args.index("-n") + 1] + [name] + args[args.index("-n") + 2:-1] + [only]
         args = args[:2] + ["--resume", row["sessionId"]] + args[2:]
     try:
         p = subprocess.run(args, capture_output=True, text=True, timeout=90, cwd=home, env=env())
@@ -1531,7 +1547,8 @@ class Handler(BaseHTTPRequestHandler):
                                     text if isinstance(text, str) else None,
                                     folder if isinstance(folder, str) and folder else None,
                                     str(body.get("label") or "") or None, bool(body.get("alt")),
-                                    body.get("mode") if body.get("mode") is not None else "auto"))
+                                    body.get("mode") if body.get("mode") is not None else "auto",
+                                    body.get("instruction") if isinstance(body.get("instruction"), str) else None))
         if p == "/api/open":
             return self._json(open_chat(item))
         if p == "/api/act":

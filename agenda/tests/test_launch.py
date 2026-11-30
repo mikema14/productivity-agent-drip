@@ -55,6 +55,57 @@ class Launch(unittest.TestCase):
         sent = [json.loads(st) for a, st in calls if a[0] == "score"]
         self.assertEqual([(x["alt"], x["text"] == x["orig"]) for x in sent], [(False, True), (False, False), (True, False)])  # alt: orig is the other step's prompt
 
+    def resume(self, c, rows, **kw):
+        calls = []
+
+        def fake_run(args, **k):
+            calls.append(args)
+            return mock.Mock(returncode=0, stdout="backgrounded · abc12345", stderr="")
+        with mock.patch.object(server, "find_card", return_value=c), \
+                mock.patch.object(server, "drip", return_value={"ok": True}), \
+                mock.patch.object(server, "agents", return_value=rows), \
+                mock.patch.object(server, "fetch_images", return_value=[]), \
+                mock.patch.object(server, "set_card_folder"), \
+                mock.patch.object(server.subprocess, "run", side_effect=fake_run):
+            out = server._start(41, kw.pop("custom", None), **kw)
+        return out, [a for a in calls if "--bg" in a]
+
+    S1 = [{"id": "s1abcdef", "kind": "background", "state": "done", "sessionId": "sess-1"}]
+
+    def test_answer_resumes_with_only_marek_words(self):
+        c = card(folder=HUBSPOT, session_id="bg:s1abcdef", state="waiting", reason="Which environment?")
+        out, bg = self.resume(c, self.S1, reply=True, instruction="build and /finish",
+                              custom="/second-opinion u\n\nMarek's instruction: build and /finish")
+        self.assertTrue(out["ok"], out)
+        args = bg[0]
+        self.assertEqual(args[args.index("--resume") + 1], "sess-1")
+        self.assertTrue(args[-1].startswith("Marek's answer: build and /finish"))
+        self.assertLess(len(args[-1]), 600)
+        self.assertNotIn("READ_FIRST", args[-1])
+        self.assertNotIn("Drip rules", args[-1])
+        self.assertNotIn("Own step", args[args.index("-n") + 1])
+        self.assertIn("druhý názor", args[args.index("-n") + 1])
+        self.assertEqual(args[-2], "--")
+        # the skill runs where the answer says (after building), never "first"
+        self.assertIn("Run /finish with the Skill tool at the point the answer asks for it.", args[-1])
+        self.assertNotIn("first", args[-1])
+
+    def test_redo_of_a_draft_says_redo_the_draft(self):
+        c = card(folder=HUBSPOT, session_id="bg:s1abcdef", draft={"text": "old"})
+        _, bg = self.resume(c, self.S1, reply=True, instruction="shorter")
+        self.assertEqual(bg[0][-1], "Marek's answer: shorter\n\nRedo the draft with this.")
+
+    def test_reply_without_session_or_instruction_sends_the_full_prompt(self):
+        c = card(folder=HUBSPOT, session_id="bg:s1abcdef")
+        full = server.session_prompt(c, "my own words", [])
+        _, bg = self.resume(c, [], reply=True, instruction="my own words", custom="my own words")
+        self.assertEqual(bg[0][-1], full)
+        self.assertNotIn("--resume", bg[0])
+        _, bg = self.resume(c, self.S1, reply=True, custom="my own words")
+        self.assertEqual(bg[0][-1], full)
+        self.assertEqual(bg[0][bg[0].index("--resume") + 1], "sess-1")
+        self.assertIn("Own step", bg[0][bg[0].index("-n") + 1])
+
     def test_preview_shows_prompt_rules_folder_skill_tools(self):
         with mock.patch.object(server, "find_card", return_value=card(folder=HUBSPOT)), \
                 mock.patch.object(server, "fetch_images", return_value=[]):

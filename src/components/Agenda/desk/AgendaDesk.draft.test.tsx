@@ -191,7 +191,7 @@ describe('AgendaDesk: the draft (M4)', () => {
     await user.keyboard('{Enter}{Enter}');
     await settle();
     const d9006 = srv.base.cards.find(c => c.id === 9006)!;
-    expect(srv.of('/api/start')).toEqual([{ id: 9006, reply: true, prompt: `\n\nMarek's instruction: add the Excel variant\n\nPrevious draft:\n${d9006.draft!.text}` }]);
+    expect(srv.of('/api/start')).toEqual([{ id: 9006, reply: true, instruction: 'add the Excel variant', prompt: `\n\nMarek's instruction: add the Excel variant\n\nPrevious draft:\n${d9006.draft!.text}` }]);
     expect(srv.clicks().filter(c => c.what === 'Redo')).toHaveLength(1);
 
     await select(9010);
@@ -201,7 +201,7 @@ describe('AgendaDesk: the draft (M4)', () => {
     await user.keyboard('{Enter}');
     await settle();
     const q = srv.base.cards.find(c => c.id === 9010)!;
-    expect(srv.of('/api/start')[1]).toEqual({ id: 9010, reply: true, prompt: `\n\nMarek's instruction: staging\n\nYour question was: ${q.reason}` });
+    expect(srv.of('/api/start')[1]).toEqual({ id: 9010, reply: true, instruction: 'staging', prompt: `\n\nMarek's instruction: staging\n\nYour question was: ${q.reason}` });
   });
 
   it('R, E and C do nothing in a field; C opens the chat of a draft, a question and a stuck card', async () => {

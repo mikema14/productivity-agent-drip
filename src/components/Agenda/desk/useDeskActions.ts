@@ -381,7 +381,7 @@ export function useDeskActions(onUndone: (id: number) => void) {
     if (!text) return Promise.resolve();
     return once(`reply${card.id}`, card.id, async () => {
       await logClick(card.id, question ? LABEL.answer : LABEL.redo);
-      const err = problem(await agendaPost<Reply>('/api/start', { id: card.id, reply: true, prompt: replyPrompt(card, text) }), 'The session did not get it.');
+      const err = problem(await agendaPost<Reply>('/api/start', { id: card.id, reply: true, prompt: replyPrompt(card, text), instruction: text }), 'The session did not get it.');
       if (err) { say(err, { error: true }); } else {
         setMode(card.id, undefined);
         setText(`reply-${card.id}`, undefined);
