@@ -83,8 +83,8 @@ class Launch(unittest.TestCase):
         self.assertLess(len(args[-1]), 600)
         self.assertNotIn("READ_FIRST", args[-1])
         self.assertNotIn("Drip rules", args[-1])
-        self.assertNotIn("Own step", args[args.index("-n") + 1])
-        self.assertIn("druhý názor", args[args.index("-n") + 1])
+        # no other flag: a flag makes `claude --bg --resume` start a copy (a second session); the session keeps its own options
+        self.assertEqual(args, [server.CLAUDE, "--bg", "--resume", "sess-1", "--", args[-1]])
         self.assertEqual(args[-2], "--")
         # the skill runs where the answer says (after building), never "first"
         self.assertIn("Run /finish with the Skill tool at the point the answer asks for it.", args[-1])
@@ -103,8 +103,7 @@ class Launch(unittest.TestCase):
         self.assertNotIn("--resume", bg[0])
         _, bg = self.resume(c, self.S1, reply=True, custom="my own words")
         self.assertEqual(bg[0][-1], full)
-        self.assertEqual(bg[0][bg[0].index("--resume") + 1], "sess-1")
-        self.assertIn("Own step", bg[0][bg[0].index("-n") + 1])
+        self.assertEqual(bg[0], [server.CLAUDE, "--bg", "--resume", "sess-1", "--", full])
 
     def test_preview_shows_prompt_rules_folder_skill_tools(self):
         with mock.patch.object(server, "find_card", return_value=card(folder=HUBSPOT)), \

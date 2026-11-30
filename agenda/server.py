@@ -1329,33 +1329,39 @@ def _start(item_id: int, custom: str | None, reply: bool = False, text: str | No
     row = next((r for r in agents(force=True) if r.get("id") == prev and r.get("kind") == "background"), None) if prev else None
     if running_reply and row and not is_quiet(row):
         return {"ok": False, "error": "The session is still working. Send your answer when it hands over (usually within a minute)."}
-    if row and row.get("state") not in ("done", "failed", "stopped"):
-        # a new step replaces the card's previous session: stop it if it is still alive
-        subprocess.run([CLAUDE, "stop", prev], capture_output=True, text=True, timeout=30, env=env())
+    # a new step replaces the card's previous session: stop it if it is still alive, and wait until it is (an Answer resumes
+    # the same conversation only then; B check 4: no second session)
+    if not stop_and_wait(prev, row):
+        return {"ok": False, "error": "The previous session did not stop in time. Try again in a moment."}
+    run_cwd = home
     if reply and row and row.get("sessionId"):
-        # Marek's own words go to the same session, which keeps everything it already knows
+        # Marek's own words go to the same conversation: `claude --bg --resume <id> -- text` with NO other flag wakes the session
+        # under the same ID with its saved options (permission mode, settings with the guard, disallowed tools; checked live
+        # 30 Nov). Any other flag starts a copy, which is a second session in the sidebar.
+        message = args[-1]
         if (instruction or "").strip():
             # the session already holds the card, the step and the rules: it gets only Marek's words
             words = instruction.strip()
-            only = "Marek's answer: " + words
+            message = "Marek's answer: " + words
             if card.get("draft"):
-                only += "\n\nRedo the draft with this."
+                message += "\n\nRedo the draft with this."
             cmd = SKILL_IN_STEP.search(words)
             if cmd:
                 # not skill_line: that says "run it first", but "build and /finish" means finish after building
-                only += f"\n\nRun {cmd.group(1)} with the Skill tool at the point the answer asks for it."
-            label = step.get("label", "Krok")
-            name = f"Drip · {label}: {card['title']}"[:60]
-            args = args[:args.index("-n") + 1] + [name] + args[args.index("-n") + 2:-1] + [only]
-        args = args[:2] + ["--resume", row["sessionId"]] + args[2:]
+                message += f"\n\nRun {cmd.group(1)} with the Skill tool at the point the answer asks for it."
+        args = [CLAUDE, "--bg", "--resume", row["sessionId"], "--", message]
+        run_cwd = row.get("cwd") or home
     try:
-        p = subprocess.run(args, capture_output=True, text=True, timeout=90, cwd=home, env=env())
+        p = subprocess.run(args, capture_output=True, text=True, timeout=90, cwd=run_cwd, env=env())
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": "The session did not start within 90 s. Check whether it is running before you try again."}
     m = re.search(r"backgrounded\s*·\s*([0-9a-f]{6,})", p.stdout or "")
     if not m:
         return {"ok": False, "error": f"The session did not start: {(p.stdout + p.stderr).strip()[:200]}"}
     sid = m.group(1)
+    if reply and row and "--resume" in args and is_copy(p.stdout + p.stderr):
+        subprocess.run([CLAUDE, "stop", sid], capture_output=True, text=True, timeout=30, env=env())
+        return {"ok": False, "error": "The session was still running, so Claude started a copy. The copy was stopped; try again."}
     if retry:
         drip(["act", "--item", str(item_id), "--action", "retry"])
         out = drip(["act", "--item", str(item_id), "--action", "running", "--session-id", f"bg:{sid}"])
@@ -1439,6 +1445,32 @@ def open_chat(item_id: int) -> dict:
     if p.returncode != 0 or "Opening session" not in (p.stdout or ""):
         return {"ok": False, "error": f"The chat did not open: {(p.stderr or p.stdout).strip()[:160]}"}
     return {"ok": True}
+
+
+def row_alive(row: dict) -> bool:
+    """A background session the CLI still holds: working or waiting in chat, or finished but idle (`done` with a status of idle
+    counts as running to `claude --bg --resume`: found 30 Nov). A stopped one shows `done` with no status, or stopped / failed."""
+    return row.get("state") in ("working", "blocked") or (row.get("state") == "done" and bool(row.get("status")))
+
+
+def stop_and_wait(short: str, row: dict | None) -> bool:
+    """Stop a background session and wait until the list says it is stopped. `claude --bg --resume` continues a session under
+    the same ID only when it is no longer running; while it still is, it starts a copy, and that copy is a second session
+    in the sidebar (found 30 Nov: after an Answer the card's session had a new ID). True when it is safe to resume."""
+    if row is None or not row_alive(row):
+        return True
+    subprocess.run([CLAUDE, "stop", short], capture_output=True, text=True, timeout=30, env=env())
+    for _ in range(40):
+        time.sleep(0.5)
+        again = next((r for r in agents(force=True) if r.get("id") == short), None)
+        if not again or not row_alive(again):
+            return True
+    return False
+
+
+def is_copy(out: str) -> bool:
+    """`claude --bg --resume` says so when it started a copy of a session that was still running."""
+    return bool(re.search(r"\bcop(y|ied)\b|already running", out or "", re.I))
 
 
 def is_quiet(row: dict) -> bool:
@@ -1592,16 +1624,13 @@ def send_to_session(card: dict, text: str) -> dict:
     row = next((r for r in agents(force=True) if r.get("id") == sid[3:] and r.get("kind") == "background"), None)
     if not row or not row.get("sessionId"):
         return {"sent": False, "why": "The session is no longer in the list; type /finish in its chat yourself."}
-    home = card_folder(card) or row.get("cwd")
+    # flag-free on purpose (see _start): the session wakes with its saved options, the guard included
+    args = [CLAUDE, "--bg", "--resume", row["sessionId"], "--", text]
+    home = row.get("cwd") or card_folder(card)
     if not home:
         return {"sent": False, "why": "The session's folder is unknown."}
-    tools = session_tools(card, home)
-    name = f"Drip · finish: {card['title']}"[:60]
-    args = [CLAUDE, "--bg", "--resume", row["sessionId"], "-n", name, "--permission-mode", "auto", "--add-dir", str(DRAFTS),
-            "--settings", tools["settings"], "--disallowedTools", *[t for g in tools["deny"] for t in g["tools"]],
-            *tools["own_deny"], "--", text]
-    if row.get("state") not in ("done", "failed", "stopped"):
-        subprocess.run([CLAUDE, "stop", sid[3:]], capture_output=True, text=True, timeout=30, env=env())
+    if not stop_and_wait(sid[3:], row):
+        return {"sent": False, "why": "The session did not stop in time; type /finish in its chat yourself."}
     try:
         p = subprocess.run(args, capture_output=True, text=True, timeout=90, cwd=home, env=env())
     except subprocess.TimeoutExpired:
@@ -1609,6 +1638,9 @@ def send_to_session(card: dict, text: str) -> dict:
     m = re.search(r"backgrounded\s*·\s*([0-9a-f]{6,})", p.stdout or "")
     if not m:
         return {"sent": False, "why": f"The session did not start: {(p.stdout + p.stderr).strip()[:160]}"}
+    if is_copy(p.stdout + p.stderr):
+        subprocess.run([CLAUDE, "stop", m.group(1)], capture_output=True, text=True, timeout=30, env=env())
+        return {"sent": False, "why": "The session was still running, so Claude started a copy (stopped); type /finish in its chat yourself."}
     try:  # the card follows the conversation to its new background row (Open chat finds it there)
         conn = sqlite3.connect(str(ITEMS_DB), timeout=5.0)
         conn.execute("UPDATE agenda_items SET session_id = ? WHERE id = ?", (f"bg:{m.group(1)}", card["id"]))

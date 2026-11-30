@@ -89,25 +89,32 @@ class Summary(unittest.TestCase):
 class Reply(unittest.TestCase):
     def go(self, c, rows, **kw):
         calls, acts = [], []
+        rows = [dict(r) for r in rows]
 
         def fake_run(args, **k):
             calls.append(args)
+            if args[1:2] == ["stop"]:  # a stopped session shows as done with no status (found live 30 Nov)
+                for r in rows:
+                    if r["id"] == args[2]:
+                        r.update(state="done", status=None)
             return mock.Mock(returncode=0, stdout="backgrounded · abc12345", stderr="")
 
         def fake_drip(args, stdin=None, **k):
             acts.append(args)
             return {"ok": True}
         with mock.patch.object(server, "find_card", return_value=c), mock.patch.object(server, "drip", side_effect=fake_drip), \
-                mock.patch.object(server, "agents", return_value=rows), mock.patch.object(server, "fetch_images", return_value=[]), \
-                mock.patch.object(server, "set_card_folder"), mock.patch.object(server.subprocess, "run", side_effect=fake_run):
+                mock.patch.object(server, "agents", side_effect=lambda force=False: rows), mock.patch.object(server, "fetch_images", return_value=[]), \
+                mock.patch.object(server, "set_card_folder"), mock.patch.object(server.subprocess, "run", side_effect=fake_run), \
+                mock.patch.object(server.time, "sleep"):
             out = server._start(41, None, reply=True, instruction=kw.pop("instruction"), **kw)
-        return out, [a for a in calls if "--bg" in a], acts
+        return out, [a for a in calls if "--bg" in a], acts, calls
 
     def test_a_reply_on_a_running_card_reaches_the_same_session_with_only_marek_words(self):
         words = "Use the Delcap sample, and keep it short."
-        out, bg, acts = self.go(card(), [dict(ROW, state="blocked")], instruction=words)
+        out, bg, acts, calls = self.go(card(), [dict(ROW, state="blocked")], instruction=words)
         self.assertTrue(out["ok"], out)
         self.assertEqual(len(bg), 1)  # one start, and it resumes the conversation: no second session
+        self.assertEqual(calls[0][:2], [server.CLAUDE, "stop"])  # the live session is stopped first, and waited for
         args = bg[0]
         self.assertEqual(args[args.index("--resume") + 1], SID)
         self.assertEqual(args[-1], f"Marek's answer: {words}")
@@ -117,31 +124,37 @@ class Reply(unittest.TestCase):
         self.assertFalse(any(a[:4] == ["act", "--item", "41", "--action"] and a[4] == "start" for a in acts))
 
     def test_a_session_that_is_still_working_is_not_interrupted(self):
-        out, bg, _ = self.go(card(), [dict(ROW, state="working")], instruction="and also this")
+        out, bg, _, _ = self.go(card(), [dict(ROW, state="working")], instruction="and also this")
         self.assertFalse(out["ok"])
         self.assertIn("still working", out["error"])
         self.assertEqual(bg, [])
 
     def test_a_session_that_finished_its_turn_may_be_answered_even_though_it_says_working(self):
-        out, bg, _ = self.go(card(), [dict(ROW, state="working", status="idle")], instruction="go on")
+        out, bg, _, _ = self.go(card(), [dict(ROW, state="working", status="idle")], instruction="go on")
         self.assertTrue(out["ok"], out)
         self.assertEqual(len(bg), 1)
 
 
 class Close(unittest.TestCase):
-    def run_close(self, c, rows, finish_out, minutes, calls=None):
+    def run_close(self, c, rows, finish_out, minutes, calls=None, bg_out="backgrounded · beef9999"):
         calls = calls if calls is not None else []
+        rows = [dict(r) for r in rows]
 
         def fake_run(args, **k):
             calls.append(args)
-            return mock.Mock(returncode=0, stdout="backgrounded · beef9999", stderr="")
+            if args[1:2] == ["stop"]:
+                for r in rows:
+                    if r["id"] == args[2]:
+                        r.update(state="done", status=None)
+            return mock.Mock(returncode=0, stdout=bg_out, stderr="")
 
         def fake_drip(args, stdin=None, **k):
             calls.append(["DRIP", *args])
             return finish_out if args[0] == "finish" else {"ok": True}
         with mock.patch.object(server, "find_card", return_value=c), mock.patch.object(server, "drip", side_effect=fake_drip), \
-                mock.patch.object(server, "agents", return_value=rows), mock.patch.object(server, "card_folder", return_value=HUBSPOT), \
-                mock.patch.object(server.subprocess, "run", side_effect=fake_run), mock.patch.object(server.sqlite3, "connect"):
+                mock.patch.object(server, "agents", side_effect=lambda force=False: rows), mock.patch.object(server, "card_folder", return_value=HUBSPOT), \
+                mock.patch.object(server.subprocess, "run", side_effect=fake_run), mock.patch.object(server.sqlite3, "connect"), \
+                mock.patch.object(server.time, "sleep"):
             return server.close_card(41, minutes, None), calls
 
     def test_finish_with_two_hours_sends_the_session_exactly_finish_log_2h(self):
@@ -151,9 +164,8 @@ class Close(unittest.TestCase):
         self.assertEqual(fin[fin.index("--minutes") + 1], "120")
         self.assertEqual(fin[fin.index("--by") + 1], "drip")
         bg = [c for c in calls if "--bg" in c][0]
-        self.assertEqual(bg[-1], "/finish, log 2h")
-        self.assertEqual(bg[bg.index("--resume") + 1], SID)  # same conversation
-        self.assertEqual(bg[bg.index("--permission-mode") + 1], "auto")
+        # same conversation, and no other flag: a flag starts a copy (a second session); the session keeps its saved options
+        self.assertEqual(bg, [server.CLAUDE, "--bg", "--resume", SID, "--", "/finish, log 2h"])
         self.assertEqual(out["session"], {"sent": True, "text": "/finish, log 2h"})
 
     def test_other_lengths_are_said_the_same_way(self):
@@ -180,9 +192,37 @@ class Close(unittest.TestCase):
         self.assertFalse(out["ok"])
         self.assertIn("no Easy8 task", out["error"])
 
-    def test_a_live_session_is_stopped_before_it_gets_the_message(self):
+    def test_a_live_session_is_stopped_and_waited_for_before_it_gets_the_message(self):
         out, calls = self.run_close(card(), [dict(ROW, state="blocked")], {"ok": True, "first_finish": True}, 60)
-        self.assertTrue(any(c[:2] == [server.CLAUDE, "stop"] for c in calls))
+        stops = [i for i, c in enumerate(calls) if c[:2] == [server.CLAUDE, "stop"]]
+        starts = [i for i, c in enumerate(calls) if "--bg" in c]
+        self.assertTrue(stops and starts and stops[0] < starts[0])
+        self.assertTrue(out["session"]["sent"])
+
+    def test_a_finished_but_idle_session_counts_as_running_and_is_stopped_first(self):
+        # live 30 Nov: `done` + `idle` is still "already running" to --resume, which then starts a copy
+        out, calls = self.run_close(card(), [dict(ROW, state="done", status="idle")], {"ok": True, "first_finish": True}, 60)
+        stops = [i for i, c in enumerate(calls) if c[:2] == [server.CLAUDE, "stop"]]
+        starts = [i for i, c in enumerate(calls) if "--bg" in c]
+        self.assertTrue(stops and starts and stops[0] < starts[0])
+
+    def test_a_copy_claude_started_is_stopped_and_not_counted_as_sent(self):
+        out, calls = self.run_close(card(), [ROW], {"ok": True, "first_finish": True}, 60, bg_out="backgrounded · beef9999 (started a copy: the session is still running)")
+        self.assertFalse(out["session"]["sent"])
+        self.assertIn("copy", out["session"]["why"])
+        self.assertIn([server.CLAUDE, "stop", "beef9999"], calls)
+
+    def test_row_alive_follows_what_the_cli_reports(self):
+        self.assertTrue(all(server.row_alive(r) for r in ({"state": "working"}, {"state": "blocked"}, {"state": "done", "status": "idle"})))
+        self.assertFalse(any(server.row_alive(r) for r in ({"state": "done", "status": None}, {"state": "done"}, {"state": "stopped"}, {"state": "failed"})))
+
+    def test_a_session_that_will_not_stop_is_left_alone(self):
+        calls = []
+        rows = [dict(ROW, state="blocked")]
+        with mock.patch.object(server, "agents", return_value=rows), mock.patch.object(server.time, "sleep"), \
+                mock.patch.object(server.subprocess, "run", side_effect=lambda a, **k: calls.append(a) or mock.Mock(returncode=0, stdout="", stderr="")):
+            self.assertFalse(server.stop_and_wait("s1abcdef", rows[0]))
+        self.assertEqual([c for c in calls if "--bg" in c], [])
 
 
 class Rules(unittest.TestCase):

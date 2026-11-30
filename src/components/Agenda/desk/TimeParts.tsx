@@ -90,7 +90,6 @@ export function DetailLogTime({ card, actions }: { card: AgendaCard; actions: De
   const chosen = taskOf(card, d);
   const fromFolder = d.query === null && !!chosen;
   const hint = d.len === null ? 'Choose how long it took.' : !ok && task && !chosen ? 'Type an Easy8 task number or name to log it.' : !ok ? 'Enter the minutes, 1 to 600.' : null;
-  const done = card.state !== 'approved' ? '' : card.source === 'mail' ? 'The draft is in Outlook; sending is up to you. ' : 'Posted to Easy8. ';
   const choose = (len: 30 | 45 | 60) => actions.setTime(card.id, { len });
   const finishing = card.state === 'approved';  // after Approve the screen offers Finish: it logs and, with a session, tells it "/finish, log 45m"
   const report = card.state === 'approved' ? finishReport(card) : [];
@@ -99,14 +98,13 @@ export function DetailLogTime({ card, actions }: { card: AgendaCard; actions: De
       {report.length ? (
         <div className="ad-report" data-testid="finish-report">
           {report.map((l, i) => (
-            <p key={i}>{i === 0 && card.out_link && card.source !== 'mail'
-              ? <>{l} <a href={card.out_link} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--b-acc-tx)' }}>Open the comment</a></>
+            <p key={i}>{i === 0 && card.out_link
+              ? <>{l} <a href={card.out_link} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--b-acc-tx)' }}>{card.source === 'mail' ? 'Open the draft' : 'Open the comment'}</a></>
               : l}</p>
           ))}
         </div>
       ) : null}
       <div className="ad-note">
-        {done}{card.state === 'approved' && card.source === 'mail' && card.out_link ? <><a href={card.out_link} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--b-acc-tx)' }}>Open the draft</a>. </> : null}
         How much time did it take? It goes to Review in Drip, nothing to Easy8.
       </div>
       <div className="ad-time" role="group" aria-label="Time">

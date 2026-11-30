@@ -341,6 +341,21 @@ async function main() {
           await page.getByTestId('shadow-flag').waitFor({ timeout: 20_000 });
           await measure('shadow-flag');
         };
+        // Batch 1: the session's summary and reply on a running and a waiting card, the finish screen after Approve. Rows are only selected.
+        const batch1Walk = async () => {
+          await go('Running');
+          await page.locator('[data-card-id="9005"]').first().click();
+          await page.getByTestId('session-summary').waitFor({ timeout: 20_000 });
+          await measure('b1-running');
+          await go('Waiting on you');
+          await page.locator('[data-card-id="9010"]').first().click();
+          await page.getByTestId('session-summary').waitFor({ timeout: 20_000 });
+          await measure('b1-question');
+          await go('Log time');
+          await page.locator('[data-card-id="9020"]').first().click();
+          await page.getByTestId('finish-report').waitFor({ timeout: 20_000 });
+          await measure('b1-finish');
+        };
         // Feedback loop: nothing is saved or run; a note is typed (never sent), the launch panel is opened and left with Esc, rows are only selected.
         const fbWalk = async () => {
           if (!(await nav.isVisible())) await showNav.click();
@@ -451,6 +466,7 @@ async function main() {
           await page.getByText('Fixture: Acme export fails on large files').first().waitFor({ timeout: 20_000 });
           await measure('waiting');
           await shadowWalk();
+          await batch1Walk();
           await go('Today');
           await page.getByRole('group', { name: 'Meetings' }).waitFor({ timeout: 20_000 });
           await measure('today');
