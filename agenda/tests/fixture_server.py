@@ -192,6 +192,17 @@ def history_payload(week):
     return out
 
 
+LESSON_CARD = {
+    "id": 9500, "source": "lesson", "title": "Lessons for the agent", "who": "Drip", "snippet": "2 lessons from yesterday's reasons",
+    "url": None, "folder": None, "folder_label": None, "client": False, "urgency": 0, "trigger": "daily lessons",
+    "suggested_step": None, "alt_step": None, "state": "waiting", "session_id": None, "task_id": None, "reason": None,
+    "draft": {"text": "- A client mail about an export goes to /inbox first, not to research.\n- A thank-you message is Seen, nothing.",
+              "hash": "a" * 64, "assignee_id": None, "assignee_name": None, "status_id": None, "status_name": None, "version": 1},
+    "lesson_cards": [{"id": 9001, "title": "Fixture: Acme export fails on large files"}, {"id": 9003, "title": "Fixture: Thanks for the quick fix"}],
+    "created_ago_min": 20, "mail_id": None, "out_link": None, "step_source": "rules", "facts": None, "last_time": None,
+}
+
+
 def now_payload():
     data, now = load(), utcnow()
     cards = []
@@ -211,6 +222,10 @@ def now_payload():
         if st:
             c["state"] = st
         cards.append(c)
+    if os.environ.get("DRIP_FIXTURE_LESSON") == "1":  # screens: the daily "Lessons for the agent" card (made up)
+        c = fresh_card(LESSON_CARD, now)
+        if OVERRIDES.get(c["id"]) not in ("dismissed", "snoozed"):
+            cards.append(c)
     cards.sort(key=lambda c: (not c["client"], -c["urgency"], c["created_at"]))
     for c in data["info"]:
         if c["id"] in PROMOTED:

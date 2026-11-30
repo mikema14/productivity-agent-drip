@@ -97,7 +97,7 @@ export default function CardDetail({ item, view, now, onBack, onPrev, onNext, ac
   const st = cardStatus(c);
   const inLog = view === 'log';
   // a finished card (Log time) or one being posted has nothing left to work on
-  const canFocus = !inLog && c.state !== 'approving';
+  const canFocus = !inLog && c.state !== 'approving' && c.source !== 'lesson';
   const crumb = [c.folder_label, c.task_id ? `${SOURCE_LABEL[c.source]} ${c.task_id}` : SOURCE_LABEL[c.source]].filter(Boolean);
   return (
     <section className="ad-detail" aria-label="Detail">
