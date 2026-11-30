@@ -278,19 +278,22 @@ DAILY_SYSTEM = (
 )
 
 
-def daily_message(cards: list[dict], feedback: list[str]) -> str:
+def daily_message(cards: list[dict], feedback: list[str], noise: list[str] | None = None) -> str:
     parts = []
     for c in cards:
         parts.append(shadow.wrap_outside(f"Card: {c.get('card')}\nSuggested: {c.get('suggested')}\nMarek chose: {c.get('chose')}",
                                   "card facts") + f"\nMarek's reason (his own words): {c.get('reason')}")
     if feedback:
         parts.append("Marek's feedback notes on cards (his own words):\n" + "\n".join(f"- {f}" for f in feedback))
+    if noise:  # batch 1: items Marek closed with "Not mine": examples of what should not become a card
+        parts.append("Items Marek closed as \"Not mine\" (noise: they should not have become cards):\n"
+                     + "\n".join(shadow.wrap_outside(f"- {n}", "card facts") for n in noise))
     return "\n\n".join(parts)
 
 
-def daily_command_line(claude: str, cards: list[dict], feedback: list[str]) -> list[str]:
+def daily_command_line(claude: str, cards: list[dict], feedback: list[str], noise: list[str] | None = None) -> list[str]:
     """Same isolation as command_line: no tools, no MCP, no skills, no settings of Marek's."""
-    return [claude, "-p", daily_message(cards, feedback), "--model", MODEL, "--system-prompt", DAILY_SYSTEM,
+    return [claude, "-p", daily_message(cards, feedback, noise), "--model", MODEL, "--system-prompt", DAILY_SYSTEM,
             "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "",
             "--output-format", "json", "--no-session-persistence"]
 

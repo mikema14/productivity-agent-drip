@@ -8,7 +8,7 @@ Errors print {"ok": false, "error": "..."} and exit non-zero.
   init                                   create agenda_items / agenda_events / agenda_meta / agenda_links if missing
   ingest [--dry-run] < payload.json      filter Easy8 + Teams, create or update items
   now                                    cards, info rows, counts, source freshness
-  act --item ID --action dismiss|snooze|start|running|done|notime|promote|stuck|retry|waiting|seen|feedback
+  act --item ID --action dismiss|snooze|start|running|done|notime|promote|stuck|retry|waiting|seen|notmine|feedback
       [--session-id S] [--text T] [--check]   (--check: only say whether it is allowed now)        (feedback without --item = panel-level note)
   link --item ID --kind plan_item|focus_session|time_entry --ref R [--detail JSON]   one row in agenda_links, never twice
   notes                                  the feedback notes with their state (new, batched, built, installed)
@@ -1244,6 +1244,7 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
     fetched = parse_time(payload.get("fetched_at")) or now_utc()
     cutoff = fetched - timedelta(days=cfg.get("max_age_days", 3))
     fmap = folder_map(conn, force=rescan)
+    muted_noise = set(meta_get(conn, "noise_muted", []) or [])
     seen = set()
     for r in conn.execute("SELECT key, merged_keys FROM agenda_items"):
         seen.add(r["key"])
@@ -1329,6 +1330,10 @@ def ingest(conn, payload: dict, cfg: dict, rescan: bool = False) -> dict:
         if not kind:
             res["skipped"] += 1
             skip(ev["key"], ev["title"], skip_reason(why, ev), ev["thread_key"])
+            continue
+        if kind == "card" and not open_item and muted_event(muted_noise, ev, why):  # a rule Marek switched on with a click
+            res["skipped"] += 1
+            skip(ev["key"], ev["title"], "muted: you said Not mine to this sender or kind", ev["thread_key"])
             continue
         seen.add(ev["key"])
         urg = urgency_of(ev, kind)
@@ -1857,7 +1862,7 @@ def daily_gather(conn, cfg: dict) -> dict:
     if now.astimezone().hour < DAILY_HOUR or meta_get(conn, "daily_lessons_day") == today:
         return {"ok": True, "due": False}
     since = meta_get(conn, "daily_lessons_at") or iso(now - timedelta(days=1))
-    cards, notes = [], []
+    cards, notes, noise = [], [], []
     for r in conn.execute("""SELECT e.kind, e.item_id, e.detail, i.title, i.card_facts FROM agenda_events e JOIN agenda_items i ON i.id = e.item_id
                              WHERE e.at > ? AND e.kind IN ('score', 'state') ORDER BY e.id""", (since,)):
         d = json.loads(r["detail"] or "{}")
@@ -1868,11 +1873,15 @@ def daily_gather(conn, cfg: dict) -> dict:
                           "suggested": d.get("suggested"), "chose": d.get("chose"), "reason": d["reason"]})
         elif r["kind"] == "state" and d.get("feedback") and not d.get("reason"):
             notes.append(f"{snippet(r['title'] or '', 80)}: {snippet(d['feedback'], 300)}")
+        elif r["kind"] == "state" and d.get("notmine"):  # batch 1: "Not mine" is an example of noise for the lessons run
+            f = json.loads(r["card_facts"] or "{}")
+            noise.append(f"{f.get('source')}, {f.get('sender') or '?'}: \"{snippet(f.get('title') or '', 120)}\" - "
+                         f"\"{snippet(f.get('latest_text') or '', 300)}\"")
     conn.execute("BEGIN IMMEDIATE")
     meta_set(conn, "daily_lessons_day", today)
     meta_set(conn, "daily_lessons_at", iso(now))
     conn.execute("COMMIT")
-    return {"ok": True, "due": bool(cards or notes), "cards": cards, "feedback": notes}
+    return {"ok": True, "due": bool(cards or notes or noise), "cards": cards, "feedback": notes, "noise": noise}
 
 
 # ---------- Drip feedback notes: the daily prep ----------
@@ -2297,7 +2306,8 @@ def now_view(conn, cfg: dict) -> dict:
             "sources": {"easy8": sources.get("easy8", {"fetched_at": None}),
                         "teams": sources.get("teams", {"fetched_at": None}),
                         "mail": sources.get("mail", {"fetched_at": None})},
-            "cursor": meta_get(conn, "cursor"), "scores": week_scores(conn), "shadow": shadow_summary(conn)}
+            "cursor": meta_get(conn, "cursor"), "scores": week_scores(conn), "shadow": shadow_summary(conn),
+            "noise_suggestions": noise_suggestions(conn)}
 
 
 # ---------- the project of a card: Marek's pick (batch 1) ----------
@@ -2696,6 +2706,9 @@ ACT_FROM = {
     "waiting": {"new", "info", "snoozed", "running", "waiting", "stuck", "approve_failed"},
     # R53 „nothing, seen“: the card goes away with no work; the click is logged (state event + the page's click event)
     "seen": {"new", "info", "snoozed", "waiting", "stuck", "approve_failed"},
+    # batch 1: Close asks "Nothing to do" (= seen, scored) or "Not mine" (the item is noise: it feeds the morning lessons and, after
+    # three from one sender or kind, a rule Marek may switch on with a click)
+    "notmine": {"new", "info", "snoozed", "waiting", "stuck", "approve_failed"},
     # Undo of "not for me" / "seen, nothing": only a dismissed card comes back
     "restore": {"dismissed"},
     # Whole Drip C3: Later puts the card in the plan; unlater (Undo) only takes back a card that Later put there
@@ -2705,13 +2718,83 @@ ACT_FROM = {
 }
 ACT_TO = {"dismiss": "dismissed", "snooze": "snoozed", "start": "running", "running": "running",
           "done": "done", "notime": "done", "promote": "new", "stuck": "stuck", "retry": "running", "waiting": "waiting",
-          "seen": "dismissed", "restore": "new", "later": "snoozed", "unlater": "new"}
+          "seen": "dismissed", "notmine": "dismissed", "restore": "new", "later": "snoozed", "unlater": "new"}
 
 
 STATE_CS = {"new": "new", "info": "for info", "running": "running", "waiting": "waiting on you",
             "approving": "posting", "approved": "posted", "approve_failed": "not posted",
             "answered": "answered", "dismissed": "not for me", "snoozed": "snoozed", "done": "done",
             "stuck": "stuck"}
+
+
+# ---------- Close: "Not mine" (batch 1, decisions 15 and 16) ----------
+
+NOISE_AFTER = 3
+
+
+def kind_key(source, why, project_id=None, chat_id=None) -> str | None:
+    """The kind of item: its source, the reason it became a card, and where (an Easy8 project, a Teams chat), so one rule never
+    silences every question on Marek's tasks."""
+    if not why:
+        return None
+    where = f"project {project_id}" if project_id else f"chat {chat_id}" if chat_id else "anywhere"
+    return f"kind:{source}:{str(why).lower()} @ {where}"
+
+
+def noise_keys(item) -> list[str]:
+    """What "Not mine" is counted by: the sender, and the kind of item."""
+    who = " ".join(str(item["who"] or "").lower().split())
+    keys = []
+    if who:
+        keys.append(f"sender:{item['source']}:{who}")
+    k = kind_key(item["source"], item["trigger"], item["project_id"], item["chat_id"])
+    if k:
+        keys.append(k)
+    return keys
+
+
+def noise_label(key: str) -> str:
+    kind, source, rest = key.split(":", 2)
+    src = {"easy8": "Easy8", "teams": "Teams", "mail": "mail"}.get(source, source)
+    return f"Stop making cards from {rest}?" if kind == "sender" else f"Stop making {src} cards of this kind ({rest})?"
+
+
+def noise_suggestions(conn) -> list[dict]:
+    """A sender (or kind of item) Marek said "Not mine" to three times, and has neither switched on nor declined: Drip asks. The
+    sender comes first; a kind is counted only from items whose sender is not already covered. Nothing is filtered until Marek
+    clicks (decision 16)."""
+    try:
+        rows = conn.execute("SELECT detail FROM agenda_events WHERE kind = 'state' AND detail LIKE '%\"notmine\"%'").fetchall()
+    except sqlite3.Error:
+        return []
+    events = [list(json.loads(r["detail"] or "{}").get("notmine") or []) for r in rows]
+    done = set(meta_get(conn, "noise_muted", []) or []) | set(meta_get(conn, "noise_declined", []) or [])
+    count = lambda keys: {k: sum(k in e for e in keys) for k in {k for e in keys for k in e}}
+    senders = {k: n for k, n in count(events).items() if k.startswith("sender:") and n >= NOISE_AFTER}
+    covered = set(senders) | {k for k in done if k.startswith("sender:")}
+    rest = [[k for k in e if not k.startswith("sender:")] for e in events if not (set(e) & covered)]
+    kinds = {k: n for k, n in count(rest).items() if n >= NOISE_AFTER}
+    out = [{"key": k, "label": noise_label(k), "count": n} for k, n in sorted(senders.items(), key=lambda x: (-x[1], x[0])) if k not in done]
+    out += [{"key": k, "label": noise_label(k), "count": n} for k, n in sorted(kinds.items(), key=lambda x: (-x[1], x[0])) if k not in done]
+    return out[:3]
+
+
+def noise_choice(conn, key: str, choice: str) -> dict:
+    """Marek's click on a suggestion: `mute` = from now on nothing of that sender or kind becomes a card; `keep` = stop asking."""
+    if choice not in ("mute", "keep") or not re.fullmatch(r"(sender|kind):[a-z0-9]+:.{1,120}", key or ""):
+        raise Fail("noise-rule needs --key and --choice mute|keep")
+    name = "noise_muted" if choice == "mute" else "noise_declined"
+    conn.execute("BEGIN IMMEDIATE")
+    cur = meta_get(conn, name, []) or []
+    if key not in cur:
+        meta_set(conn, name, cur + [key])
+    conn.execute("COMMIT")
+    return {"ok": True, "key": key, "choice": choice}
+
+
+def muted_event(muted: set, ev: dict, why: str) -> bool:
+    who = " ".join(str(ev.get("who") or "").lower().split())
+    return f"sender:{ev['source']}:{who}" in muted or kind_key(ev["source"], why, ev.get("project_id"), ev.get("chat_id")) in muted
 
 
 def score_row(conn, item_id):
@@ -2815,6 +2898,7 @@ def act(conn, item_id, action, session_id=None, text=None, check=False, to=None,
         else:
             set_state(conn, item, to_state, {"action": action, "session_id": session_id, "text": text,
                                              **({"seen": True} if action == "seen" else {}),
+                                             **({"notmine": noise_keys(item)} if action == "notmine" else {}),
                                              **({"snooze_until": item["snooze_until"]} if item["state"] == "snoozed" else {})}, **fields)
         conn.execute("COMMIT")
     except Exception:
@@ -3651,6 +3735,9 @@ def main(argv=None) -> int:
     s.add_argument("--comment")
     s.add_argument("--by", choices=["session", "drip"], default="session")
     s.add_argument("--task")
+    s = sub.add_parser("noise-rule", parents=[common])
+    s.add_argument("--key", required=True)
+    s.add_argument("--choice", required=True, choices=["mute", "keep"])
     s = sub.add_parser("pick-folder", parents=[common])
     s.add_argument("--item", type=int, required=True)
     s.add_argument("--folder", required=True)
@@ -3696,7 +3783,7 @@ def main(argv=None) -> int:
             target = Path(pinned.read_text().strip()) if pinned.exists() else None
             if target is None or Path(a.db).resolve() != target.resolve():
                 raise Fail("draft/act/link run only on the database of the Drip v2 page's server", 1)
-        if a.cmd in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow", "daily", "feedback-prep", "plan-session", "pick-folder"):  # only the Agenda server
+        if a.cmd in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow", "daily", "feedback-prep", "plan-session", "pick-folder", "noise-rule"):  # only the Agenda server
             key_file = DATA / ".server-key"
             given = os.environ.get("DRIP_V2_SERVER_KEY", "")
             if not given or not key_file.exists() or given != key_file.read_text().strip():
@@ -3785,6 +3872,8 @@ def main(argv=None) -> int:
                 out = plan_session(conn, a.item, cfg)
             elif a.cmd == "feedback-prep":
                 out = feedback_prep(conn, cfg, a.now)
+            elif a.cmd == "noise-rule":
+                out = noise_choice(conn, a.key, a.choice)
             elif a.cmd == "pick-folder":
                 out = pick_folder(conn, a.item, a.folder, cfg)
             elif a.cmd == "notes":

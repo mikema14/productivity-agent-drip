@@ -599,7 +599,7 @@ def daily_lessons(g: dict) -> bool:
     """The lessons part: one claude call with no tools turns the day's reasons into at most 3 rules."""
     lessons = []
     try:
-        p = subprocess.run(step_agent.daily_command_line(CLAUDE, g.get("cards") or [], g.get("feedback") or []),
+        p = subprocess.run(step_agent.daily_command_line(CLAUDE, g.get("cards") or [], g.get("feedback") or [], g.get("noise") or []),
                            capture_output=True, text=True, timeout=step_agent.TIMEOUT_S, cwd=str(DATA), env=env())
         lessons = step_agent.parse_daily(p.stdout) if p.returncode == 0 else []
     except (subprocess.TimeoutExpired, OSError):
@@ -1790,7 +1790,7 @@ class Handler(BaseHTTPRequestHandler):
             out = drip(["plan-session", "--item", pid.strip()])
             card = find_card(out["card"]) if out.get("ok") else None
             return self._json(dict(out, card=card) if card else dict(out, ok=False, error=out.get("error") or "The card was not found."))
-        if item is None and p != "/api/feedback":
+        if item is None and p not in ("/api/feedback", "/api/noise-rule"):
             return self._json({"ok": False, "error": "card id missing"}, 400)
         if p == "/api/folders":  # "Which project?": the folders to search, the name matches first
             card = find_card(item)
@@ -1798,6 +1798,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": False, "error": "Card not found."})
             return self._json({"ok": True, "id": item, "suggested": folder_suggestions(card),
                                "folders": [{"path": f, "label": rel(f)} for f in sorted(set(folders()), key=lambda x: rel(x).lower())]})
+        if p == "/api/noise-rule":  # Marek's click on "Stop making cards from <sender>?": the only way a rule starts to apply
+            key, choice = body.get("key"), body.get("choice")
+            if not isinstance(key, str) or choice not in ("mute", "keep"):
+                return self._json({"ok": False, "error": "key and choice (mute or keep) are needed"}, 400)
+            return self._json(drip(["noise-rule", "--key", key, "--choice", choice]))
         if p == "/api/pick-folder":  # Marek's answer to "Which project?": remembered, then the step agent proposes the step
             folder = body.get("folder")
             if not isinstance(folder, str) or not folder or not allowed_folder(folder):
@@ -1822,7 +1827,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(open_chat(item))
         if p == "/api/act":
             action = body.get("action")
-            if action not in ("dismiss", "snooze", "retry", "notime", "done", "promote", "seen", "restore", "later", "unlater"):
+            if action not in ("dismiss", "snooze", "retry", "notime", "done", "promote", "seen", "notmine", "restore", "later", "unlater"):
                 return self._json({"ok": False, "error": "unknown action"}, 400)
             if action == "later":  # Whole Drip C3: the card becomes a plan item (drip_plan.py, never a direct write)
                 to = body.get("to")
