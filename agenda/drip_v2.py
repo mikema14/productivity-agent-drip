@@ -2620,7 +2620,8 @@ def shots_dir() -> Path:
 
 
 NOTE_STATES = ("new", "batched", "built", "installed")  # shown as: new, in a batch, built, installed
-NOTE_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) · ([^:]+?): (.*?)(?: \[screenshots: ([^\]]*)\])?\s*$")
+# "about" is `panel` or `item N (card title)`; a card title may hold a colon ("Teams: Elen Dess") or brackets, so it ends at the first ")" that is followed by ": "
+NOTE_LINE = re.compile(r"^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) · (panel|item \d+ \(.*?\)|[^:]+?): (.*?)(?: \[screenshots: ([^\]]*)\])?\s*$")
 
 
 def note_key(at: str, text: str) -> str:

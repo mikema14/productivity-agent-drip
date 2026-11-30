@@ -23,6 +23,8 @@ Jedna řádka = jedna poznámka z panelu (datum, položka, text).
 - 2026-11-30 10:15 · panel: screenshot from conversiation missing [screenshots: /x/Drip v2 - feedback screenshots/a.png]
 - 2026-11-30 12:14 · item 22 (Drip fix: not all the folders): Drip related tasks does not even offer to be in the "log time"
 - 2026-11-30 12:15 · panel: second line with a colon: inside
+- 2026-11-30 10:19 · item 14 (Teams: Elen Dess): why not the suggested step: I chose another prompt, the screenshot shows the project
+- 2026-11-30 12:01 · item 3 (#697506 Workflow Catalogue — support OpenRouter (openRouterApi) credentials): why not the suggested step: initial analysis first [screenshots: /x/s.png]
 """
 
 
@@ -60,19 +62,27 @@ class Notes(unittest.TestCase):
 
     def test_the_notes_already_in_the_file_come_in_once_as_in_a_batch(self):
         out = self.cli("notes")
-        self.assertEqual([(n["state"], n["batch"]) for n in out["notes"]], [("batched", "batch 1")] * 3)
-        self.assertEqual(out["counts"], {"new": 0, "batched": 3, "built": 0, "installed": 0})
+        self.assertEqual([(n["state"], n["batch"]) for n in out["notes"]], [("batched", "batch 1")] * 5)
+        self.assertEqual(out["counts"], {"new": 0, "batched": 5, "built": 0, "installed": 0})
         first = [n for n in out["notes"] if n["text"].startswith("screenshot from")][0]
         self.assertEqual((first["about"], first["files"]), ("panel", ["/x/Drip v2 - feedback screenshots/a.png"]))
-        self.assertEqual(len(self.cli("notes")["notes"]), 3)  # asked again: nothing is added
+        self.assertEqual(len(self.cli("notes")["notes"]), 5)  # asked again: nothing is added
         self.assertTrue(any("colon: inside" in n["text"] for n in out["notes"]))
+
+    def test_a_card_title_with_a_colon_or_brackets_stays_whole_and_the_note_text_is_not_cut(self):
+        teams = [n for n in self.cli("notes")["notes"] if "another prompt" in n["text"]][0]
+        self.assertEqual(teams["about"], "item 14 (Teams: Elen Dess)")
+        self.assertEqual(teams["text"], "why not the suggested step: I chose another prompt, the screenshot shows the project")
+        wf = [n for n in self.cli("notes")["notes"] if "initial analysis" in n["text"]][0]
+        self.assertEqual(wf["about"], "item 3 (#697506 Workflow Catalogue — support OpenRouter (openRouterApi) credentials)")
+        self.assertEqual((wf["text"], wf["files"]), ("why not the suggested step: initial analysis first", ["/x/s.png"]))
 
     def test_a_new_note_is_a_row_with_the_state_new_and_no_card(self):
         self.cli("notes")
         out = self.cli("act", "--db", str(self.db), "--action", "feedback", "--text", "The Later key is hard to find")
         self.assertTrue(out["ok"], out)
         notes = self.cli("notes")["notes"]
-        self.assertEqual(len(notes), 4)
+        self.assertEqual(len(notes), 6)
         mine = [n for n in notes if n["text"] == "The Later key is hard to find"][0]
         self.assertEqual((mine["state"], mine["batch"], mine["about"]), ("new", None, "panel"))
         self.assertEqual(notes[0]["id"], mine["id"])  # newest first
@@ -84,7 +94,7 @@ class Notes(unittest.TestCase):
         self.cli("act", "--db", str(self.db), "--action", "feedback", "--text", "Brand new note")
         notes = self.cli("notes")["notes"]
         self.assertEqual({n["text"]: n["state"] for n in notes}["Brand new note"], "new")
-        self.assertEqual(sum(n["state"] == "batched" for n in notes), 3)
+        self.assertEqual(sum(n["state"] == "batched" for n in notes), 5)
 
     def test_the_same_note_twice_in_one_minute_is_one_row(self):
         for _ in range(2):
