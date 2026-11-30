@@ -462,23 +462,28 @@ SKIP_DIRS = {"Archive", "node_modules", ".git", "dist", "dist-electron", "releas
 
 
 def parse_connections(text: str) -> dict:
+    """The task and project ids a CLAUDE.md names. A `## Connections` block is the strict source (billable too); without
+    one, the same `key: value` lines anywhere in the file still count as ids ("loose": e.g. under `## Easy8 Sync`),
+    so a project need not be edited for Drip to find its folder."""
     m = re.search(r"^## Connections\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
-    if not m:
-        return {}
-    block = m.group(1)
-    out = {"issue_ids": [], "project_ids": [], "billable": None}
+    block = m.group(1) if m else text
+    out = {"issue_ids": [], "project_ids": [], "billable": None, "loose": not m}
     for key, val in re.findall(r"^\s*(issue_id|issue_ids|project_id|billable)\s*:\s*([^#\n]+)", block, re.M):
         val = val.strip()
         if key == "billable":
-            out["billable"] = val.lower().startswith("true") or val == "1"
+            if m:
+                out["billable"] = val.lower().startswith("true") or val == "1"
         else:
             nums = [int(n) for n in re.findall(r"\d{3,}", val)]
             out["project_ids" if key == "project_id" else "issue_ids"].extend(nums)
+    if not m and not (out["issue_ids"] or out["project_ids"]):
+        return {}
     return out
 
 
 def scan_folders(root: Path) -> dict:
     issues, projects, billable = {}, {}, {}
+    issues_loose, projects_loose = {}, {}
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith("."))
         if "CLAUDE.md" not in filenames:
@@ -490,13 +495,13 @@ def scan_folders(root: Path) -> dict:
         if not conn_block:
             continue
         for i in conn_block["issue_ids"]:
-            issues.setdefault(str(i), dirpath)
+            (issues_loose if conn_block.get("loose") else issues).setdefault(str(i), dirpath)
         for p in conn_block["project_ids"]:
-            projects.setdefault(str(p), dirpath)
+            (projects_loose if conn_block.get("loose") else projects).setdefault(str(p), dirpath)
         if conn_block["billable"] is not None:
             billable[dirpath] = conn_block["billable"]
     return {"root": str(root), "scanned_at": iso(now_utc()), "issues": issues, "projects": projects,
-            "billable": billable, "folders": project_folders(root)}
+            "issues_loose": issues_loose, "projects_loose": projects_loose, "billable": billable, "folders": project_folders(root)}
 
 
 # Category levels hold no project (Claude workplace/CLAUDE.md "Structure"); a session never runs there (R48).
@@ -531,16 +536,40 @@ def client_by_name(fmap: dict, hay: str) -> str | None:
     return None
 
 
+def folders_by_name(fmap: dict, hay: str) -> list[str]:
+    """Every project folder under Work/ whose name appears as whole words (3+ letters) in the text."""
+    words = _words(hay)
+    out = []
+    for f in fmap.get("folders") or []:
+        key = _words(Path(f).name).strip()
+        if len(key.replace(" ", "")) >= 3 and f" {key} " in words:
+            out.append(f)
+    return out
+
+
+def name_text(ev: dict) -> str:
+    return " ".join(str(ev.get(k) or "") for k in ("project_name", "title", "sender_domain"))
+
+
 def folder_map(conn, force: bool = False) -> dict:
+    """The scan of Work/ (cached) plus Marek's remembered picks (Easy8 project id -> folder; not cached, they change often)."""
     root = work_root()
     cached = meta_get(conn, "folders")
     if cached and not force and cached.get("root") == str(root) and "folders" in cached:
         age = now_utc() - parse_time(cached["scanned_at"])
         if age < timedelta(minutes=FOLDER_CACHE_MIN):
-            return cached
+            return dict(cached, picks=meta_get(conn, "folder_picks", {}))
     fresh = scan_folders(root)
     meta_set(conn, "folders", fresh)
-    return fresh
+    return dict(fresh, picks=meta_get(conn, "folder_picks", {}))
+
+
+def remember_pick(conn, project_id, folder: str):
+    """Marek chose this folder for a card of this Easy8 project: the next card of the project starts there (a later pick overwrites)."""
+    if project_id and folder:
+        picks = meta_get(conn, "folder_picks", {}) or {}
+        picks[str(project_id)] = folder
+        meta_set(conn, "folder_picks", picks)
 
 
 def connections_folder(fmap: dict, ev: dict) -> str | None:
@@ -554,18 +583,40 @@ def connections_folder(fmap: dict, ev: dict) -> str | None:
     return None
 
 
+def loose_folder(fmap: dict, ev: dict) -> str | None:
+    """A project folder whose CLAUDE.md names the task or its project outside a Connections block."""
+    for i in (ev.get("issue_id"), ev.get("parent_id"), *ev.get("linked_issue_ids", [])):
+        if i and str(i) in fmap.get("issues_loose", {}):
+            return fmap["issues_loose"][str(i)]
+    pid = ev.get("project_id")
+    if pid and str(pid) in fmap.get("projects_loose", {}):
+        return fmap["projects_loose"][str(pid)]
+    return None
+
+
+def picked_folder(fmap: dict, ev: dict) -> str | None:
+    """The folder Marek last chose for cards of this Easy8 project (while it still exists)."""
+    pid = ev.get("project_id")
+    f = (fmap.get("picks") or {}).get(str(pid)) if pid else None
+    return f if f and Path(f).is_dir() else None
+
+
 def resolve_folder(fmap: dict, ev: dict, cfg: dict) -> str | None:
     """The project folder a session for this event runs in (R48: folders by type of work). None = Marek picks one
-    in the launch preview; never Work/ itself."""
-    found = connections_folder(fmap, ev)
+    in the launch preview; never Work/ itself. Order: Connections, Marek's earlier pick for the Easy8 project, ids
+    named anywhere in a project CLAUDE.md, client name, a single folder whose name the text contains."""
+    found = connections_folder(fmap, ev) or picked_folder(fmap, ev) or loose_folder(fmap, ev)
     if found:
         return found
     pid = ev.get("project_id")
     if ev.get("test_task"):  # made-up test tasks run in the test project (R54), never in Work/ (R48)
         return test_folder(cfg, Path(fmap["root"]))
-    named = client_by_name(fmap, " ".join(str(ev.get(k) or "") for k in ("project_name", "title", "sender_domain")))
+    named = client_by_name(fmap, name_text(ev))
     if named:
         return named
+    matches = folders_by_name(fmap, name_text(ev))
+    if len(matches) == 1:  # two folders with the name = ambiguous: Marek picks (they come back as suggestions)
+        return matches[0]
     if ev["source"] == "internal" or (pid and pid in cfg.get("internal_project_ids", [])):
         return str(Path(fmap["root"]) / "Drip")
     return None
@@ -2033,6 +2084,7 @@ def card_out(conn, r) -> dict:
            "suggested_step": json.loads(r["suggested_step"]) if r["suggested_step"] else None,
            "alt_step": json.loads(r["alt_step"]) if r["alt_step"] else None,
            "state": r["state"], "session_id": r["session_id"], "task_id": r["issue_id"],
+           "parent_id": r["parent_id"], "project_id": r["project_id"],
            "reason": r["reason"], "draft": None, "created_at": r["event_at"] or r["created_at"],
            "collected_at": r["created_at"],
            "mail_id": r["mail_id"] if "mail_id" in r.keys() else None,

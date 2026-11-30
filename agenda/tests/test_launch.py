@@ -306,5 +306,131 @@ class Launch(unittest.TestCase):
         self.assertTrue(first["when"] and first["step"]["label"])
 
 
+class FolderFinding(unittest.TestCase):
+    """Card 23: Drip finds the project folder across all projects without editing any CLAUDE.md, remembers Marek's pick,
+    and lets him type or choose a folder under Work/."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name).resolve() / "Work"
+        for rel, text in {
+            "Consulting/Workflow catalogue": "# WC\n\n## Easy8 Sync\nproject_id: 6729\n",
+            "Consulting/Clients/Acme Corp": "## Connections\nproject_id: 111\nbillable: true\n",
+            "Consulting/Internal/Delta": "# d\n",
+            "Personal/Delta": "# d2\n",
+            "Consulting/Internal/Gamma": "# g\n",
+        }.items():
+            (self.root / rel).mkdir(parents=True)
+            (self.root / rel / "CLAUDE.md").write_text(text, encoding="utf-8")
+        (self.root / "Consulting/Plain folder").mkdir()
+        self.fmap = server.dv.scan_folders(self.root)
+        self.ev = {"source": "easy8", "title": "#9 something", "project_name": "Other", "issue_id": 5, "project_id": 6729}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def wc(self):
+        return str(self.root / "Consulting/Workflow catalogue")
+
+    def test_ids_outside_connections_count_for_resolution_only(self):
+        d = server.dv
+        self.assertEqual(d.parse_connections("## Easy8 Sync\nproject_id: 6729\nbillable: true\n"),
+                         {"issue_ids": [], "project_ids": [6729], "billable": None, "loose": True})
+        self.assertEqual(d.parse_connections("nothing here"), {})
+        self.assertEqual(d.resolve_folder(self.fmap, self.ev, {}), self.wc())
+        # step rules keep the strict meaning: a Connections block only
+        self.assertIsNone(d.connections_folder(self.fmap, self.ev))
+        self.assertEqual(d.connections_folder(self.fmap, dict(self.ev, project_id=111)), str(self.root / "Consulting/Clients/Acme Corp"))
+
+    def test_remembered_pick_resolves_next_card_of_the_project(self):
+        d = server.dv
+        ev = dict(self.ev, project_id=777, project_name="Nothing", title="#1 x")
+        self.assertIsNone(d.resolve_folder(self.fmap, ev, {}))
+        target = str(self.root / "Consulting/Internal/Gamma")
+        self.assertEqual(d.resolve_folder(dict(self.fmap, picks={"777": target}), ev, {}), target)
+        self.assertIsNone(d.resolve_folder(dict(self.fmap, picks={"777": str(self.root / "gone")}), ev, {}))  # folder deleted
+        db = Path(self.tmp.name) / "t.db"
+        db.touch()
+        conn = d.connect(db)
+        d.ensure_schema(conn)
+        d.remember_pick(conn, 777, target)
+        d.remember_pick(conn, 777, self.wc())  # a later pick overwrites
+        self.assertEqual(d.meta_get(conn, "folder_picks"), {"777": self.wc()})
+
+    def test_set_card_folder_stores_the_pick_for_the_project(self):
+        d = server.dv
+        db = Path(self.tmp.name) / "t.db"
+        db.touch()
+        conn = d.connect(db)
+        d.ensure_schema(conn)
+        conn.execute("INSERT INTO agenda_items (key, source, thread_key, state, title, created_at, updated_at) "
+                     "VALUES ('k','easy8','k','new','t','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')")
+        conn.close()
+        with mock.patch.object(server, "ITEMS_DB", db):
+            server.set_card_folder(1, self.wc(), 6729)
+            server.set_card_folder(1, self.wc())  # a folder Drip found itself is not remembered
+        conn = d.connect(db)
+        self.assertEqual(d.meta_get(conn, "folder_picks"), {"6729": self.wc()})
+        self.assertEqual(conn.execute("SELECT folder FROM agenda_items WHERE id = 1").fetchone()[0], self.wc())
+
+    def test_unique_name_match_and_ambiguity(self):
+        d = server.dv
+        ev = {"source": "easy8", "title": "Question about Gamma export", "project_name": "X", "project_id": 1}
+        self.assertEqual(d.resolve_folder(self.fmap, ev, {}), str(self.root / "Consulting/Internal/Gamma"))
+        two = dict(ev, title="Delta report")  # Consulting/Internal/Delta and Personal/Delta
+        self.assertIsNone(d.resolve_folder(self.fmap, two, {}))
+        self.assertEqual(len(d.folders_by_name(self.fmap, "Delta report")), 2)
+        self.assertIsNone(d.resolve_folder(self.fmap, dict(ev, title="nothing named"), {}))
+
+    def test_prompt_without_folder_and_start_swaps_the_line(self):
+        c = card(project_id=777)
+        no = server.editable_prompt(c, "/x u", [], None)
+        self.assertTrue(no.startswith(server.NO_FOLDER_LINE))
+        self.assertNotIn("of this project folder", no)
+        self.assertTrue(server.editable_prompt(c, "/x u", [], HUBSPOT).startswith(server.READ_FIRST))
+        self.assertEqual(server.swap_no_folder_line(no), server.READ_FIRST + no[len(server.NO_FOLDER_LINE):])
+        calls = []
+        with mock.patch.object(server, "find_card", return_value=c), \
+                mock.patch.object(server, "drip", side_effect=lambda a, stdin=None, **k: calls.append((a, stdin)) or {"ok": True}), \
+                mock.patch.object(server, "agents", return_value=[]), mock.patch.object(server, "fetch_images", return_value=[]), \
+                mock.patch.object(server, "set_card_folder") as setf, \
+                mock.patch.object(server.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="backgrounded · abc12345", stderr="")) as run:
+            out = server._start(41, None, text=no, label="x", folder=HUBSPOT)
+        self.assertTrue(out["ok"], out)
+        sent = run.call_args_list[-1].args[0][-1]
+        self.assertTrue(sent.startswith(server.READ_FIRST))
+        self.assertNotIn("No project folder is chosen", sent)
+        scored = [json.loads(st) for a, st in calls if a[0] == "score"][0]
+        self.assertEqual(scored["orig"].split("\n")[0], server.READ_FIRST)
+        setf.assert_called_once_with(41, HUBSPOT, 777)  # Marek's pick is remembered for the project
+
+    def test_typed_folders_must_be_under_work(self):
+        with mock.patch.object(server, "WORK", self.root):
+            ok = server.check_folder("Consulting/Plain folder")  # relative to Work/, no CLAUDE.md needed
+            self.assertTrue(ok["ok"], ok)
+            self.assertEqual(ok["label"], "Consulting/Plain folder")
+            self.assertTrue(server.check_folder(str(self.root / "Personal/Delta"))["ok"])
+            for bad in ("", "Nope/missing", ".", str(self.root), "Consulting", "Consulting/Clients", "../outside", "/tmp", "/etc"):
+                self.assertFalse(server.check_folder(bad)["ok"], bad)
+            out, bg = Launch.start(self, card(), text="x", folder="/tmp")
+            self.assertFalse(out["ok"])
+            self.assertEqual(bg, [])
+
+    def test_card_without_folder_is_resolved_at_preview(self):
+        c = card(project_id=6729, facts={"project": "Automations (Workflow Catalogue)"})
+        with mock.patch.object(server, "WORK", self.root), mock.patch.object(server.dv, "work_root", return_value=self.root), \
+                mock.patch.dict(server._scan_cache, {"at": 0.0, "fmap": None}), \
+                mock.patch.object(server, "find_card", return_value=c), mock.patch.object(server, "fetch_images", return_value=[]):
+            p = server.preview(41)
+            self.assertEqual(p["folder"], self.wc())
+            self.assertTrue(p["text"].startswith(server.READ_FIRST))
+            amb = card(project_id=1, title="Delta report", facts={})
+            with mock.patch.object(server, "find_card", return_value=amb):
+                p2 = server.preview(41)
+        self.assertIsNone(p2["folder"])
+        self.assertEqual(sorted(x["label"] for x in p2["suggested"]), ["Consulting/Internal/Delta", "Personal/Delta"])
+        self.assertTrue(p2["text"].startswith(server.NO_FOLDER_LINE))
+
+
 if __name__ == "__main__":
     unittest.main()
