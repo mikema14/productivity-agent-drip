@@ -81,10 +81,19 @@ class Close(unittest.TestCase):
             self.act(ids[task], "notmine")
             sug = self.cli("now")["noise_suggestions"]
             self.assertEqual(len(sug), 1 if n == 2 else 0, (n, sug))
-        self.assertEqual(sug[0]["label"], "Stop making cards from noisy sender?")
+        self.assertEqual(sug[0]["label"], "Stop making cards from Noisy Sender?")  # the sender as written, case kept
+        self.assertEqual(sug[0]["key"], "sender:easy8:noisy sender")                 # matched on the lowercased key
         self.assertEqual(sug[0]["count"], 3)
         # still no filter: a fourth item from that sender is a card
         self.assertEqual(len(self.cards(issue(711010, "Ping 10?", author="Noisy Sender"))), 1)
+
+    def test_the_question_keeps_the_real_spelling_and_a_differently_cased_sender_counts_as_the_same(self):
+        ids = self.cards(issue(715001, "A?", author="Tyrkys Bot"), issue(715002, "B?", author="TYRKYS BOT"), issue(715003, "C?", author="tyrkys bot"))
+        for t in sorted(ids):
+            self.act(ids[t], "notmine")
+        sug = self.cli("now")["noise_suggestions"]
+        self.assertEqual([(x["key"], x["count"]) for x in sug], [("sender:easy8:tyrkys bot", 3)])
+        self.assertEqual(sug[0]["label"], "Stop making cards from tyrkys bot?")  # the newest spelling Marek closed
 
     def test_nothing_to_do_counts_for_no_rule(self):
         ids = self.cards(*(issue(712000 + i, f"Ping {i}?", author="Fine Sender") for i in range(3)))

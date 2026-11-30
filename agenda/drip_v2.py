@@ -2760,10 +2760,16 @@ def noise_keys(item) -> list[str]:
     return keys
 
 
-def noise_label(key: str) -> str:
+def noise_names(item) -> dict:
+    """The sender as written (case kept) for the key `noise_keys` lowercases, so the question says "Tyrkys Bot", not "tyrkys bot"."""
+    who = " ".join(str(item["who"] or "").split())
+    return {f"sender:{item['source']}:{who.lower()}": who} if who else {}
+
+
+def noise_label(key: str, name: str | None = None) -> str:
     kind, source, rest = key.split(":", 2)
     src = {"easy8": "Easy8", "teams": "Teams", "mail": "mail"}.get(source, source)
-    return f"Stop making cards from {rest}?" if kind == "sender" else f"Stop making {src} cards of this kind ({rest})?"
+    return f"Stop making cards from {name or rest}?" if kind == "sender" else f"Stop making {src} cards of this kind ({rest})?"
 
 
 def noise_suggestions(conn) -> list[dict]:
@@ -2774,14 +2780,18 @@ def noise_suggestions(conn) -> list[dict]:
         rows = conn.execute("SELECT detail FROM agenda_events WHERE kind = 'state' AND detail LIKE '%\"notmine\"%'").fetchall()
     except sqlite3.Error:
         return []
-    events = [list(json.loads(r["detail"] or "{}").get("notmine") or []) for r in rows]
+    details = [json.loads(r["detail"] or "{}") for r in rows]
+    events = [list(x.get("notmine") or []) for x in details]
+    names: dict[str, str] = {}
+    for x in details:  # the newest spelling of a sender wins
+        names.update(x.get("names") or {})
     done = set(meta_get(conn, "noise_muted", []) or []) | set(meta_get(conn, "noise_declined", []) or [])
     count = lambda keys: {k: sum(k in e for e in keys) for k in {k for e in keys for k in e}}
     senders = {k: n for k, n in count(events).items() if k.startswith("sender:") and n >= NOISE_AFTER}
     covered = set(senders) | {k for k in done if k.startswith("sender:")}
     rest = [[k for k in e if not k.startswith("sender:")] for e in events if not (set(e) & covered)]
     kinds = {k: n for k, n in count(rest).items() if n >= NOISE_AFTER}
-    out = [{"key": k, "label": noise_label(k), "count": n} for k, n in sorted(senders.items(), key=lambda x: (-x[1], x[0])) if k not in done]
+    out = [{"key": k, "label": noise_label(k, names.get(k)), "count": n} for k, n in sorted(senders.items(), key=lambda x: (-x[1], x[0])) if k not in done]
     out += [{"key": k, "label": noise_label(k), "count": n} for k, n in sorted(kinds.items(), key=lambda x: (-x[1], x[0])) if k not in done]
     return out[:3]
 
@@ -2905,7 +2915,7 @@ def act(conn, item_id, action, session_id=None, text=None, check=False, to=None,
         else:
             set_state(conn, item, to_state, {"action": action, "session_id": session_id, "text": text,
                                              **({"seen": True} if action == "seen" else {}),
-                                             **({"notmine": noise_keys(item)} if action == "notmine" else {}),
+                                             **({"notmine": noise_keys(item), "names": noise_names(item)} if action == "notmine" else {}),
                                              **({"snooze_until": item["snooze_until"]} if item["state"] == "snoozed" else {})}, **fields)
         conn.execute("COMMIT")
     except Exception:
