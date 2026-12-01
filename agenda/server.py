@@ -95,8 +95,13 @@ def env(**extra) -> dict:
     return e
 
 
+# Commands drip_v2.py runs only with the server's key; must match its own list (pinned by test_server_key_list).
+SERVER_ONLY = ("approve", "time", "suggest", "idea", "score", "lessons", "shadow", "daily", "feedback-prep",
+               "plan-session", "pick-folder", "noise-rule")
+
+
 def drip(args: list[str], stdin: str | None = None, **extra) -> dict:
-    if args and args[0] in ("approve", "time", "suggest", "idea", "score", "lessons", "shadow", "daily", "plan-session"):
+    if args and args[0] in SERVER_ONLY:
         extra["DRIP_V2_SERVER_KEY"] = SERVER_KEY
     with lock:
         try:
